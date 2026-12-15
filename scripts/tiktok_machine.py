@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Open-Ro TikTok Content Machine (on-demand playbook workflow; ChatGPT Image Gen + Google Flow Omni 1.2 Flash).
+"""Open-Ro TikTok Content Machine (3-Stage Code Previz -> Flow Omni 1.2 -> Clean Trending Assembly).
 
-On-demand CLI workflow (never a background cron/daemon) for generating 4-6 post
-batches of vertical (9:16) 25-30s Roblox story TikToks following
-the 5-beat Core-Loop Story Arc with per-video in-game attribution codes:
-  1. plan             - create batch.json (4-6 posts), captions, pinned comments,
-                        and attribution_codes.luau for the game's Codes modal
-  2. render-keyframes - generate character-consistent 9:16 keyframes via chatgpt-imagegen
-  3. render-clips     - animate keyframes into 720p 9:16 clips with Google Flow Omni 1.2 Flash
-                        (fail-closed --max-credits cap)
-  4. assemble         - stitch clips + TikTok-safe-zone hook & CTA end-card + -14 LUFS audio
-                        via ffmpeg and verify with ffprobe
-  5. upload           - account-locked TikTok Studio uploader/scheduler over CDP 9222
-                        (hard-refuses wrong account handle; requires --armed for live publish)
-  6. status           - report daily quota, credits, assembled MP4s, and uploaded posts
+On-demand CLI workflow (never a background cron/daemon) producing full 45-60s
+11-beat "In This Town" vertical shorts (or 30-35s 5-beat Sanji shorts) grounded in
+real enemies/raids/gameplay with per-video in-game attribution codes:
+  1. plan             - create batch.json (11-beat or sanji-30s scripts, narration, captions,
+                        openmotion_brief.json, and attribution_codes.luau)
+  2. render-previz    - Stage 1 ($0): code-animated 3D dynamic-camera previz + TTS + ASS captions
+  3. render-keyframes - optional character-consistent 9:16 keyframes via chatgpt-imagegen
+  4. render-clips     - Stage 2: enhance Stage-1 previz (or keyframes) via Google Flow Omni 1.2 Flash
+  5. assemble         - Stage 3: clean Fredoka center-pop captions (ZERO ugly headers/boxes),
+                        >= 18 unique FPS gameplay cut, centered logo + CTA code outro (-14 LUFS)
+  6. upload           - account-locked TikTok Studio uploader/scheduler over CDP 9222
+  7. status           - report daily quota, credits, assembled MP4s, and uploaded posts
 """
 
 from __future__ import annotations
@@ -27,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -38,12 +38,18 @@ FLOW_SCRIPT = HERE / "flow_omni_video.py"
 DEFAULT_CHATGPT_CLI = Path.home() / ".agents" / "skills" / "chatgpt-image-gen" / "chatgpt-imagegen"
 DEFAULT_VIDEO_MODEL = "Omni 1.2 Flash"
 DEFAULT_COMPOSITION_ENGINE = "openmotion"
+DEFAULT_STORY_FORMAT = "in-this-town"
+STORY_FORMATS = ("in-this-town", "sanji-30s")
+MIN_UNIQUE_FPS = 18.0
+ASSETS_FONTS_DIR = HERE.parent / "assets" / "fonts"
+FREDOKA_FONT_PATH = ASSETS_FONTS_DIR / "Fredoka-var.ttf"
 DEFAULT_CREDITS_PER_CLIP = 24
 DEFAULT_SLOTS = ("09:00", "12:30", "16:00", "19:30", "21:30", "23:00")
+# Positive-only Roblox blocky traits + 2D anime cel-art alignment (zero glossy plastic bevels).
 ROBLOX_R6_POSITIVE_TRAITS = (
     "blocky Roblox R6 proportions (2x2x1 torso, flush 1x2x1 legs, "
     "solid 1x2x1 beveled rectangular block hands, 1.2x1.2x1.2 rounded barrel head "
-    "with flat 2D face decal, glossy SmoothPlastic)"
+    "with expressive anime eyes, 2D hand-drawn anime ink outlines and cel-shading)"
 )
 
 GENERIC_SLOP_MARKERS = (
@@ -156,6 +162,8 @@ def _escape_drawtext(text: str) -> str:
 
 
 def _find_bold_font() -> str | None:
+    if FREDOKA_FONT_PATH.is_file():
+        return str(FREDOKA_FONT_PATH)
     if shutil.which("fc-match"):
         proc = subprocess.run(
             ["fc-match", "-f", "%{file}", "sans-serif:bold"],
@@ -207,6 +215,37 @@ def _ffprobe_info(path: Path) -> dict[str, Any]:
     }
 
 
+def measure_unique_fps(path: Path) -> dict[str, float | int]:
+    """Measure true non-duplicate frame rate via ffmpeg mpdecimate (catches 2-3 FPS software capture stutter)."""
+    info = _ffprobe_info(path)
+    dur = float(info.get("duration") or 0.0)
+    if dur <= 0:
+        return {"unique_frames": 0, "unique_fps": 0.0, "duration": 0.0}
+    proc = subprocess.run(
+        ["ffmpeg", "-i", str(path), "-vf", "mpdecimate=hi=64*12:lo=64*5:frac=0.33", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg mpdecimate failed for {path}: {(proc.stderr or '')[-400:]}")
+    matches = re.findall(r"frame=\s*(\d+)", (proc.stderr or "") + "\n" + (proc.stdout or ""))
+    unique_frames = int(matches[-1]) if matches else 0
+    return {"unique_frames": unique_frames, "unique_fps": round(unique_frames / dur, 2), "duration": dur}
+
+
+def verify_gameplay_unique_fps(path: Path, min_unique_fps: float = MIN_UNIQUE_FPS) -> dict[str, float | int]:
+    """Fail closed if a gameplay clip's measured unique FPS is below `min_unique_fps` (default 18.0)."""
+    metrics = measure_unique_fps(path)
+    if min_unique_fps > 0 and float(metrics["unique_fps"]) < min_unique_fps:
+        raise ValueError(
+            f"Gameplay clip {path.name} has only {metrics['unique_fps']:.2f} real unique FPS "
+            f"({metrics['unique_frames']} unique frames / {metrics['duration']:.2f}s), below required "
+            f"{min_unique_fps:.1f} FPS floor. Capture via GPU-accelerated Isolated Sober (`scripts/live_play_scout.py --fps 30`)."
+        )
+    return metrics
+
+
 def _check_non_generic(label: str, value: str) -> str:
     clean = _one_line(value)
     if len(clean) < 3:
@@ -227,19 +266,22 @@ def _require_existing_file(label: str, path_value: str | Path) -> Path:
     return p
 
 
-def validate_game_grounding(manifest: dict[str, Any]) -> None:
-    """Fail closed unless batch.json grounds every post in real enemy, gameplay clip, game logo, and OpenMotion."""
+def validate_game_grounding(manifest: dict[str, Any], *, min_unique_fps: float = MIN_UNIQUE_FPS) -> None:
+    """Fail closed unless batch.json grounds every post in real enemy, high-FPS gameplay clip, game logo, and OpenMotion."""
     enemy = _check_non_generic("enemy_name", str(manifest.get("enemy_name", "")))
     raid = _check_non_generic("raid_or_event", str(manifest.get("raid_or_event", "")))
     _require_existing_file("hero reference image", manifest.get("hero_ref", ""))
     _require_existing_file("enemy reference image", manifest.get("enemy_ref", ""))
-    _require_existing_file("real gameplay clip", manifest.get("gameplay_clip", ""))
+    gp_root = _require_existing_file("real gameplay clip", manifest.get("gameplay_clip", ""))
+    if min_unique_fps > 0:
+        verify_gameplay_unique_fps(gp_root, min_unique_fps=min_unique_fps)
     _require_existing_file("centered game logo", manifest.get("game_logo", ""))
     engine = str(manifest.get("composition_engine", "")).strip().lower()
     if engine != DEFAULT_COMPOSITION_ENGINE:
         raise ValueError(
             f"composition_engine must be {DEFAULT_COMPOSITION_ENGINE!r} for polished short-story edits (got {engine!r})"
         )
+    checked_gp: set[Path] = {gp_root.resolve()}
     for post in manifest.get("posts", []):
         joined = " ".join(
             [str(post.get("hook_text", ""))]
@@ -250,16 +292,82 @@ def validate_game_grounding(manifest: dict[str, Any]) -> None:
             raise ValueError(f"Post {post.get('id')} is not grounded in real enemy {enemy!r}")
         if raid.lower() not in joined:
             raise ValueError(f"Post {post.get('id')} does not name real raid/event {raid!r}")
-        for bad in ("giant rival shadows", "floor 50 demon boss", "giant miniboss", "shadow bosses"):
+        for bad in ("giant rival shadows", "floor 50 demon boss", "giant miniboss", "shadow bosses", "real in-game footage"):
             if bad in joined:
-                raise ValueError(f"Post {post.get('id')} contains banned generic-slop villain phrase {bad!r}")
+                raise ValueError(f"Post {post.get('id')} contains banned generic-slop/banner phrase {bad!r}")
         beat_names = {str(b.get("beat", "")) for b in post.get("beats", [])}
         if "gameplay_cut" not in beat_names or "logo_wrapup" not in beat_names:
             raise ValueError(
                 f"Post {post.get('id')} must include 'gameplay_cut' and 'logo_wrapup' beats (got {sorted(beat_names)})"
             )
-        _require_existing_file(f"post {post.get('id')} gameplay clip", post.get("gameplay_clip", manifest.get("gameplay_clip", "")))
+        p_gp = _require_existing_file(f"post {post.get('id')} gameplay clip", post.get("gameplay_clip", manifest.get("gameplay_clip", "")))
+        if min_unique_fps > 0 and p_gp.resolve() not in checked_gp:
+            verify_gameplay_unique_fps(p_gp, min_unique_fps=min_unique_fps)
+            checked_gp.add(p_gp.resolve())
         _require_existing_file(f"post {post.get('id')} game logo", post.get("game_logo", manifest.get("game_logo", "")))
+
+
+def _build_eleven_beat_script(
+    *,
+    arch: dict[str, str],
+    game_name: str,
+    hero_clean: str,
+    enemy_clean: str,
+    raid_clean: str,
+    code: str,
+    story_format: str,
+) -> tuple[list[dict[str, Any]], str]:
+    """Build either 11-beat 45-60s 'In This Town' narration + beats (~264 WPM) or 30s+ Sanji 5-beat arc."""
+    if story_format == "sanji-30s":
+        lines = [
+            f"In this world, {enemy_clean} steals everything inside {raid_clean}.",
+            f"Starter squads get wiped in two seconds flat.",
+            f"I spent ninety-nine pulls and hatched zero secrets.",
+            f"So I gambled my last coin on one final summon as {hero_clean}.",
+            f"{enemy_clean} rushed the gate right as the secret orb cracked!",
+            f"One in a thousand! Watch me clear {raid_clean} in {game_name} now.",
+            f"Use code {code} at the end to claim your starter boost. Good luck.",
+        ]
+        beats = [
+            {"beat": "hook", "window": "0-3s", "camera": "low_wide_rush", "goal": arch["hook_scene"]},
+            {"beat": "weak_start", "window": "3-8s", "camera": "over_shoulder", "goal": arch["weak_scene"]},
+            {"beat": "conflict", "window": "8-14s", "camera": "dutch_tilt", "goal": arch["conflict_scene"]},
+            {"beat": "comeback", "window": "14-21s", "camera": "whip_pan_zoom", "goal": arch["comeback_scene"]},
+            {"beat": "gameplay_cut", "window": "21-26s", "camera": "live_gameplay", "goal": f"Seamless real gameplay cut in {game_name}"},
+            {"beat": "punch", "window": "26-29s", "camera": "hero_pose", "goal": arch["payoff_scene"]},
+            {"beat": "logo_wrapup", "window": "29-32s", "camera": "centered_card", "goal": f"Centered logo + CODE: {code}"},
+        ]
+        return beats, " ".join(lines)
+
+    # Full 45-60s 11-beat "In This Town" engine (~220-255 words @ ~260-264 WPM, 1.4-2.6s rapid cuts).
+    lines = [
+        f"In this world, {enemy_clean} takes every drop inside {raid_clean}, or you stay stuck at level one forever.",
+        f"Every ten seconds players farm coins to buy one more roll, hoping a single unit breaks one percent odds.",
+        f"New players line up outside {raid_clean} praying {enemy_clean} drops a common chest without wiping their whole team.",
+        f"Meanwhile maxed leaderboard squads walk straight past the gate and melt bosses twice the size before anyone else moves.",
+        f"And me? I spawned into {game_name} as {hero_clean} with one cracked starter roll and zero Robux spent.",
+        f"Nobody notices the hidden rule in {raid_clean}: saving your burst until the shield cracks multiplies your final hit by ten.",
+        f"Then {enemy_clean} woke up early, slammed the floor, and knocked my squad down to one single HP while the raid timer bled red!",
+        f"I tried ninety-nine pulls, watched every orb shatter empty, and lost three straight runs with ten seconds left on the clock.",
+        f"Wait—that is when I noticed {enemy_clean} flashes purple right before the slam, leaving the core wide open.",
+        f"So on my very last coin I unleashed the secret {hero_clean} ultimate straight into {enemy_clean}'s weak spot and watched the entire raid ignite!",
+        f"Now {raid_clean} bows to {hero_clean}, and everyone begs for code {code} before queuing next. Good luck beating my clear.",
+    ]
+    beats = [
+        {"beat": "rule", "pct": "0-5%", "window": "0-3s", "camera": "low_wide_rush", "goal": f"Rule live in frame 1: {arch['hook_scene']}"},
+        {"beat": "mechanics", "pct": "5-15%", "window": "3-8s", "camera": "over_shoulder", "goal": f"Concrete loop & odds in {raid_clean}"},
+        {"beat": "proof_a", "pct": "15-22%", "window": "8-12s", "camera": "wide_tracking", "goal": arch["weak_scene"]},
+        {"beat": "proof_b", "pct": "22-30%", "window": "12-16s", "camera": "whip_pan", "goal": f"Top squads farming {enemy_clean}"},
+        {"beat": "exception", "pct": "30-35%", "window": "16-19s", "camera": "medium_close", "goal": f"Except me ({hero_clean}) + planted loophole"},
+        {"beat": "trouble", "pct": "35-48%", "window": "19-26s", "camera": "dutch_tilt_hit", "goal": arch["conflict_scene"]},
+        {"beat": "escalation", "pct": "48-64%", "window": "26-33s", "camera": "rapid_cut_montage", "goal": f"99 failed attempts & ticking clock in {raid_clean}"},
+        {"beat": "idea", "pct": "64-74%", "window": "33-38s", "camera": "tight_eye_push", "goal": f"Spotting {enemy_clean}'s weak-spot loophole"},
+        {"beat": "twist_payoff", "pct": "74-84%", "window": "38-44s", "camera": "orbital_climax", "goal": arch["comeback_scene"]},
+        {"beat": "gameplay_cut", "pct": "84-90%", "window": "44-47.5s", "camera": "live_gameplay", "goal": f"Seamless real {game_name} gameplay weave (no banner)"},
+        {"beat": "punch", "pct": "90-95%", "window": "47.5-51s", "camera": "hero_callback", "goal": arch["payoff_scene"]},
+        {"beat": "logo_wrapup", "pct": "95-100%", "window": "51-54s", "camera": "centered_card", "goal": f"Centered logo + CODE: {code}"},
+    ]
+    return beats, " ".join(lines)
 
 
 def _build_post_openmotion_brief(
@@ -273,26 +381,48 @@ def _build_post_openmotion_brief(
     gameplay_clip: Path,
     game_logo: Path,
     base_dir: Path,
+    story_format: str = DEFAULT_STORY_FORMAT,
+    narration_script: str = "",
 ) -> dict[str, Any]:
     return {
-        "schema": "openmotion_brief_v1",
+        "schema": "openmotion_brief_v2",
         "composition_engine": DEFAULT_COMPOSITION_ENGINE,
+        "story_format": story_format,
         "mcp_workflows": ["openmotion-director", "openmotion-production"],
-        "format": {"width": 1080, "height": 1920, "fps": 30, "lufs": -14.0},
+        "format": {"width": 1080, "height": 1920, "fps": 30, "lufs": -14.0, "music_bed_duck_db": -10.0},
+        "captions": {
+            "style": "fredoka_bold_center_pop_no_box",
+            "font": str(FREDOKA_FONT_PATH),
+            "baseline_pct": 0.62,
+            "border_box": False,
+            "header_banners": False,
+            "highlight_color": "#FFE033",
+        },
         "post_id": post_id,
         "game_name": game_name,
         "code": code,
         "hook_text": hook_text,
+        "narration_script": narration_script,
+        "stage_1_previz": [
+            {
+                "clip_id": c["id"],
+                "previz_file": str(base_dir / c["previz_file"]),
+                "cut_cadence_s": [1.4, 2.6],
+            }
+            for c in clips
+            if c.get("previz_file")
+        ],
         "scenes": [
             *[
-                {"order": idx + 1, "kind": "ai_story_clip", "id": c["id"], "file": str(base_dir / c["file"])}
+                {"order": idx + 1, "kind": "omni_enhanced_story_clip", "id": c["id"], "file": str(base_dir / c["file"])}
                 for idx, c in enumerate(clips)
             ],
             {
                 "order": len(clips) + 1,
                 "kind": "real_gameplay_cut",
                 "file": str(gameplay_clip),
-                "badge": f"REAL GAMEPLAY · {game_name.upper()}",
+                "seamless_transition": True,
+                "header_banner": False,
                 "target_seconds": 3.5,
             },
             {
@@ -325,10 +455,14 @@ def create_daily_batch(
     reward_text: str = "500 Coins + 1 Free Rare Summon",
     start_index: int = 1,
     composition_engine: str = DEFAULT_COMPOSITION_ENGINE,
+    story_format: str = DEFAULT_STORY_FORMAT,
+    min_unique_fps: float = MIN_UNIQUE_FPS,
     date_str: str | None = None,
 ) -> dict[str, Any]:
     if not (1 <= count <= 12):
         raise ValueError("count must be between 1 and 12")
+    if story_format not in STORY_FORMATS:
+        raise ValueError(f"story_format must be one of {STORY_FORMATS} (got {story_format!r})")
     hero_clean = _check_non_generic("hero_name", hero_name)
     enemy_clean = _check_non_generic("enemy_name", enemy_name)
     raid_clean = _check_non_generic("raid_or_event", raid_or_event)
@@ -405,49 +539,102 @@ def create_daily_batch(
             {
                 "id": "clip_1_hook",
                 "file": f"{post_id}/clips/clip_1_hook.mp4",
+                "previz_file": f"{post_id}/previz/clip_1_hook_previz.mp4",
+                "camera": "low_wide_rush",
                 "start_keyframe": "k1_hook",
                 "end_keyframe": "k2_conflict",
                 "prompt": _one_line(
-                    f"Fast-paced Roblox action cuts in {raid_clean} (no shot held over 2.5 seconds): {hero_clean} sprints straight toward the camera "
-                    f"on frame 1, quick cut to {arch['weak_scene']}, quick whip-cut into {arch['conflict_scene']}. "
-                    f'Energetic young gamer narrator says: "{arch["clip1_dialogue"]}" '
-                    f"Sound: punchy anime swoosh, fast footsteps, {enemy_clean} impact boom, high-energy bass drop. Keep frame free of text and watermarks."
+                    f"Enhance this Stage-1 previz with 2D anime VFX, crisp dynamic cuts (1.4-2.4s per shot, zero text): "
+                    f"{hero_clean} sprints straight toward the camera in {raid_clean}, quick cut to {arch['weak_scene']}, "
+                    f"whip-cut into {arch['conflict_scene']}. "
+                    f'Energetic narrator says: "{arch["clip1_dialogue"]}" '
+                    f"Sound: punchy anime swoosh, fast footsteps, {enemy_clean} impact boom, bass drop."
                 ),
             },
             {
                 "id": "clip_2_turn",
                 "file": f"{post_id}/clips/clip_2_turn.mp4",
+                "previz_file": f"{post_id}/previz/clip_2_turn_previz.mp4",
+                "camera": "dutch_tilt_hit",
                 "start_keyframe": "k2_conflict",
                 "end_keyframe": "k3_comeback",
                 "prompt": _one_line(
-                    f"Rapid 2-second kinetic cuts in {raid_clean}: {enemy_clean}'s shockwave knocks {hero_clean} back, close-up on comeback activation, "
-                    f"explosive camera push-in as {arch['comeback_scene']}. "
-                    f'Energetic young gamer narrator says: "{arch["clip2_dialogue"]}" '
-                    f"Sound: dramatic glass crack, rising power charge, massive mythic reveal chime and thunder boom. Keep frame free of text and watermarks."
+                    f"Enhance this Stage-1 previz with anime kinetic slashes & impacts (1.4-2.4s cuts, zero text): "
+                    f"{enemy_clean}'s shockwave knocks {hero_clean} back inside {raid_clean}, tight push-in on eye realization, "
+                    f"awakened aura burst as {arch['comeback_scene']}. "
+                    f'Energetic narrator says: "{arch["clip2_dialogue"]}" '
+                    f"Sound: glass crack, rising power charge, mythic chime and thunder boom."
                 ),
             },
             {
                 "id": "clip_3_payoff",
                 "file": f"{post_id}/clips/clip_3_payoff.mp4",
+                "previz_file": f"{post_id}/previz/clip_3_payoff_previz.mp4",
+                "camera": "orbital_climax",
                 "start_keyframe": "k3_comeback",
                 "end_keyframe": "k4_payoff",
                 "prompt": _one_line(
-                    f"Rapid 2-second climax cuts in {raid_clean}: blazing ultimate slash sweeps {enemy_clean}, boss shatters into glowing loot sparks, "
+                    f"Enhance this Stage-1 previz climax (1.4-2.4s cuts, zero text): "
+                    f"blazing ultimate sweeps {enemy_clean} inside {raid_clean}, boss shatters into loot sparks, "
                     f"{hero_clean} lands into {arch['payoff_scene']}. "
-                    f'Energetic young gamer narrator says: "{arch["clip3_dialogue"]}" '
-                    f"Sound: crisp blade impact, triumphant chord swell, coin shower sparkle. Keep frame free of text and watermarks."
+                    f'Energetic narrator says: "{arch["clip3_dialogue"]}" '
+                    f"Sound: crisp blade impact, chord swell, coin shower sparkle."
                 ),
             },
         ]
+        if story_format == "in-this-town":
+            clips = [
+                {**clips[0], "id": "clip_1_rule_world", "file": f"{post_id}/clips/clip_1_rule_world.mp4", "previz_file": f"{post_id}/previz/clip_1_rule_world_previz.mp4"},
+                {
+                    "id": "clip_2_proofs_loophole",
+                    "file": f"{post_id}/clips/clip_2_proofs_loophole.mp4",
+                    "previz_file": f"{post_id}/previz/clip_2_proofs_loophole_previz.mp4",
+                    "camera": "whip_pan",
+                    "start_keyframe": "k1_hook",
+                    "end_keyframe": "k2_conflict",
+                    "prompt": _one_line(
+                        f"Enhance Stage-1 previz (1.4-2.4s rapid cuts, zero text) inside {raid_clean}: starter players farming while "
+                        f"maxed squads obliterate {enemy_clean}, cutting tight onto {hero_clean} revealing the hidden shield-crack loophole."
+                    ),
+                },
+                {**clips[1], "id": "clip_3_trouble_escalation", "file": f"{post_id}/clips/clip_3_trouble_escalation.mp4", "previz_file": f"{post_id}/previz/clip_3_trouble_escalation_previz.mp4"},
+                {
+                    "id": "clip_4_failed_tries_idea",
+                    "file": f"{post_id}/clips/clip_4_failed_tries_idea.mp4",
+                    "previz_file": f"{post_id}/previz/clip_4_failed_tries_idea_previz.mp4",
+                    "camera": "tight_eye_push",
+                    "start_keyframe": "k2_conflict",
+                    "end_keyframe": "k3_comeback",
+                    "prompt": _one_line(
+                        f"Enhance Stage-1 previz (1.4-2.4s rapid cuts, zero text) inside {raid_clean}: 99 failed pulls shattering, "
+                        f"ticking timer, tight anime close-up as {hero_clean} spots {enemy_clean}'s purple weak-spot flash."
+                    ),
+                },
+                {**clips[2], "id": "clip_5_climax_twist", "file": f"{post_id}/clips/clip_5_climax_twist.mp4", "previz_file": f"{post_id}/previz/clip_5_climax_twist_previz.mp4"},
+                {
+                    "id": "clip_6_callback_punch",
+                    "file": f"{post_id}/clips/clip_6_callback_punch.mp4",
+                    "previz_file": f"{post_id}/previz/clip_6_callback_punch_previz.mp4",
+                    "camera": "hero_callback",
+                    "start_keyframe": "k3_comeback",
+                    "end_keyframe": "k4_payoff",
+                    "prompt": _one_line(
+                        f"Enhance Stage-1 previz finale (1.4-2.4s cuts, zero text): defeated {enemy_clean} collapses in {raid_clean} as "
+                        f"{hero_clean} stands atop the loot pile while rival players stare in shock."
+                    ),
+                },
+            ]
 
-        beats = [
-            {"beat": "hook", "window": "0-3s", "goal": arch["hook_scene"]},
-            {"beat": "weak_start", "window": "3-8s", "goal": arch["weak_scene"]},
-            {"beat": "conflict", "window": "8-14s", "goal": arch["conflict_scene"]},
-            {"beat": "comeback", "window": "14-20s", "goal": arch["comeback_scene"]},
-            {"beat": "gameplay_cut", "window": "20-23.5s", "goal": f"Real Studio gameplay clip from {game_name} ({gameplay_clip.name})"},
-            {"beat": "logo_wrapup", "window": "23.5-26.5s", "goal": f"Centered {game_logo.name} wrap-up + CTA CODE: {code}"},
-        ]
+        beats, narration_script = _build_eleven_beat_script(
+            arch=arch,
+            game_name=game_name,
+            hero_clean=hero_clean,
+            enemy_clean=enemy_clean,
+            raid_clean=raid_clean,
+            code=code,
+            story_format=story_format,
+        )
+        (post_dir / "narration_script.txt").write_text(narration_script + "\n", encoding="utf-8")
 
         brief = _build_post_openmotion_brief(
             post_id=post_id,
@@ -459,6 +646,8 @@ def create_daily_batch(
             gameplay_clip=gameplay_clip,
             game_logo=game_logo,
             base_dir=out_dir,
+            story_format=story_format,
+            narration_script=narration_script,
         )
         (post_dir / "openmotion_brief.json").write_text(json.dumps(brief, indent=2) + "\n", encoding="utf-8")
 
@@ -486,6 +675,8 @@ def create_daily_batch(
                 "scheduled_slot": f"{run_date} {slot_time}",
                 "hook_text": arch["hook_text"],
                 "cta_subtitle": reward_text.upper(),
+                "story_format": story_format,
+                "narration_script": narration_script,
                 "caption": caption,
                 "pinned_comment": pinned_comment,
                 "beats": beats,
@@ -497,7 +688,7 @@ def create_daily_batch(
         )
 
     manifest = {
-        "schema_version": 3,
+        "schema_version": 4,
         "date": run_date,
         "game_name": game_name,
         "hero_name": hero_clean,
@@ -508,6 +699,8 @@ def create_daily_batch(
         "gameplay_clip": str(gameplay_clip),
         "game_logo": str(game_logo),
         "composition_engine": DEFAULT_COMPOSITION_ENGINE,
+        "story_format": story_format,
+        "target_duration_s": "45-60s" if story_format == "in-this-town" else "30-35s",
         "expected_handle": _normalize_handle(expected_handle),
         "image_engine": "chatgpt-imagegen",
         "video_model": DEFAULT_VIDEO_MODEL,
@@ -516,7 +709,7 @@ def create_daily_batch(
         "estimated_credits_per_clip": DEFAULT_CREDITS_PER_CLIP,
         "posts": posts,
     }
-    validate_game_grounding(manifest)
+    validate_game_grounding(manifest, min_unique_fps=min_unique_fps)
     (out_dir / "batch.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     # Emit ready-to-drop Luau tracking code snippet for the game's Codes config
@@ -594,6 +787,198 @@ def enforce_credit_budget(
     }
 
 
+def _format_ass_ts(sec: float) -> str:
+    cs = max(0, int(round(sec * 100)))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, c = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{c:02d}"
+
+
+def _escape_filter_path(path: Path) -> str:
+    s = str(path).replace("\\", "\\\\")
+    for ch in (":", "'", ",", "[", "]"):
+        s = s.replace(ch, f"\\{ch}")
+    return s
+
+
+def write_trending_ass_captions(
+    script_text: str,
+    total_duration_s: float,
+    out_ass: Path,
+    *,
+    stress_words: set[str] | None = None,
+    wpm: float = 264.0,
+) -> Path:
+    """Write clean Fredoka Bold center-pop ASS captions (NO dark header/footer boxes)."""
+    out_ass.parent.mkdir(parents=True, exist_ok=True)
+    words = [w for w in script_text.split() if w.strip()]
+    if not words:
+        words = ["PLAY", "NOW"]
+    stress = {w.lower().strip(".,!?\"'") for w in (stress_words or set())} | {
+        "secret", "zero", "one", "last", "99", "ninety-nine", "1", "hp", "ultimate", "now", "luck", "win", "shatter"
+    }
+    chunks: list[str] = []
+    i = 0
+    while i < len(words):
+        w1 = words[i]
+        if i + 1 < len(words) and len(w1) <= 4 and len(words[i + 1]) <= 6:
+            chunks.append(f"{w1} {words[i + 1]}")
+            i += 2
+        else:
+            chunks.append(w1)
+            i += 1
+    dur = max(1.0, total_duration_s)
+    step = dur / max(1, len(chunks))
+
+    header = "\n".join([
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        "PlayResX: 1080",
+        "PlayResY: 1920",
+        "WrapStyle: 2",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        # BorderStyle=1 (outline+shadow only, ZERO box!), Fredoka Bold white/yellow at lower-center (~62% down).
+        "Style: Pop,Fredoka,86,&H00FFFFFF,&H0033E0FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,60,60,720,1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ])
+    lines = [header]
+    for idx, ch in enumerate(chunks):
+        t0 = idx * step
+        t1 = min(dur, (idx + 1) * step)
+        clean_parts = []
+        for token in ch.split():
+            bare = token.lower().strip(".,!?\"'")
+            if bare in stress or token.isupper() or any(c.isdigit() for c in token):
+                clean_parts.append(r"{\c&H0033E0FF&}" + token.upper() + r"{\c&H00FFFFFF&}")
+            else:
+                clean_parts.append(token.lower())
+        anim = r"{\fscx78\fscy78\t(0,90,\fscx100\fscy100)}"
+        lines.append(f"Dialogue: 0,{_format_ass_ts(t0)},{_format_ass_ts(t1)},Pop,,0,0,0,,{anim}{' '.join(clean_parts)}")
+    out_ass.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_ass
+
+
+def _render_shot_previz_mp4(
+    out_mp4: Path,
+    *,
+    camera_style: str,
+    label: str,
+    duration_s: float = 8.0,
+    fps: int = 30,
+) -> tuple[Path, Path]:
+    """Render Stage-1 $0 code-animated 3D-perspective Roblox previz clip (dynamic camera cuts every 1.6-2.2s)."""
+    import math
+    from PIL import Image, ImageDraw
+
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    w, h = 540, 960
+    total_frames = max(int(round(duration_s * fps)), 30)
+    shot_len = max(int(1.8 * fps), 36)
+
+    with tempfile.TemporaryDirectory(prefix="previz-frames-") as td:
+        fdir = Path(td)
+        start_img_path = out_mp4.with_name(out_mp4.stem + "_start.png")
+        end_img_path = out_mp4.with_name(out_mp4.stem + "_end.png")
+        for f_idx in range(total_frames):
+            t = f_idx / fps
+            shot_id = f_idx // shot_len
+            u = (f_idx % shot_len) / max(1, shot_len - 1)
+            tilt = (-8.0 if shot_id % 3 == 1 else (7.0 if shot_id % 3 == 2 else -2.0))
+            horizon_y = int(h * (0.58 + 0.08 * math.sin(u * math.pi + shot_id)))
+            im = Image.new("RGB", (w, h), (18, 22, 40) if shot_id % 2 == 0 else (28, 16, 38))
+            draw = ImageDraw.Draw(im)
+            for row in range(1, 12):
+                yy = horizon_y + int((h - horizon_y) * (row / 11.0) ** 1.7)
+                draw.line([(0, yy), (w, yy)], fill=(55, 68, 102), width=2)
+            for col in range(-6, 7):
+                x0 = w // 2 + col * 24
+                x1 = w // 2 + col * 140
+                draw.line([(x0, horizon_y), (x1, h)], fill=(45, 58, 92), width=2)
+            boss_s = 1.0 + 0.35 * u + (0.2 if "climax" in camera_style else 0.0)
+            bx = int(w * (0.5 + 0.12 * math.sin(t * 2.5 + shot_id)))
+            by = int(horizon_y - 30 * boss_s)
+            bw, bh = int(110 * boss_s), int(185 * boss_s)
+            draw.rectangle([bx - bw // 2, by - bh, bx + bw // 2, by], fill=(185, 38, 62), outline=(255, 190, 90), width=4)
+            hs = 0.9 + 0.75 * u
+            hx = int(w * (0.35 + 0.3 * math.cos(t * 3.1)))
+            hy = int(h * 0.86 - 40 * u)
+            hw, hh = int(78 * hs), int(130 * hs)
+            draw.rectangle([hx - hw // 2, hy - hh, hx + hw // 2, hy], fill=(56, 189, 248), outline=(255, 255, 255), width=4)
+            draw.rectangle([hx - hw // 3, hy - hh - int(42 * hs), hx + hw // 3, hy - hh], fill=(245, 205, 176), outline=(255, 255, 255), width=3)
+            if abs(tilt) > 0.5:
+                im = im.rotate(tilt * 0.45, resample=Image.Resampling.BILINEAR, fillcolor=(14, 16, 28))
+            frame_file = fdir / f"{f_idx:04d}.png"
+            im.save(frame_file)
+            if f_idx == 0:
+                im.save(start_img_path)
+            if f_idx == total_frames - 1:
+                im.save(end_img_path)
+
+        proc = subprocess.run(
+            [
+                "ffmpeg", "-y", "-framerate", str(fps), "-i", str(fdir / "%04d.png"),
+                "-f", "lavfi", "-i", f"anullsrc=channel_layout=stereo:sample_rate=48000:d={duration_s:.2f}",
+                "-vf", "scale=1080:1920:flags=bilinear,format=yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-shortest", str(out_mp4),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"previz ffmpeg failed for {out_mp4}: {proc.stderr[-500:]}")
+    return start_img_path, end_img_path
+
+
+def render_previz(
+    *,
+    batch_path: Path,
+    post_filter: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Stage 1 ($0): Generate dynamic-camera code previz clips, TTS/timed ASS captions, and endpoint frames."""
+    manifest = json.loads(batch_path.read_text(encoding="utf-8"))
+    base_dir = batch_path.parent
+    built: list[dict[str, Any]] = []
+    for post in manifest.get("posts", []):
+        if post_filter and post["id"] != post_filter:
+            continue
+        post_dir = base_dir / post["id"]
+        narration = str(post.get("narration_script") or "")
+        clips_meta = post.get("clips", [])
+        story_dur = max(12.0, len(clips_meta) * 8.0)
+        ass_path = post_dir / "captions.ass"
+        stress = {manifest.get("enemy_name", ""), manifest.get("hero_name", ""), post.get("code", "")}
+        if not dry_run:
+            write_trending_ass_captions(narration, story_dur, ass_path, stress_words=stress)
+            post["captions_ass"] = str(ass_path.relative_to(base_dir))
+            previz_paths: list[Path] = []
+            for clip in clips_meta:
+                p_rel = clip.get("previz_file") or f"{post['id']}/previz/{clip['id']}_previz.mp4"
+                p_out = base_dir / p_rel
+                st_png, en_png = _render_shot_previz_mp4(
+                    p_out,
+                    camera_style=clip.get("camera", "low_wide_rush"),
+                    label=clip["id"],
+                    duration_s=8.0,
+                )
+                clip["previz_file"] = p_rel
+                clip["previz_start"] = str(st_png.relative_to(base_dir))
+                clip["previz_end"] = str(en_png.relative_to(base_dir))
+                previz_paths.append(p_out)
+            built.append({"post": post["id"], "previz_clips": [str(p) for p in previz_paths], "captions_ass": str(ass_path)})
+        else:
+            built.append({"post": post["id"], "previz_clips": [str(base_dir / c["previz_file"]) for c in clips_meta], "captions_ass": str(ass_path)})
+    if not dry_run:
+        batch_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return {"ok": True, "dry_run": dry_run, "posts": built}
+
+
 def assemble_vertical_post(
     *,
     clip_paths: list[Path],
@@ -606,13 +991,21 @@ def assemble_vertical_post(
     cta_subtitle: str = "FREE RARE SUMMON",
     gameplay_seconds: float = 3.5,
     endcard_seconds: float = 2.8,
+    captions_ass: Path | None = None,
+    narration_script: str = "",
+    music_bed: Path | None = None,
+    min_unique_fps: float = MIN_UNIQUE_FPS,
 ) -> dict[str, Any]:
     if not clip_paths:
         raise ValueError("clip_paths must contain at least one video file")
     for cp in clip_paths:
         _require_existing_file("story clip", cp)
     _require_existing_file("real gameplay clip", gameplay_clip)
+    if min_unique_fps > 0:
+        verify_gameplay_unique_fps(gameplay_clip, min_unique_fps=min_unique_fps)
     _require_existing_file("centered game logo", game_logo)
+    if music_bed is not None:
+        _require_existing_file("music bed", music_bed)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     font = _find_bold_font()
@@ -628,29 +1021,18 @@ def assemble_vertical_post(
         (cp, _ffprobe_info(cp), False) for cp in clip_paths
     ] + [(gameplay_clip, gp_info, True)]
 
+    story_dur = sum(max(0.5, info["duration"]) for _, info, is_gp in all_video_inputs if not is_gp)
+    if captions_ass is None and (narration_script.strip() or hook_text.strip()):
+        captions_ass = out_path.with_suffix(".ass")
+        write_trending_ass_captions(narration_script or hook_text, story_dur + gp_dur, captions_ass)
+
     for idx, (cp, info, is_gameplay) in enumerate(all_video_inputs):
         cmd.extend(["-i", str(cp)])
         trim_opt = f"trim=duration={gp_dur:.3f},setpts=PTS-STARTPTS," if is_gameplay else ""
-        # Scale and center-crop every clip to crisp 1080x1920 30fps
+        # Scale and center-crop cleanly to 1080x1920 30fps — ZERO header/banner boxes!
         v_chain = (
             f"[{idx}:v]{trim_opt}scale=1080:1920:force_original_aspect_ratio=increase,"
-            f"crop=1080:1920,fps=30,format=yuv420p,setsar=1"
-        )
-        # On clip 0, burn the 0-2.5s high-contrast hook text in the TikTok safe zone
-        if idx == 0 and hook_text.strip():
-            safe_hook = _escape_drawtext(hook_text.strip())
-            v_chain += (
-                f",drawtext=text='{safe_hook}'{font_opt}:fontsize=56:fontcolor=white"
-                f":borderw=5:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=18"
-                f":x=(w-text_w)/2:y=320:enable='between(t,0,2.5)'"
-            )
-        # Persistent top safe-zone badge distinguishing AI story vs real Studio gameplay
-        badge = f"REAL GAMEPLAY · {game_name.upper()}" if is_gameplay else f"PLAY: {game_name}"
-        safe_game = _escape_drawtext(badge)
-        v_chain += (
-            f",drawtext=text='{safe_game}'{font_opt}:fontsize=34:fontcolor=white"
-            f":borderw=3:bordercolor=black:box=1:boxcolor=0x0b1020@0.72:boxborderw=12"
-            f":x=(w-text_w)/2:y=155[v{idx}]"
+            f"crop=1080:1920,fps=30,format=yuv420p,setsar=1[v{idx}]"
         )
         filter_parts.append(v_chain)
 
@@ -666,39 +1048,49 @@ def assemble_vertical_post(
             )
         concat_inputs.append(f"[v{idx}][a{idx}]")
 
-    # Generate crisp 1080x1920 wrap-up scene with centered game logo + attribution code
-    logo_idx = len(all_video_inputs)
+    # Concatenate story + seamless gameplay, then burn clean Fredoka center-pop captions (NO box!).
+    story_n = len(all_video_inputs)
+    filter_parts.append(f"{''.join(concat_inputs)}concat=n={story_n}:v=1:a=1[vstory_raw][astory]")
+    if captions_ass is not None and captions_ass.is_file():
+        ass_esc = _escape_filter_path(captions_ass)
+        fonts_esc = _escape_filter_path(ASSETS_FONTS_DIR if ASSETS_FONTS_DIR.is_dir() else Path(font).parent if font else Path("/usr/share/fonts"))
+        filter_parts.append(f"[vstory_raw]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p[vstory]")
+    else:
+        filter_parts.append("[vstory_raw]format=yuv420p[vstory]")
+
+    # Clean centered logo + attribution code wrap-up scene (no ugly cyan border box).
+    logo_idx = story_n
     cmd.extend(["-loop", "1", "-t", f"{endcard_seconds:.2f}", "-i", str(game_logo)])
-    end_idx = logo_idx
     safe_title = _escape_drawtext(game_name.upper())
     safe_code_lbl = _escape_drawtext(f"CODE: {code}")
     safe_sub = _escape_drawtext(cta_subtitle[:42])
-    safe_cta = _escape_drawtext("SEARCH ON ROBLOX NOW")
+    safe_cta = _escape_drawtext("PLAY ON ROBLOX")
     filter_parts.append(
-        f"[{logo_idx}:v]scale=w=520:h=360:force_original_aspect_ratio=decrease,format=rgba[logo_scaled]"
+        f"[{logo_idx}:v]scale=w=540:h=380:force_original_aspect_ratio=decrease,format=rgba[logo_scaled]"
     )
     filter_parts.append(
-        f"color=c=0x0b1020:s=1080x1920:r=30:d={endcard_seconds:.2f},format=yuv420p,setsar=1"
-        f",drawbox=x=90:y=260:w=900:h=1180:color=0x16223d@0.95:t=fill"
-        f",drawbox=x=90:y=260:w=900:h=1180:color=0x38bdf8@0.95:t=6[endcard_bg]"
+        f"color=c=0x0b1020:s=1080x1920:r=30:d={endcard_seconds:.2f},format=yuv420p,setsar=1[endcard_bg]"
     )
     filter_parts.append(
-        f"[endcard_bg][logo_scaled]overlay=x=(W-w)/2:y=320:shortest=1"
-        f",drawtext=text='{safe_cta}'{font_opt}:fontsize=40:fontcolor=0x38bdf8:x=(w-text_w)/2:y=740"
-        f",drawtext=text='{safe_title}'{font_opt}:fontsize=60:fontcolor=white:borderw=4:bordercolor=black:x=(w-text_w)/2:y=830"
-        f",drawtext=text='{safe_code_lbl}'{font_opt}:fontsize=76:fontcolor=0x58f703:borderw=5:bordercolor=black:x=(w-text_w)/2:y=980"
-        f",drawtext=text='{safe_sub}'{font_opt}:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=1140,format=yuv420p[v{end_idx}]"
+        f"[endcard_bg][logo_scaled]overlay=x=(W-w)/2:y=360:shortest=1"
+        f",drawtext=text='{safe_cta}'{font_opt}:fontsize=42:fontcolor=0x38bdf8:borderw=4:bordercolor=black:x=(w-text_w)/2:y=780"
+        f",drawtext=text='{safe_title}'{font_opt}:fontsize=64:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=860"
+        f",drawtext=text='{safe_code_lbl}'{font_opt}:fontsize=80:fontcolor=0xffe033:borderw=6:bordercolor=black:x=(w-text_w)/2:y=985"
+        f",drawtext=text='{safe_sub}'{font_opt}:fontsize=38:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y=1120,format=yuv420p[vend]"
     )
-    filter_parts.append(
-        f"anullsrc=channel_layout=stereo:sample_rate=48000:d={endcard_seconds:.2f}[a{end_idx}]"
-    )
-    concat_inputs.append(f"[v{end_idx}][a{end_idx}]")
+    filter_parts.append(f"anullsrc=channel_layout=stereo:sample_rate=48000:d={endcard_seconds:.2f}[aend]")
+    filter_parts.append("[vstory][astory][vend][aend]concat=n=2:v=1:a=1[vcat][acat_raw]")
 
-    n_segs = len(all_video_inputs) + 1
-    filter_parts.append(
-        f"{''.join(concat_inputs)}concat=n={n_segs}:v=1:a=1[vcat][acat]"
-    )
-    filter_parts.append("[acat]loudnorm=I=-14.0:TP=-1.5:LRA=7.0[aout]")
+    if music_bed is not None:
+        m_idx = logo_idx + 1
+        total_dur = story_dur + gp_dur + endcard_seconds
+        cmd.extend(["-stream_loop", "-1", "-i", str(music_bed)])
+        filter_parts.append(
+            f"[{m_idx}:a]atrim=duration={total_dur:.3f},asetpts=PTS-STARTPTS,volume=-10dB,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo[mbed]"
+        )
+        filter_parts.append("[acat_raw][mbed]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-14.0:TP=-1.5:LRA=7.0[aout]")
+    else:
+        filter_parts.append("[acat_raw]loudnorm=I=-14.0:TP=-1.5:LRA=7.0[aout]")
 
     tmp_out = out_path.with_suffix(".tmp.mp4")
     cmd.extend(
@@ -817,11 +1209,14 @@ def render_clips(
     cdp_url: str,
     dry_run: bool = False,
     post_filter: str | None = None,
+    enhance_mode: str = "auto",
 ) -> dict[str, Any]:
     budget = enforce_credit_budget(manifest_path=batch_path, max_credits=max_credits)
     manifest = json.loads(batch_path.read_text(encoding="utf-8"))
-    validate_game_grounding(manifest)
+    validate_game_grounding(manifest, min_unique_fps=0.0)
     base_dir = batch_path.parent
+    hero_ref = Path(manifest["hero_ref"])
+    enemy_ref = Path(manifest["enemy_ref"])
     planned: list[dict[str, Any]] = []
     rendered = 0
 
@@ -834,18 +1229,33 @@ def render_clips(
             if out_mp4.exists() and out_mp4.stat().st_size > 10_000:
                 continue
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
-            start_kf = kf_map[clip["start_keyframe"]]
-            end_kf = kf_map.get(clip["end_keyframe"]) if clip.get("end_keyframe") else None
+            previz_rel = clip.get("previz_file")
+            previz_path = (base_dir / previz_rel) if previz_rel else None
+            use_video_ref = (
+                enhance_mode == "video-ref"
+                or (enhance_mode == "auto" and previz_path is not None and previz_path.is_file())
+            )
             cmd = [
                 sys.executable,
                 str(FLOW_SCRIPT),
                 clip["prompt"],
                 "-o",
                 str(out_mp4),
-                "--mode",
-                "frames",
-                "--start-image",
-                str(start_kf),
+            ]
+            if use_video_ref and previz_path is not None and previz_path.is_file():
+                cmd.extend([
+                    "--mode", "ingredients",
+                    "--video-ref", str(previz_path),
+                    "--ingredient", str(hero_ref),
+                    "--ingredient", str(enemy_ref),
+                ])
+            else:
+                start_kf = (base_dir / clip["previz_start"]) if clip.get("previz_start") and (base_dir / clip["previz_start"]).is_file() else kf_map[clip["start_keyframe"]]
+                end_kf = (base_dir / clip["previz_end"]) if clip.get("previz_end") and (base_dir / clip["previz_end"]).is_file() else (kf_map.get(clip["end_keyframe"]) if clip.get("end_keyframe") else None)
+                cmd.extend(["--mode", "frames", "--start-image", str(start_kf)])
+                if end_kf:
+                    cmd.extend(["--end-image", str(end_kf)])
+            cmd.extend([
                 "--model",
                 manifest.get("video_model", DEFAULT_VIDEO_MODEL),
                 "--aspect",
@@ -854,12 +1264,10 @@ def render_clips(
                 manifest.get("resolution", "720p"),
                 "--cdp-url",
                 cdp_url,
-            ]
-            if end_kf:
-                cmd.extend(["--end-image", str(end_kf)])
+            ])
             if project_url:
                 cmd.extend(["--project-url", project_url])
-            planned.append({"post": post["id"], "clip": clip["id"], "out": str(out_mp4)})
+            planned.append({"post": post["id"], "clip": clip["id"], "out": str(out_mp4), "stage2_mode": "video-ref" if use_video_ref else "frames"})
             if not dry_run:
                 proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
                 if proc.returncode != 0:
@@ -1022,6 +1430,8 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--gameplay-clip", required=True, type=Path, help="Real Studio gameplay clip from the actual game")
     p_plan.add_argument("--game-logo", required=True, type=Path, help="Game logo PNG for centered wrap-up + CTA scene")
     p_plan.add_argument("--composition-engine", default=DEFAULT_COMPOSITION_ENGINE, help="Polished composition engine (openmotion)")
+    p_plan.add_argument("--story-format", choices=STORY_FORMATS, default=DEFAULT_STORY_FORMAT, help="45-60s 11-beat 'in-this-town' (default) or 30-35s 'sanji-30s'")
+    p_plan.add_argument("--min-unique-fps", type=float, default=MIN_UNIQUE_FPS, help="Fail if gameplay clip unique FPS via mpdecimate is below this floor (default 18.0)")
     p_plan.add_argument("--out", required=True, type=Path)
     p_plan.add_argument("--count", type=int, default=5)
     p_plan.add_argument("--code-prefix", default="ACL")
@@ -1029,23 +1439,31 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--reward", default="500 Coins + 1 Free Rare Summon")
     p_plan.add_argument("--start-index", type=int, default=1)
 
+    p_previz = sub.add_parser("render-previz", help="Stage 1 ($0): build code-animated dynamic-camera 3D previz + ASS captions")
+    p_previz.add_argument("--batch", required=True, type=Path)
+    p_previz.add_argument("--post", help="Optional single post id")
+    p_previz.add_argument("--dry-run", action="store_true")
+
     p_kf = sub.add_parser("render-keyframes", help="Generate character-consistent 9:16 keyframes via chatgpt-imagegen")
     p_kf.add_argument("--batch", required=True, type=Path)
     p_kf.add_argument("--chatgpt-cli", type=Path, default=Path(os.environ.get("CHATGPT_IMAGEGEN_CLI", str(DEFAULT_CHATGPT_CLI))))
     p_kf.add_argument("--post", help="Optional single post id")
     p_kf.add_argument("--dry-run", action="store_true")
 
-    p_cl = sub.add_parser("render-clips", help="Generate 720p 9:16 video clips via Google Flow Omni 1.2 Flash")
+    p_cl = sub.add_parser("render-clips", help="Stage 2: enhance Stage-1 previz or keyframes via Google Flow Omni 1.2 Flash")
     p_cl.add_argument("--batch", required=True, type=Path)
     p_cl.add_argument("--max-credits", type=int, default=450)
     p_cl.add_argument("--project-url", default=os.environ.get("OPENRO_FLOW_PROJECT_URL"))
     p_cl.add_argument("--cdp-url", default=os.environ.get("OPENRO_CDP_URL", "http://127.0.0.1:9222"))
+    p_cl.add_argument("--enhance-mode", choices=["auto", "video-ref", "frames"], default="auto")
     p_cl.add_argument("--post", help="Optional single post id")
     p_cl.add_argument("--dry-run", action="store_true")
 
-    p_asm = sub.add_parser("assemble", help="Assemble finished 1080x1920 vertical MP4s with CTA end card")
+    p_asm = sub.add_parser("assemble", help="Stage 3: assemble 1080x1920 vertical MP4s with Fredoka captions + gameplay + logo wrap-up")
     p_asm.add_argument("--batch", required=True, type=Path)
     p_asm.add_argument("--post", help="Optional single post id")
+    p_asm.add_argument("--music-bed", type=Path, help="Optional instrumental music bed ducked -10 dB")
+    p_asm.add_argument("--min-unique-fps", type=float, default=MIN_UNIQUE_FPS)
 
     p_up = sub.add_parser("upload", help="Account-locked TikTok Studio upload (draft by default)")
     p_up.add_argument("--batch", required=True, type=Path)
@@ -1059,8 +1477,9 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--batch", required=True, type=Path)
     p_st.add_argument("--json", action="store_true")
 
-    p_chk = sub.add_parser("check-grounding", help="Verify batch.json names real in-game enemy, ref image, and raid/event")
+    p_chk = sub.add_parser("check-grounding", help="Verify batch.json names real in-game enemy, ref image, raid/event, and >=18 unique FPS gameplay")
     p_chk.add_argument("--batch", required=True, type=Path)
+    p_chk.add_argument("--min-unique-fps", type=float, default=MIN_UNIQUE_FPS)
 
     args = ap.parse_args(argv)
 
@@ -1081,13 +1500,20 @@ def main(argv: list[str] | None = None) -> int:
             reward_text=args.reward,
             start_index=args.start_index,
             composition_engine=args.composition_engine,
+            story_format=args.story_format,
+            min_unique_fps=args.min_unique_fps,
         )
-        print(json.dumps({"ok": True, "batch": str(args.out / "batch.json"), "posts": len(manifest["posts"]), "codes": [p["code"] for p in manifest["posts"]]}, indent=2))
+        print(json.dumps({"ok": True, "batch": str(args.out / "batch.json"), "posts": len(manifest["posts"]), "story_format": manifest["story_format"], "codes": [p["code"] for p in manifest["posts"]]}, indent=2))
+        return 0
+
+    if args.cmd == "render-previz":
+        res = render_previz(batch_path=args.batch, post_filter=args.post, dry_run=args.dry_run)
+        print(json.dumps(res, indent=2))
         return 0
 
     if args.cmd == "check-grounding":
         manifest = json.loads(args.batch.read_text(encoding="utf-8"))
-        validate_game_grounding(manifest)
+        validate_game_grounding(manifest, min_unique_fps=args.min_unique_fps)
         print(
             json.dumps(
                 {
@@ -1117,19 +1543,21 @@ def main(argv: list[str] | None = None) -> int:
             cdp_url=args.cdp_url,
             dry_run=args.dry_run,
             post_filter=args.post,
+            enhance_mode=args.enhance_mode,
         )
         print(json.dumps(res, indent=2))
         return 0
 
     if args.cmd == "assemble":
         manifest = json.loads(args.batch.read_text(encoding="utf-8"))
-        validate_game_grounding(manifest)
+        validate_game_grounding(manifest, min_unique_fps=args.min_unique_fps)
         base_dir = args.batch.parent
         results = []
         for post in manifest.get("posts", []):
             if args.post and post["id"] != args.post:
                 continue
             clips = [base_dir / c["file"] for c in post.get("clips", [])]
+            ass_rel = post.get("captions_ass")
             rec = assemble_vertical_post(
                 clip_paths=clips,
                 gameplay_clip=Path(post.get("gameplay_clip") or manifest["gameplay_clip"]),
@@ -1139,6 +1567,10 @@ def main(argv: list[str] | None = None) -> int:
                 code=post["code"],
                 hook_text=post["hook_text"],
                 cta_subtitle=post.get("cta_subtitle", "FREE RARE SUMMON"),
+                captions_ass=(base_dir / ass_rel) if ass_rel else None,
+                narration_script=str(post.get("narration_script") or ""),
+                music_bed=args.music_bed,
+                min_unique_fps=args.min_unique_fps,
             )
             results.append(rec)
         print(json.dumps({"ok": True, "assembled": len(results), "results": results}, indent=2))

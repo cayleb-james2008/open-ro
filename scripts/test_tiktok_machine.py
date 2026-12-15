@@ -36,7 +36,7 @@ def _make_synth_clip(path: Path, *, duration: float = 2.0, color: str = "0x1a1f3
             "-f",
             "lavfi",
             "-i",
-            f"color=c={color}:s=720x1280:r=30:d={duration}",
+            f"testsrc2=s=720x1280:r=30:d={duration}",
             "-f",
             "lavfi",
             "-i",
@@ -121,34 +121,34 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
         assert len(set(codes)) == 5
         assert codes == ["SHADOW01", "SHADOW02", "SHADOW03", "SHADOW04", "SHADOW05"]
 
+        assert manifest["story_format"] == "in-this-town"
         for post in manifest["posts"]:
-            assert len(post["beats"]) == 6
-            assert [b["beat"] for b in post["beats"]] == [
-                "hook",
-                "weak_start",
-                "conflict",
-                "comeback",
-                "gameplay_cut",
-                "logo_wrapup",
-            ]
+            beat_names = [b["beat"] for b in post["beats"]]
+            assert "rule" in beat_names and "trouble" in beat_names and "idea" in beat_names and "twist_payoff" in beat_names
+            assert "gameplay_cut" in beat_names and "logo_wrapup" in beat_names
+            assert len(post["clips"]) == 6
+            assert (out_dir / post["id"] / "narration_script.txt").is_file()
             brief_path = out_dir / post["openmotion_brief"]
             assert brief_path.is_file()
-            brief = json.loads(brief_path.read_text(encoding="utf-8"))
+            brief_text = brief_path.read_text(encoding="utf-8")
+            assert "REAL IN-GAME FOOTAGE" not in brief_text
+            assert "REAL GAMEPLAY" not in brief_text
+            brief = json.loads(brief_text)
+            assert brief["schema"] == "openmotion_brief_v2"
             assert brief["composition_engine"] == "openmotion"
+            assert brief["captions"]["border_box"] is False
             assert [s["kind"] for s in brief["scenes"][-2:]] == ["real_gameplay_cut", "centered_logo_wrapup"]
-            # Every clip must specify <= 3s cut pacing or multi-cut Omni guidance
-            assert len(post["clips"]) in (3, 4)
             assert "Anime Card Legends" in post["caption"]
             assert post["code"] in post["caption"]
             assert post["code"] in post["pinned_comment"]
             assert "Anime Card Legends" in post["pinned_comment"]
             assert "Ant King" in post["pinned_comment"]
-            # Keyframe prompts must be single-line, ground hero+enemy, and include positive R6 traits
             for kf in post["keyframes"]:
                 assert "\n" not in kf["prompt"]
                 assert "Ant King" in kf["prompt"]
                 assert len(kf["refs"]) == 2
             assert "1x2x1 beveled rectangular block hands" in post["keyframes"][0]["prompt"]
+            assert "SmoothPlastic" not in post["keyframes"][0]["prompt"]
 
         luau_path = out_dir / "attribution_codes.luau"
         assert luau_path.exists()
@@ -292,6 +292,8 @@ def test_cli_dry_run_plan_and_status() -> None:
                 str(out_dir),
                 "--count",
                 "4",
+                "--story-format",
+                "sanji-30s",
                 "--code-prefix",
                 "ACL",
                 "--expected-handle",
@@ -428,6 +430,80 @@ def test_generic_slop_and_missing_enemy_ref_fail_closed() -> None:
             raise AssertionError("expected ValueError for generic slop prompt")
         except ValueError as exc:
             assert "ant king" in str(exc).lower() or "generic" in str(exc).lower()
+
+
+def test_stage1_previz_ass_captions_and_low_fps_gate() -> None:
+    mod = _load(MACHINE_PATH, "tiktok_machine")
+    with tempfile.TemporaryDirectory(prefix="tt-s1-") as td:
+        root = Path(td)
+        hero = root / "hero.png"
+        hero.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        enemy = root / "enemy.png"
+        enemy.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        gp_ok = root / "gp_30fps.mp4"
+        _make_synth_clip(gp_ok, duration=2.0)
+        logo = _make_synth_logo(root / "logo.png")
+        out_dir = root / "batch"
+        mod.create_daily_batch(
+            game_name="Anime Pixel X",
+            hero_name="Shadow Monarch",
+            hero_ref=hero,
+            enemy_name="Ant King",
+            enemy_ref=enemy,
+            raid_or_event="Jeju Ant Cave Raid",
+            gameplay_clip=gp_ok,
+            game_logo=logo,
+            out_dir=out_dir,
+            count=1,
+            story_format="sanji-30s",
+        )
+        # Stage 1 previz generates 3D-perspective blocking MP4s + Fredoka BorderStyle=1 ASS captions (no dark box)
+        res_p = mod.render_previz(batch_path=out_dir / "batch.json")
+        assert res_p["ok"] is True
+        ass_path = Path(res_p["posts"][0]["captions_ass"])
+        assert ass_path.is_file()
+        ass_txt = ass_path.read_text(encoding="utf-8")
+        assert "Fredoka" in ass_txt and "BorderStyle" in ass_txt
+        assert "REAL IN-GAME FOOTAGE" not in ass_txt
+
+        # Stage 2 dry-run sees Stage-1 previz and routes through video-ref enhancement
+        rc_res = mod.render_clips(
+            batch_path=out_dir / "batch.json",
+            max_credits=300,
+            project_url=None,
+            cdp_url="http://127.0.0.1:9222",
+            dry_run=True,
+        )
+        assert rc_res["items"][0]["stage2_mode"] == "video-ref"
+
+        # 3-FPS duplicated clip inside 30fps container MUST fail both check-grounding and assemble
+        gp_bad = root / "stutter_3fps.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-f", "lavfi",
+                "-i", "testsrc2=s=320x180:r=3:d=4",
+                "-vf", "fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(gp_bad),
+            ],
+            check=True, capture_output=True,
+        )
+        try:
+            mod.verify_gameplay_unique_fps(gp_bad, min_unique_fps=18.0)
+            raise AssertionError("expected ValueError on 3-FPS clip")
+        except ValueError as exc:
+            assert "unique fps" in str(exc).lower()
+        try:
+            mod.assemble_vertical_post(
+                clip_paths=[Path(res_p["posts"][0]["previz_clips"][0])],
+                gameplay_clip=gp_bad,
+                game_logo=logo,
+                out_path=root / "bad.mp4",
+                game_name="Anime Pixel X",
+                code="APX01",
+                hook_text="HOOK",
+            )
+            raise AssertionError("expected ValueError in assemble on 3-FPS gameplay clip")
+        except ValueError as exc:
+            assert "unique fps" in str(exc).lower()
 
 
 if __name__ == "__main__":

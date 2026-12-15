@@ -22,14 +22,11 @@ Running paid Roblox Sponsored Ads on a cold, zero-player listing burns Robux bef
 - **Roblox Home / game-page video (`09-gameplay-video.md`):** real Studio footage only, zero audio/voiceover/marketing text, strictly compliant with Roblox video rules.
 - **External short-form (TikTok / Shorts / Reels):** 25–30s vertical (`9:16`) 5-beat story clips generated via `tiktok-content-machine` (ChatGPT Image Gen + Google Flow Omni 1.2 Flash + FFmpeg assembly) or mixed with real gameplay climax cuts.
 
-## 6-Beat Core-Loop Story Arc (25–30s, `<= 3s` per cut)
-Mirror the actual in-game chase so viewers join wanting to pull or beat that exact moment:
-1. **Hook (0–3s):** Motion fills the frame within 6 frames (character readable by 1.5s, payoff/action first — vary hook action per video). Primary metric: **2-second hold rate**.
-2. **Weak Start (3–8s):** Starter hero, weakest player in the server, or zero coins.
-3. **Conflict / Near-Miss (8–14s):** Losing to a recognizable in-game boss/raid, failing 99 pulls, or getting stomped by a rival.
-4. **Rare / Ultimate Comeback (14–20s):** Last coin cracks the 1-in-1,000 Secret/Mythic or fires the signature Ultimate.
-5. **Real Gameplay Cut (20–23.5s):** Direct cut into real Studio gameplay footage (`--gameplay-clip`) showing the actual game HUD, combat, and feel.
-6. **Centered Logo + CTA Wrap-Up (23.5–26.5s):** Centered animated game logo (`--game-logo`) + `SEARCH ON ROBLOX NOW` + exact game title + unique attribution `CODE: <CODE>`.
+## 3-Stage `"In This Town"` -> `Omni 1.2` Story Engine (`45–60s`, `1.4–2.6s` rapid cuts)
+Default `--story-format in-this-town` (`45–60s`, `~260–264 WPM`, 11 beats: `Rule -> Mechanics -> Proof A/B -> Exception/Loophole -> Trouble @35% -> Escalation -> Idea @64% -> Twist @74% -> Seamless Gameplay Cut -> Punch Callback -> Centered Logo Wrap-Up`; plus `--story-format sanji-30s` `30–35s` 5-beat arc):
+1. **Stage 1 (`render-previz`, `$0`):** Code-animated 3D dynamic-camera previz + timed `Fredoka-var.ttf` center-pop ASS captions (`BorderStyle=1`, thick black outline + soft shadow, zero boxed header/footer banners!).
+2. **Stage 2 (`render-clips`):** Feed Stage-1 previz (`--video-ref`) + hero/enemy refs directly into Google Flow `Omni 1.2 Flash` (`9:16`, `720p`, credit-capped).
+3. **Stage 3 (`assemble`):** Clean trending captions + seamless real GPU-accelerated Sober gameplay cut (`>= 18` real unique FPS enforced fail-closed by `mpdecimate`; **NEVER** `"REAL IN-GAME FOOTAGE"` banner!) + centered logo (`--game-logo`) + `CODE: <CODE>` wrap-up (`1080x1920`, `-14 LUFS`).
 
 ## Closed-loop per-video attribution codes
 Do not judge videos by vanity views. `scripts/tiktok_machine.py plan` emits `attribution_codes.luau` wired straight into the game's `UPD <version>` -> `Codes` tab (`04-weekly-update-and-liveops.md`):

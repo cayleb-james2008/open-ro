@@ -11,8 +11,11 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
 - **Invocation model:** On-demand workflow run from Open-Ro's playbook when launching or pushing a game — never installed as an unattended background timer.
 - **Studio TikTok account:** `@harmony.games.rblx` (default `--expected-handle`; fail-closed guard refuses any other signed-in account).
 - **Credits:** Google Flow `Omni 1.2 Flash` credits are greenlit by the owner (2026-12-10) when running this workflow; always pass `--max-credits` as a safety ceiling.
-- **Keyframes (images):** When ChatGPT (`chatgpt-imagegen`) quota is available, use `--mode edit --ref-image <hero_ref.png>`; when ChatGPT quota is out, use **Google Image Gen (`Nano Banana 3` / Antigravity `image-generator` subagent)** or local Qwen Image 2.1 — ALWAYS attaching and verifying real reference images (`art_hotswap_manifest.json` keeps ChatGPT hot-swap ready).
-- **TikTok Short-Story Character Style & Marketing Rule (owner, 2026-12-15):** **ALL marketing art across the board (thumbnails, icons, ads, and primary TikTok short-story hooks across ALL games including APX & UACG)** MUST feature stylized **blocky Roblox-esque R6/R15 characters** (`"even if our cards are more realistic in-game, having the Roblox-esque character would definitely be better for marketing across the board"`). Never reuse plain ChatGPT prompts for `Nano Banana 3` / `Omni 1.2`: attach a top-charting Roblox GFX ref (`vault/references/roblox-icon-style/` + `vault/projects/next-game-pictures/charting-thumbnails-20261214.jpg`) + real anime ref + blocky Roblox R6 ref, and prompt for high-gloss 3D Roblox GFX Blender Cycles lighting, beveled `SmoothPlastic` (`2x2x1` torso, `1x2x1` limbs, `1.2x1.2x1.2` barrel head, expressive 2D Roblox face decal), rim-lit volumetric energy aura, and dramatic low wide-angle framing. Keep A/B native-style comparisons ONLY when explicitly requested as a paired twin alongside the Roblox-esque primary.
+- **Keyframes / Character Visual Style (`owner, 2026-12-15`):** Aligned with `/home/cayleb/Work/vault/references/roblox-icon-style/owner-curated-20261215/STYLE-BAR.md` and `tiktok-content-machine` Stage 1->2->3: blocky Roblox-esque R6/R15 characters rendered in **2D hand-drawn anime ink + painterly cel-shading** (`ref-icon-defeat-anime.png`, `ref-icon-steal-an-anime-pack.png` — **ZERO plastic 3D SmoothPlastic bevels or boxy header/footer overlays!**) with dramatic movie camera angles (worm's-eye low angles, Dutch tilts, whip-pans, foreground depth).
+- **3-Stage Apotheka-Style `"In This Town"` -> `Omni 1.2` Pipeline (`owner, 2026-12-15`):**
+  1. **Stage 1 — Code-Animated 3D Previz (`$0`, `render-previz`):** Full **45–60s 11-beat `"In This Town"`** (`--story-format in-this-town` default, or `--story-format sanji-30s` `30–35s` 5-beat arc) with dynamic camera cuts (`1.4–2.6s` rapid cadence), blocky R6/R15 blocking, and `~260–264 WPM` (`4.3` words/s) narration + timed `Fredoka-var.ttf` captions (`captions.ass`).
+  2. **Stage 2 — Google Flow `Omni 1.2 Flash` Visual & VFX Enhancement (`render-clips`):** Feeds Stage-1 previz (`--video-ref`) + character/boss `--ingredient` refs directly into Flow `Omni 1.2 Flash` (`9:16`, `720p`) so Omni keeps our exact blocking, cameras, and cut continuity while upgrading lighting, anime VFX, and motion fluidity (`--max-credits` capped).
+  3. **Stage 3 — Clean Trending Assembly (`assemble`):** Burns clean bold white/yellow `Fredoka-var.ttf` center-pop captions (thick black outline + soft shadow at `~62%` height, **ZERO boxy header/footer bars** and **NEVER** `"REAL IN-GAME FOOTAGE — <RAID>"` / `"PLAY:"` banners!), weaves a real GPU-accelerated Sober gameplay cut (**fail-closed `>= 18` real unique FPS via `mpdecimate`, NEVER stuttery `Xvfb :99` software captures**), optional ducked music bed (`-10 dB`), and centered game logo + `CODE: <CODE>` wrap-up (`1080x1920`, `30fps`, `-14 LUFS`).
 - **Quiet background Chromium CDP 9222 tabs (`owner, 2026-12-15`):** All Flow / TikTok / ChatGPT CDP scripts MUST open tabs via `scripts/cdp_quiet_tab.py` (`open_quiet_page(..., group=...)`, `Target.createTarget(..., background=True)` + `agent-tab-groups` extension). Never call raw `new_page()` or `bring_to_front()`, never restart Chromium, and close every agent tab when done.
 - **Video clips:** `scripts/flow_omni_video.py` driving **Google Flow `Omni 1.2 Flash`** (`9:16`, `720p`, `Frames` mode, `x1`, `~15–24 credits` per 8s clip, native voice + SFX baked into each clip) over the shared Chromium CDP `9222` profile.
 - **Real gameplay + centered logo wrap-up + OpenMotion polish (`owner, 2026-12-15`):** Every short-story video MUST embed a **real Studio gameplay clip from the actual game** (`--gameplay-clip`), finish with a **centered game-logo + `CODE: <CODE>` wrap-up scene** (`--game-logo`), and compose motion-graphics transitions/outro polish through **OpenMotion** (`openmotion_*` MCP tools / `openmotion-director` + `openmotion-production`, never hand-editing `~/.local/share/openmotion/data/*.json`). `scripts/tiktok_machine.py assemble` provides the headless FFmpeg verification path (`1080x1920`, `30fps`, `-14 LUFS`, embedding both gameplay cut and centered logo wrap-up).
@@ -29,7 +32,8 @@ owner(2026-12-15): `"You gotta include the actual enemies. You can't just have t
 3. Pull 3 breakout Roblox story TikToks in the same genre and verify:
    - Motion fills the frame within the **first 6 frames** (character readable by `1.5s`, payoff moment first — vary hook action per video).
    - No shot holds longer than **3 seconds** (median `1.4–2.6s`).
-   - The 6-beat story mirrors the actual in-game loop: **Hook -> Weak Start -> Conflict -> Secret/Ultimate Comeback -> Real Gameplay Cut -> Centered Logo + CTA Code Wrap-Up**.
+   - The **11-beat `"In This Town"` arc (`45–60s`, default `--story-format in-this-town`)** or **5-beat Sanji arc (`30–35s`, `--story-format sanji-30s`)** mirrors the actual game: `Rule -> Mechanics -> Proof A/B -> Exception/Loophole -> Trouble @35% -> Escalation -> Idea @64% -> Twist @74% -> Seamless Gameplay Cut -> Punch Callback -> Centered Logo + CTA Code Wrap-Up`. Zero `"REAL IN-GAME FOOTAGE"` banner!
+   - `--gameplay-clip` MUST pass the **`>= 18` real unique FPS** `mpdecimate` gate (captured via GPU-accelerated Isolated Sober `scripts/live_play_scout.py --fps 30`, NEVER `2–3 FPS` `Xvfb :99` software captures).
 
 ### Step 1 — Plan the daily batch (`scripts/tiktok_machine.py plan`)
 ```bash
@@ -51,21 +55,21 @@ This writes:
 - `batch.json` — 4–6 posts rotating across 6 core-loop story archetypes, each with 4 single-line ChatGPT keyframe prompts, 3 Google Flow Omni 1.2 Flash 8s prompts (with dialogue + SFX), caption, pinned comment, and unique sequential tracking code (`SHADOW01`..`SHADOW05`).
 - `attribution_codes.luau` — drop-in table for the game's `UPD -> Codes` tab (every code grants the exact same starter boost and logs `code_redeemed` to server telemetry).
 
-### Step 2 — Generate consistent 9:16 keyframes (`$0`, ChatGPT Instant)
+### Step 2 — Stage 1 Code-Animated 3D Previz (`$0`, `render-previz`)
 ```bash
-python3 scripts/tiktok_machine.py render-keyframes --batch <dir>/batch.json --dry-run
-python3 scripts/tiktok_machine.py render-keyframes --batch <dir>/batch.json
+python3 scripts/tiktok_machine.py render-previz --batch <dir>/batch.json --dry-run
+python3 scripts/tiktok_machine.py render-previz --batch <dir>/batch.json
 ```
 
-### Step 3 — Generate video clips (`Omni 1.2 Flash`, credit-capped)
-3 clips × 8s (`720p`, `9:16`) = ~72 Flow credits per finished ~27s TikTok (~288–432 credits/day for 4–6 posts). Always pass `--max-credits` so a loop can never overrun the daily budget:
+### Step 3 — Stage 2 Enhance via `Omni 1.2 Flash` (`render-clips`, credit-capped)
+Feeds Stage-1 previz (`--video-ref`) + character/boss refs (`--ingredient`) or keyframes into Flow (`--enhance-mode auto`). Always pass `--max-credits`:
 ```bash
 python3 scripts/tiktok_machine.py render-clips --batch <dir>/batch.json --max-credits 450 --dry-run
 python3 scripts/tiktok_machine.py render-clips --batch <dir>/batch.json --max-credits 450
 ```
 
-### Step 4 — Compose polished 1080x1920 vertical MP4s (OpenMotion + Gameplay Cut + Centered Logo Wrap-Up)
-Use **OpenMotion** (`openmotion_*` MCP tools per `openmotion` skill, driving `<post_id>/openmotion_brief.json`) to compose the AI story clips -> punchy transition into the **real gameplay clip** -> **centered animated Game Logo + `PLAY ON ROBLOX` + `CODE: <CODE>` wrap-up scene**, exported at `1080x1920` `30fps` `-14 LUFS` (and verify/fallback via `tiktok_machine.py assemble`):
+### Step 4 — Stage 3 Clean Trending Assembly (Fredoka Center-Pop + Seamless Gameplay + Centered Logo)
+Zero boxy header/footer overlays (`"REAL IN-GAME FOOTAGE"` / `"PLAY:"` banners permanently removed); clean `Fredoka-var.ttf` bold center-pop ASS captions + `>= 18` unique FPS gameplay cut + centered logo wrap-up (`1080x1920`, `30fps`, `-14 LUFS`):
 ```bash
 python3 scripts/tiktok_machine.py assemble --batch <dir>/batch.json
 ```

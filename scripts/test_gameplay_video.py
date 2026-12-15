@@ -97,14 +97,33 @@ def test_check_passes_with_valid_probe() -> None:
                      "height": 1080, "avg_frame_rate": "30/1"}],
     }
     body = "cat <<'EOF'\n" + json.dumps(payload) + "\nEOF"
+    ff_body = 'echo "frame=  900 fps=0.0 q=-0.0 Lsize=N/A time=00:00:30.00" >&2'
 
     def run(work: Path) -> None:
         target = work / "clip.mp4"
         target.write_bytes(b"fake")
-        args = argparse.Namespace(input=str(target))
+        args = argparse.Namespace(input=str(target), min_unique_fps=18.0)
         assert gv.cmd_check(args) == 0
 
-    _with_fake_tools({"ffprobe": body}, run)
+    _with_fake_tools({"ffprobe": body, "ffmpeg": ff_body}, run)
+
+
+def test_check_rejects_low_unique_fps_padded_clip() -> None:
+    """A 3-FPS recording padded into a 30fps container MUST fail cmd_check."""
+    import subprocess
+
+    with tempfile.TemporaryDirectory(prefix="gv-lowfps-") as td:
+        clip = Path(td) / "stutter_30fps_container.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-f", "lavfi",
+                "-i", "testsrc2=s=320x180:r=3:d=7",
+                "-vf", "fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip),
+            ],
+            check=True, capture_output=True,
+        )
+        args = argparse.Namespace(input=str(clip), min_unique_fps=18.0)
+        assert gv.cmd_check(args) == 1
 
 
 def test_segments_parser_rejects_bad_input() -> None:

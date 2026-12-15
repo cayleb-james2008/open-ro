@@ -26,6 +26,23 @@ class FlowOmniVideoSelectorTests(unittest.TestCase):
             'flow-grid-tile-container[aria-label="Roblox warrior dashing… \\"clip 1\\""]',
         )
 
+    def test_extract_previz_endpoints_from_mp4(self):
+        import subprocess
+        import tempfile
+
+        flow = _load()
+        with tempfile.TemporaryDirectory(prefix="flow-previz-") as td:
+            root = Path(td)
+            mp4 = root / "previz.mp4"
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x114488:s=360x640:r=15:d=1.5", "-pix_fmt", "yuv420p", str(mp4)],
+                check=True,
+                capture_output=True,
+            )
+            st, en = flow._extract_previz_endpoints(mp4, root / "frames")
+            self.assertTrue(st.is_file() and st.stat().st_size > 100)
+            self.assertTrue(en.is_file() and en.stat().st_size > 100)
+
 
 if __name__ == "__main__":
     unittest.main()

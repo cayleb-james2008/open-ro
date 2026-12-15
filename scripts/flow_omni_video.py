@@ -107,7 +107,7 @@ def _dismiss_overlays(page: Any) -> None:
     picker = page.locator("h2", has_text="Select a frame image")
     if picker.count() > 0 and picker.first.is_visible():
         return  # the Start/End frame picker is itself a cdk overlay; dismissing it strands the slot fill
-    for label in ("I agree, do not show again", "I agree", "Got it", "Dismiss"):
+    for label in ("I agree, do not show again", "I agree", "Got it", "Dismiss", "Skip"):
         btn = page.locator("button", has_text=label)
         if btn.count() > 0 and btn.last.is_visible() and btn.last.is_enabled():
             btn.last.click()
@@ -170,7 +170,10 @@ def _attach_ingredient(page: Any, file_path: Path) -> None:
         raise FileNotFoundError(f"Ingredient file not found: {file_path}")
     if file_path.suffix.lower() not in SUPPORTED_MEDIA_EXTS:
         raise ValueError(f"Unsupported Flow ingredient extension: {file_path.suffix}")
-    page.locator("button[aria-label='Add ingredients to the prompt box']").first.click()
+    trigger = page.locator("button[aria-label='Add ingredients to the prompt box']").first
+    if trigger.count() == 0:
+        trigger = page.locator("button:has-text('add'):visible").last
+    trigger.click()
     _wait_until(page, lambda: _picker_open(page), 8000)
     with page.expect_file_chooser(timeout=15000) as fc_info:
         page.locator("button", has_text="Upload media").first.click()
@@ -433,6 +436,24 @@ def probe_media(path: Path) -> list[dict[str, Any]]:
     return list(json.loads(proc.stdout).get("streams", []))
 
 
+def _extract_previz_endpoints(video_path: Path, out_dir: Path) -> tuple[Path, Path]:
+    """Extract first and last frames from a Stage-1 previz MP4 for chained Frames enhancement."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    start_png = out_dir / f"{video_path.stem}_previz_start.png"
+    end_png = out_dir / f"{video_path.stem}_previz_end.png"
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(video_path), "-vframes", "1", str(start_png)],
+        capture_output=True,
+        check=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-sseof", "-0.1", "-i", str(video_path), "-update", "1", "-vframes", "1", str(end_png)],
+        capture_output=True,
+        check=True,
+    )
+    return start_png, end_png
+
+
 def generate_flow_clip(
     *,
     prompt: str,
@@ -441,6 +462,7 @@ def generate_flow_clip(
     project_url: str | None = None,
     mode: str = "frames",
     ingredients: list[Path] | None = None,
+    video_ref: Path | None = None,
     start_image: Path | None = None,
     end_image: Path | None = None,
     model: str = DEFAULT_MODEL,
@@ -459,6 +481,14 @@ def generate_flow_clip(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     resolved_model = resolve_model_label(model)
     ing_list = list(ingredients or [])
+    if video_ref is not None:
+        if not video_ref.exists():
+            raise FileNotFoundError(f"Video reference not found: {video_ref}")
+        if mode == "ingredients":
+            if video_ref not in ing_list:
+                ing_list = [video_ref, *ing_list]
+        elif start_image is None and end_image is None:
+            start_image, end_image = _extract_previz_endpoints(video_ref, out_path.parent)
 
     lock_path = Path(tempfile.gettempdir()) / "openro-flow-omni-cdp.lock"
     with open(lock_path, "w", encoding="utf-8") as lock_fh:
@@ -498,6 +528,7 @@ def generate_flow_clip(
                         "credit_cost": credit_cost,
                         "start_image": str(start_image) if start_image else None,
                         "end_image": str(end_image) if end_image else None,
+                        "video_ref": str(video_ref) if video_ref else None,
                         "ingredients": [str(x) for x in ing_list],
                         "prompt": one_line_prompt,
                     }
@@ -641,6 +672,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cinematic", type=Path, help="Cutscene/team-up/ultimate/background job: folder from "
                     "`cinematic_frames.py split`; refuses to run unless its start and end came from one image")
     ap.add_argument("--ingredient", action="append", default=[], type=Path, help="Reference ingredient (repeatable)")
+    ap.add_argument("--video-ref", type=Path, help="Stage-1 previz MP4 reference (attaches directly in ingredients mode, or extracts Start/End frames in frames mode)")
     ap.add_argument("--model", default=DEFAULT_MODEL, help=f"Flow model label or alias (default: {DEFAULT_MODEL})")
     ap.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16")
     ap.add_argument("--resolution", choices=["360p", "720p"], default="720p")
@@ -674,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
             project_url=args.project_url,
             mode=args.mode,
             ingredients=args.ingredient,
+            video_ref=args.video_ref,
             start_image=args.start_image,
             end_image=args.end_image,
             model=args.model,

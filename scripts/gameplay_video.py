@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,7 @@ MIN_SECONDS = 6.0
 MAX_SECONDS = 60.0
 MAX_WIDTH = 4096
 MAX_HEIGHT = 2160
+MIN_UNIQUE_FPS = 18.0
 ALLOWED_CONTAINERS = {"mov,mp4,m4a,3gp,3g2,mj2", "mp4", "mov"}
 RECORD_GRACE_SECS = 120  # record runs ffmpeg -t <seconds>; allow this much past it before giving up
 CUT_TIMEOUT_SECS = 120
@@ -142,6 +144,24 @@ def probe(path: Path) -> dict:
     return json.loads(proc.stdout)
 
 
+def measure_unique_fps(path: Path, duration: float) -> dict[str, float | int]:
+    """Count non-duplicate frames via ffmpeg mpdecimate to catch padded low-FPS captures (e.g. 2-3 FPS in 30fps)."""
+    if duration <= 0:
+        return {"unique_frames": 0, "unique_fps": 0.0}
+    try:
+        proc = subprocess.run(
+            [_ffmpeg(), "-i", str(path), "-vf", "mpdecimate=hi=64*12:lo=64*5:frac=0.33", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=PROBE_TIMEOUT_SECS,
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"ffmpeg mpdecimate timed out after {PROBE_TIMEOUT_SECS}s reading {path}")
+    if proc.returncode != 0:
+        raise SystemExit(f"ffmpeg mpdecimate failed on {path}: {(proc.stderr or '')[-400:]}")
+    matches = re.findall(r"frame=\s*(\d+)", (proc.stderr or "") + "\n" + (proc.stdout or ""))
+    unique_frames = int(matches[-1]) if matches else 0
+    return {"unique_frames": unique_frames, "unique_fps": round(unique_frames / duration, 2)}
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     path = Path(args.input)
     if not path.exists():
@@ -174,6 +194,15 @@ def cmd_check(args: argparse.Namespace) -> int:
             problems.append(f"resolution {width}x{height} is over {MAX_WIDTH}x{MAX_HEIGHT}")
         if height > width:
             notes.append(f"{width}x{height} is portrait; landscape is preferred")
+        min_ufps = float(getattr(args, "min_unique_fps", MIN_UNIQUE_FPS))
+        if min_ufps > 0 and duration > 0:
+            ufps = measure_unique_fps(path, duration)
+            notes.append(f"unique_frames={ufps['unique_frames']} unique_fps={ufps['unique_fps']}")
+            if float(ufps["unique_fps"]) < min_ufps:
+                problems.append(
+                    f"real unique FPS {ufps['unique_fps']:.2f} ({ufps['unique_frames']} frames/{duration:.1f}s) "
+                    f"is below {min_ufps:.1f} minimum (software Xvfb stutter? Re-record via GPU-accelerated Sober)"
+                )
     if audio:
         notes.append("there is an audio track: no voiceover, narration, voice chat or music with lyrics")
 
@@ -216,8 +245,9 @@ def main() -> int:
     cut.add_argument("--dry-run", action="store_true")
     cut.set_defaults(func=cmd_cut)
 
-    chk = sub.add_parser("check", help="validate a file against the Roblox limits")
+    chk = sub.add_parser("check", help="validate a file against the Roblox limits and real unique FPS")
     chk.add_argument("input")
+    chk.add_argument("--min-unique-fps", type=float, default=MIN_UNIQUE_FPS, help="Fail if real unique FPS via mpdecimate is below this floor (default 18.0)")
     chk.set_defaults(func=cmd_check)
 
     args = parser.parse_args()
