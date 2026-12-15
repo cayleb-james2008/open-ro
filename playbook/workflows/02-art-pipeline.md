@@ -78,6 +78,12 @@ owner(2026-12-14): "These roblox games also have a Icon style that i think our g
 
 Keep a private reference set cropped from the current top games' icons, with a short style sheet, and attach it to every icon generation. Copy the style, never their art.
 
+## Anime games: nothing generic
+
+owner(2026-12-14): "landscape art should correlate to the actual anime IP, same with the icons. NEVER use generic anime art, or characaters for the last time, even for the landscapes across our anime games."
+
+Every landscape, icon and character in an anime game names the show and the place, object or person it comes from, recognisably; the generation carries that reference; a reviewer fails anything generic.
+
 ## Rules for every art job
 1. **Name the target project first.** Every run has one game project root, and all art, manifests and review records go inside it: `python3 scripts/anime_art_forge.py --project-root <game> ...`. The forge refuses an output outside that root or inside another project's checkout, and logs each artifact to `.openro/art-manifest.json` with its sha256. A shared art job never parks temp files in a second game's repo.
 2. Icons and UI are always image-generated from reference images of popular Roblox games, with every earlier accepted asset of the set attached as a style anchor. Wording alone never holds a style. No procedural icons shipped.
