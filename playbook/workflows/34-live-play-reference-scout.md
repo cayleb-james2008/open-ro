@@ -14,6 +14,8 @@ Whenever a live Roblox competitor Place ID is available (via [27 Source intake](
 ## Hard isolation rules (never break these)
 - **Never touch `:0` or `:99`:** `live_play_scout.py` enforces `assert_safe_display()` and launches a private headless Sway (`WLR_BACKENDS=headless`, private `XDG_RUNTIME_DIR`) with `Xwayland` on an isolated display (`1920x1080 scale 1`), never `:0` (owner's desktop) or `:99` (Studio).
 - **Never hijack desktop input or personal Sober:** `assert_no_personal_sober()` refuses launch if `pgrep -x sober` finds Cayleb's personal Sober already active unless `--isolated-data-dir` (separate test account) is provided, so an active session is never signed out. Clean up ONLY PIDs spawned by the scout.
+- **Off the real desktop:** Sober's launcher itself gets the private display, and a Sober window on the desktop stops the scout's own copy. It needs a Hyprland session to watch, so without one it does not launch.
+- **Game sound only, nothing bought:** audio is recorded from a private silent sink, never the speakers. Before every click the screen is read (tesseract); on a purchase prompt the scout presses Cancel or nothing (`proposed(claude, 2026-12-16)`).
 - **Zero credential exposure:** Never read, print, or copy cookies, `.env*`, or `~/.var/app/org.vinegarhq.Sober` auth files.
 - **Cap heavy video work:** `grim -t ppm -` pipes frames into `~/Work/scratch/games-20261214/capped ffmpeg` (`1920x1080` + PipeWire sink monitor `.monitor`). Note `x11grab` reads blank frames on Vulkan/EGL Sober and `wtype` is ignored by Sober's X11 window; use `grim` + `python-xlib` `XTest` (`root.warp_pointer` + `xtest.fake_input`).
 

@@ -37,6 +37,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import player_panel  # noqa: E402
+import studio_seat  # noqa: E402
 
 CAPPED_BIN = Path.home() / "Work" / "scratch" / "games-20261214" / "capped"
 DEFAULT_OUT_ROOT = Path.home() / "Work" / "vault" / "references" / "live-play"
@@ -46,6 +47,9 @@ CAPTURE_FPS = 30
 FORBIDDEN_DISPLAYS = {":0", ":0.0", ":99", ":99.0"}
 MOMENT_TAGS = ("0s_spawn", "first_grab", "first_upgrade", "minigame", "rare_reveal", "shop")
 COVERAGE_AREAS = ("spawn_map", "models_3d", "ui_layouts", "shops_economy", "loop_animations", "audio")
+# Words Roblox's purchase prompts show. proposed(claude, 2026-12-16): the scout never buys anything.
+PURCHASE = re.compile(r"buy item|after (this )?transaction|confirm purchase|buy robux|your balance|purchase now|"
+                      r"get robux|robux balance|buy now for|insufficient robux", re.I)
 
 KEYSYMS = {
     "w": 0x0077,
@@ -136,14 +140,52 @@ def build_ffmpeg_command(
     return cmd
 
 
-def default_audio_monitor(runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> str | None:
-    """Return the default PipeWire/PulseAudio monitor source name when available."""
+def pactl(*args: str) -> str | None:
+    """pactl's output, or None when there is no sound server or it refused."""
     try:
-        res = runner(["pactl", "get-default-sink"], capture_output=True, text=True, check=False, timeout=5)
-    except OSError:
+        res = subprocess.run(["pactl", *args], capture_output=True, text=True, check=False, timeout=5)
+    except (OSError, subprocess.SubprocessError):
         return None
-    sink = (res.stdout or "").strip()
-    return f"{sink}.monitor" if res.returncode == 0 and sink else None
+    return res.stdout if res.returncode == 0 else None
+
+
+def desktop_shows_sober() -> bool:
+    """Whether the real desktop (Hyprland) has a Sober window."""
+    res = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, check=False, timeout=5)
+    try:
+        clients = json.loads(res.stdout or "[]")
+        return any("sober" in f"{c.get('class', '')} {c.get('initialClass', '')}".lower() for c in clients)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def screen_words(frame: Path) -> list[tuple[str, int, int, int, int]] | None:
+    """(word, left, top, width, height) of the text on a frame, or None when it could not be read."""
+    try:
+        res = subprocess.run(["tesseract", str(frame), "stdout", "--psm", "11", "tsv"], capture_output=True,
+                             text=True, check=False, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode:
+        return None
+    rows = (line.split("\t") for line in res.stdout.splitlines()[1:])
+    return [(c[11], int(c[6]), int(c[7]), int(c[8]), int(c[9])) for c in rows if len(c) >= 12 and c[11].strip()]
+
+
+def safe_click(action: dict[str, Any], words: list[tuple[str, int, int, int, int]] | None,
+               *, width: int = WIDTH, height: int = HEIGHT) -> dict[str, Any]:
+    """The action, unless it would click while a purchase prompt is up: then its Cancel button, or nothing."""
+    if "click" not in action and "hold_click" not in action:
+        return action
+    if words is None:
+        return {"wait": 2.0}
+    if not PURCHASE.search(" ".join(word[0] for word in words)):
+        return action
+    print("live_play_scout: a purchase prompt is up, not clicking it", flush=True)
+    for word, x, y, w, h in words:
+        if word.strip(".:!").lower() == "cancel":
+            return {"click": [(x + w / 2) / width, (y + h / 2) / height]}
+    return {"wait": 2.0}
 
 
 def scout_prompt(elapsed_s: float, history: list[dict[str, Any]], goal: str) -> str:
@@ -386,6 +428,10 @@ class IsolatedSoberRig:
         self._capture_stop = threading.Event()
         self._capture_thread: threading.Thread | None = None
         self._owned_pids: list[int] = []
+        self.sink = f"openro_scout_{os.getpid()}"
+        self.sink_module: str | None = None
+        self.escaped: str | None = None
+        self._watch_thread: threading.Thread | None = None
         self.latest_frame = self.out_dir / "latest_frame.png"
         self.full_video = self.out_dir / "full_capture.mp4"
 
@@ -434,7 +480,13 @@ class IsolatedSoberRig:
         assert_no_personal_sober(
             allow_shared_account=self.allow_shared_account,
             isolated_data_dir=self.isolated_data_dir,
+            runner=subprocess.run,
         )
+        # proposed(claude, 2026-12-16): no launch unless a window on the desktop would be seen and purchases read.
+        if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or not shutil.which("hyprctl"):
+            raise RuntimeError("cannot watch the desktop for a leaked Sober window (no Hyprland session); not launching")
+        if not shutil.which("tesseract"):
+            raise RuntimeError("tesseract is not installed, so purchase prompts could not be seen; not launching")
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.rt_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.rt_dir, 0o700)
@@ -473,20 +525,32 @@ class IsolatedSoberRig:
             "flatpak",
             "run",
             "--nosocket=wayland",
+            "--nosocket=fallback-x11",
             "--socket=x11",
             f"--filesystem={self.rt_dir}",
             "--unset-env=WAYLAND_DISPLAY",
             "--unset-env=HYPRLAND_INSTANCE_SIGNATURE",
-            f"--env=DISPLAY={self.xdisp}",
         ]
         if self.isolated_data_dir is not None:
             self.isolated_data_dir.mkdir(parents=True, exist_ok=True)
             sober_cmd += [f"--filesystem={self.isolated_data_dir}", f"--env=XDG_DATA_HOME={self.isolated_data_dir}"]
         sober_cmd += ["org.vinegarhq.Sober", f"roblox://placeId={self.place_id}"]
 
+        # flatpak mounts the X socket of its own DISPLAY, whatever --env says inside: with the desktop's the game
+        # opened on the owner's screen (16 Dec 2026). So the launcher itself gets the private one.
+        sober_env = {k: v for k, v in os.environ.items()
+                     if k not in ("WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XAUTHORITY")}
+        sober_env["DISPLAY"] = assert_safe_display(self.xdisp)
+        # The game plays into a silent sink of its own, so a recording never holds the desktop's sound.
+        loaded = (pactl("load-module", "module-null-sink", f"sink_name={self.sink}") or "").strip()
+        self.sink_module = loaded if loaded.isdigit() else None
+        if self.sink_module:
+            sober_env["PULSE_SINK"] = self.sink
+
         sober_log = open(self.out_dir / "sober.log", "wb")
         self.sober_proc = subprocess.Popen(
             sober_cmd,
+            env=sober_env,
             stdin=subprocess.DEVNULL,
             stdout=sober_log,
             stderr=subprocess.STDOUT,
@@ -495,7 +559,7 @@ class IsolatedSoberRig:
         self._owned_pids.append(self.sober_proc.pid)
 
         # Start continuous grim -> capped ffmpeg + PipeWire audio pipe.
-        audio_src = default_audio_monitor()
+        audio_src = f"{self.sink}.monitor" if self.sink_module else None
         ff_cmd = build_ffmpeg_command(self.full_video, fps=self.fps, audio_source=audio_src, use_capped=True)
         ff_env = dict(os.environ)
         ff_env["XDG_RUNTIME_DIR"] = self._base_user_xdg()
@@ -512,7 +576,53 @@ class IsolatedSoberRig:
 
         self._capture_thread = threading.Thread(target=self._grim_pump, daemon=True)
         self._capture_thread.start()
+        self._watch_thread = threading.Thread(target=self._watch, daemon=True)
+        self._watch_thread.start()
         return {"display": self.xdisp, "sway_sock": self.sway_sock, "audio_source": audio_src}
+
+    def own_instances(self) -> list[str]:
+        """The flatpak instances this rig launched; never one the owner opened."""
+        if self.sober_proc is None:
+            return []
+        mine = set(studio_seat.tree(self.sober_proc.pid))
+        res = subprocess.run(["flatpak", "ps", "--columns=instance,pid,child-pid,application"],
+                             capture_output=True, text=True, check=False, timeout=10)
+        rows = (line.split() for line in res.stdout.splitlines())
+        return [row[0] for row in rows if len(row) >= 3 and row[-1] == "org.vinegarhq.Sober"
+                and mine & {int(p) for p in row[1:-1] if p.isdigit()}]
+
+    def kill_own_sober(self) -> None:
+        for instance in self.own_instances():
+            subprocess.run(["flatpak", "kill", instance], capture_output=True, check=False, timeout=10)
+
+    def check_desktop(self) -> None:
+        if not self.escaped and desktop_shows_sober():
+            self.escaped = ("a Sober window is on the real desktop (the scout's leaked, or the owner opened it); "
+                            "the scout stopped its own copy")
+            self.kill_own_sober()
+
+    def _move_sound(self) -> None:
+        """Sober does not always honour PULSE_SINK. While it is the only Sober, its streams are moved over."""
+        res = subprocess.run(["flatpak", "ps", "--columns=instance,application"], capture_output=True, text=True,
+                             check=False, timeout=10)
+        running = [line.split()[0] for line in res.stdout.splitlines() if line.endswith("org.vinegarhq.Sober")]
+        if not self.sink_module or set(running) - set(self.own_instances()):
+            return
+        for block in re.split(r"\n(?=Sink Input #)", pactl("list", "sink-inputs") or ""):
+            found = re.match(r"Sink Input #(\d+)", block)
+            if found and re.search(r'application\.(process\.binary|name) = "[^"]*sober', block, re.I):
+                pactl("move-sink-input", found[1], self.sink)
+
+    def _watch(self) -> None:
+        moved = 0.0
+        while not self._capture_stop.wait(1.0):
+            try:
+                self.check_desktop()
+                if time.monotonic() - moved >= 2.0:
+                    self._move_sound()
+                    moved = time.monotonic()
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"live_play_scout: desktop watch failed: {error}", file=sys.stderr, flush=True)
 
     def _grim_pump(self) -> None:
         env = dict(os.environ)
@@ -564,8 +674,13 @@ class IsolatedSoberRig:
 
     def stop(self) -> None:
         self._capture_stop.set()
-        if self._capture_thread and self._capture_thread.is_alive():
-            self._capture_thread.join(timeout=3.0)
+        for thread in (self._capture_thread, self._watch_thread):
+            if thread and thread.is_alive():
+                thread.join(timeout=3.0)
+        try:
+            self.kill_own_sober()  # ending its launcher alone can leave the sandbox running
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"live_play_scout: could not stop Sober: {error}", file=sys.stderr)
         if self.ffmpeg_proc and self.ffmpeg_proc.stdin:
             try:
                 self.ffmpeg_proc.stdin.close()
@@ -580,6 +695,9 @@ class IsolatedSoberRig:
                     proc.kill()
                 except OSError:
                     pass
+        if self.sink_module:
+            pactl("unload-module", self.sink_module)
+            self.sink_module = None
         shutil.rmtree(self.rt_dir, ignore_errors=True)
 
 
@@ -1027,6 +1145,8 @@ def run_live_scout(
         while time.monotonic() < end_ts:
             if max_turns is not None and turn >= max_turns:
                 break
+            if rig.escaped:
+                raise RuntimeError(rig.escaped)
             turn += 1
             elapsed = time.monotonic() - start_ts
             frame_path = turns_dir / f"turn_{turn:04d}.png"
@@ -1037,6 +1157,11 @@ def run_live_scout(
             if turn == 1 and not parsed["moment_tag"]:
                 parsed["moment_tag"] = "0s_spawn"
 
+            if "click" in parsed["action"] or "hold_click" in parsed["action"]:
+                # The model takes seconds: read the screen as it is now, not the one it was shown.
+                now = turns_dir / "before_click.png"
+                rig.grab_png(now)
+                parsed["action"] = safe_click(parsed["action"], screen_words(now))
             execute_xtest_action(info["display"], parsed["action"])
             entry = {
                 "turn": turn,
