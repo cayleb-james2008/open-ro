@@ -91,6 +91,7 @@ def paint(folder: Path) -> int:
     refs = [a for r in sorted(folder.glob("ref*")) for a in ("--ref-image", str(r))]
     shot = folder / "render.png"
     shot.unlink(missing_ok=True)
+    (Path.home() / ".cache").mkdir(exist_ok=True)
     with open(Path.home() / ".cache/asset-fanout-imagegen.lock", "w") as lock:  # one browser for everything
         fcntl.flock(lock, fcntl.LOCK_EX)
         done = subprocess.run([tool, *(["--mode", "edit", *refs] if refs else []), "--submit-method", "keyboard-button",

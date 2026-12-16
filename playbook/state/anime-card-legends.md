@@ -1,10 +1,17 @@
 ---
 type: state
 status: active
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 # Anime Pixel X (was Anime Card Legends)
+
+## 2026-12-15 — factory run
+- Live is place version 18 (published 15 Dec, 19:22); `live_diff.py` showed only our changed files differ.
+- Fixed, not yet published: Claim All now also claims achievements (it lit up for them and answered "Nothing to claim"), and summon buttons say "1 FOR 50 GEMS" / "5 FOR 225 GEMS" (a tester read 225 as Robux).
+- Player panel (Sonnet, phone and desktop) next patch list: replay the grey-haired Titan fight a returning player got annoyed at; vary early fights and give the player something to do in them; always show a reachable next goal (gems 450-3,000 gap, Journey quests all at 0); simplify the rewards popup; keep info popups off summon results.
+- Free-model panels report working buttons as dead on phone (taps land below them); use `--models claude-agent/sonnet`.
+- Analytics: the signed-in Creator Hub account has no access to this experience's analytics. `scripts/roblox_analytics.py anime-pixel-x` works once the Open Cloud key has universe.analytics:read.
 
 ## 2026-12-12 — W35 Launch Polish, Logo, Studio Proof & ResonanceGames Pre-Flight (Cold-Verified)
 - **Active checkout / branch:** `/home/cayleb/Work/scratch/apx-int5` on `apx/launch-polish-20261212` (`25020fa`, based on `apx/integrate5` `26fd4ef`), clean working tree, **zero live uploads run**, Studio `:99` closed cleanly.

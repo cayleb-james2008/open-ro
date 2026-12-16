@@ -1,7 +1,7 @@
 ---
 type: moc
 status: active
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 # Open-Ro vault home
@@ -21,6 +21,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 
 ## Workflows
 
+- [The factory loop: one closed loop from message to live game](playbook/workflows/00-factory-loop.md) - `scripts/factory.py`: where each game is, the next step, new games, building, measuring.
 - [Economy and balance](playbook/workflows/01-economy-and-balance.md) - Write the pacing targets into state/<game>.md first.
 - [Art pipeline](playbook/workflows/02-art-pipeline.md) - Cayleb's art decisions are in decisions/ at the repo root (ART-001 to ART-016, newest first where they differ; ART-014...
 - [Pixel fast path: pin to in-game still, without the takeover detours](playbook/workflows/02b-pixel-fast-path.md) - owner(2026-12-12): the attack effects from the takeover are "fine, as good as we're going to get with the pixel...
@@ -35,6 +36,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Gameplay video for Home and the game page](playbook/workflows/09-gameplay-video.md) - Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced...
 - [Update cadence and rollout](playbook/workflows/10-update-cadence.md) - Release and announcement authority: ../rules/standing-rules.md and the selected game preset.
 - [Update run: a patch a day that grows the factory](playbook/workflows/23-update-run.md) - rank, fix with a failing check first, compare, publish, record what was learned.
+- [Release: checks, build, publish authority, live parity, run line](playbook/workflows/35-release.md) - one path from a saved build to a live version.
 - [Comparable bar loop: visual, motion, UI & sightline parity](playbook/workflows/33-comparable-bar-loop.md) - 6-dimension `scripts/bar_check.py --grade` parity gate (`>= 8.0`, zero player-noticeable gaps).
 - [Live-play reference scout: isolated Sober capture & moment slicing](playbook/workflows/34-live-play-reference-scout.md) - isolated headless Sway + `grim` -> `capped ffmpeg` + `XTest` competitor scout via `scripts/live_play_scout.py`.
 - [Achievements](playbook/workflows/31-achievements.md) - data-driven list, saved progress, rewards, free badges; modules in `playbook/modules/achievements/`.
@@ -76,6 +78,8 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [<game name>](playbook/state/GAME-TEMPLATE.md) - Template for a new game state file: what shipped, numbers, lessons and open items.
 - [Anime Pixel X (was Anime Card Legends)](playbook/state/anime-card-legends.md) - owner(2026-12-11): renamed to Anime Pixel X; repo, place and group keep the old names.
 - [Snipe for Anime Pixel](playbook/state/snipe-for-anime-pixel.md) - Page / link: none yet (no place, no publish).
+- [Steal and Smith](playbook/state/steal-and-smith.md) - active; no Roblox place yet.
+- Parked (15 Dec): [Break and Steal an Anime Egg](playbook/state/break-and-steal-an-anime-egg.md), [v2](playbook/state/break-and-steal-an-anime-egg-v2.md), [Reel a Myth](playbook/state/reel-a-myth.md), [Smith for Loot](playbook/state/smith-for-loot.md), [Sneeze for Eggs](playbook/state/sneeze-for-eggs.md), [Steal a Meme Pack](playbook/state/steal-a-meme-pack.md), [Untitled Anime Tower Defense](playbook/state/untitled-anime-tower-defense.md), [Untitled Street Game](playbook/state/untitled-street-game.md).
 - [Untitled Anime Card Game](playbook/state/untitled-anime-card-game.md) - Page / link: roblox.com/games/112916648108736 (live, ages 16+; Creator Hub asks for 100 highly engaged players, 1 at...
 
 ## Checks

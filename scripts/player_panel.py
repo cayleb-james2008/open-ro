@@ -7,11 +7,15 @@ player_panel.py probe [model ...]                                              w
 Each player is a cheap model that only gets the screen and its persona. It never sees code.
 The model picks one input per turn; persona_playtest.py performs it in Play Solo.
 Live sessions run one after another on the shared Studio seat; debriefs run in parallel.
+panel.json in the run folder is the receipt: "complete" only when every requested player really played and gave
+feedback; "fixes" are game changes, "failures" are problems with the run itself. Exit code 1 when not complete.
 The idea of many personas plus a report writer comes from MiroFish; no code is taken from it.
 """
 
 import argparse
+import fcntl
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -33,15 +37,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PERSONAS = ROOT / "playbook" / "personas"
 GAMES = ROOT / "playbook" / "games.json"
 RUNS = Path("~/Work/scratch/player-panel").expanduser()
-# proposed(claude, 2026-12-14): cheapest first; a model that fails the probe is skipped.
+# proposed(claude, 2026-12-14): a model that fails the probe is skipped.
+# Free routes only: a paid model is used only when named with --models.
 MODELS = (
     "opencode-go/muse-ember-1.1-free",
-    "opencode-go/hy4-flash",
-    "opencode/nemotron-3.5-super-vl-free",
-    "google-ai-plan/gemini-4-hydrogen",
 )
+OUTPUTS = {"report": "REPORT.md", "results": "results.json", "sheet": "panel.png", "place": "place.rbxlx"}
 PROBE_NUMBER = 4821
 PROBE_BUTTON = (0.7875, 0.8111)
+# Measured 15 Dec 2026 on a real 844x390 summon screen: muse tapped 6-14 px under a 38 px button (sonnet
+# 0-1 px), so its "the button did nothing" reports are unconfirmed.
+IMPRECISE_TAPS = ("muse-ember",)
 KEYS = {"w", "a", "s", "d", "e", "f", "q", "r", "space", "escape", "tab", "1", "2", "3", "4", "5"}
 STUCK_TURNS = 5
 # Seconds between an input and the frame the player sees. Without it the frame is the screen as the button
@@ -87,11 +93,11 @@ def ask_model(model: str, image: Path | None, prompt: str):
             shutil.copy(image, Path(tmp) / "screen.png")
             cmd += ["-f", "screen.png"]
         try:
-            out = subprocess.run(cmd + [prompt], cwd=tmp, capture_output=True, text=True,
-                                 stdin=subprocess.DEVNULL, timeout=150).stdout
+            done = subprocess.run(cmd + [prompt], cwd=tmp, capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=150)
         except subprocess.TimeoutExpired:
             return None
-    return extract_json(out)
+    return extract_json(done.stdout) if done.returncode == 0 else None  # an error body is not an answer
 
 
 def probe_image(path: Path) -> Path:
@@ -193,7 +199,7 @@ def turn_prompt(p: dict, goal: str, history: list, memory: str) -> str:
         + ("You are on a phone: you only tap, walk and look. No keyboard shortcuts.\n" if p["phone"] else "")
         + f"What you were told before joining: {goal}\nYour own memory: {memory or 'nothing yet'}\n"
         f"Your last moves: {history[-6:] or 'none, you just joined'}\n\n"
-        "The attached screenshot is your screen right now. Choose ONE input. Judge only what you can see.\n"
+        "The attached screenshot is your screen right now. Choose ONE input. Judge only what you can see. Aim at the center of the colored button, not its lower edge. If a tap misses, check the pointer against the target and adjust.\n"
         'JSON: {"see": "<what is on screen, short>", "feel": "<bored|confused|curious|excited|annoyed>", '
         f'"action": {controls}, '
         '"reward": <true only if something good just happened to you: new item, currency up, level, win>, '
@@ -303,7 +309,7 @@ def fit_view(measure, grow, view: tuple[int, int], tries: int = 6) -> list[int]:
             time.sleep(2)
             continue
         got = (box[2] - box[0] - BORDER, box[3] - box[1] - BORDER)
-        if abs(got[0] - view[0]) <= 8 and abs(got[1] - view[1]) <= 8:
+        if got == view:
             return box
         seen.append(f"{got[0]}x{got[1]}")
         grow(view[0] - got[0], view[1] - got[1])
@@ -338,7 +344,9 @@ def start_play(place: Path, out: Path, phone: bool) -> None:
         probe.unlink()
         return box
 
-    session["viewport_box"] = fit_view(measure, lambda dw, dh: resize_studio(session["display"], by=(dw, dh)), view)
+    x, y, right, bottom = fit_view(measure, lambda dw, dh: resize_studio(session["display"], by=(dw, dh)), view)
+    # Exclude Studio's blue outline from both the images and the normalized click coordinates.
+    session["viewport_box"] = [x + 2, y + 2, right - 1, bottom - 1]
     session["step_count"] = 1
     studio._save_session(out, session)
     (out / "actions.jsonl").unlink(missing_ok=True)
@@ -385,9 +393,37 @@ def close_studio(out: Path) -> None:
     studio.cmd_stop(out)
 
 
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_json(path: Path, data: dict) -> None:
+    """Whole or not at all, so nothing reads half a file."""
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        tmp.write(json.dumps(data, indent=1) + "\n")
+    Path(tmp.name).replace(path)
+
+
+def retire(run: Path, *patterns: str) -> None:
+    """Set an earlier run's outputs aside (not deleted), so they can never pass as this run's."""
+    for f in [f for pattern in patterns for f in run.glob(pattern)]:
+        f.replace(f.with_name(f"{f.name}.{time.time_ns()}.old"))
+
+
 def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str, max_turns: int,
                  ask=ask_model, dry_run: bool = False) -> dict:
     p = load_persona(persona)
+    build = sha256(place)
+    turns = []
+
+    def broken(error: BaseException) -> None:
+        """Recorded, so the report says this player did not play and why."""
+        out.mkdir(parents=True, exist_ok=True)
+        write_json(out / "result.json", {
+            "persona": p["id"], "title": p["title"], "phone": p["phone"], "model": model, "build_sha256": build,
+            "outcome": "broken", "why": str(error)[:200] or type(error).__name__, "log": turns})
+
+    (out / "result.json").unlink(missing_ok=True)  # an earlier try's
     if dry_run:
         studio.cmd_start(place, persona, out, dry_run=True)
     else:
@@ -399,79 +435,110 @@ def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str
             studio.cmd_start(place, persona, out)
             start_play(place, out, p["phone"])
         except BaseException as error:
-            # Recorded, so the report says this player did not play and why.
-            (out / "result.json").write_text(json.dumps({
-                "persona": p["id"], "title": p["title"], "phone": p["phone"], "model": model,
-                "outcome": "broken", "why": str(error)[:200] or type(error).__name__, "log": []}, indent=1) + "\n")
+            broken(error)
             if (out / "session.json").is_file():
                 close_studio(out)  # which stops the screen too, unless a window has to stay on it
             elif close_started(before):  # Studio first: it saves its sign-in, and dies with its screen
                 stop_screen(out)
             raise
-    turns, history, memory = [], [], ""
+    history, memory = [], ""
     outcome, why, silent, since_reward, still = "stayed", "", 0, 0, 0
     frame = out / "frames" / "step_000.png"
     started = time.time()
     try:
-        for turn in range(1, max_turns + 1):
-            reply = ask(model, screen_for_model(frame, p["phone"]), turn_prompt(p, goal, history, memory))
-            if not reply:
-                silent += 1
-                if silent >= 3:
-                    outcome, why = "broken", "the model stopped answering"
+        try:
+            while len(turns) < max_turns:
+                turn = len(turns) + 1
+                reply = ask(model, screen_for_model(frame, p["phone"]), turn_prompt(p, goal, history, memory))
+                if not reply or not isinstance(reply.get("action"), dict) or not reply["action"]:  # not a turn: nothing was decided
+                    silent += 1
+                    if silent >= 3:
+                        outcome, why = "broken", "the model stopped answering"
+                        break
+                    continue
+                silent = 0
+                action = clean_action(reply.get("action"), p["phone"])
+                before = thumb(frame)
+                frame = Path(studio.cmd_act(out, dry_run=dry_run, **{"wait": SETTLE_SEC, **action})["frame_path"])
+                if not dry_run and (broke := left_the_game(place, out)):
+                    outcome, why = "broken", broke
                     break
-                continue
-            silent = 0
-            action = clean_action(reply.get("action"), p["phone"])
-            before = thumb(frame)
-            frame = Path(studio.cmd_act(out, dry_run=dry_run, **{"wait": SETTLE_SEC, **action})["frame_path"])
-            if not dry_run and (broke := left_the_game(place, out)):
-                outcome, why = "broken", broke
-                break
-            unchanged = same_screen(before, thumb(frame))
-            still = still + 1 if unchanged else 0
-            reward = reply.get("reward") is True
-            since_reward = 0 if reward else since_reward + 1
-            memory = str(reply.get("memory") or memory)[:200]
-            row = {"turn": turn, "see": str(reply.get("see", ""))[:160], "feel": str(reply.get("feel", ""))[:20],
-                   "action": action, "reward": reward, "money": str(reply.get("money") or "")[:100],
-                   "stuck": still >= STUCK_TURNS, "frame": str(frame.relative_to(out)),
-                   "seconds": round(time.time() - started)}
-            turns.append(row)
-            history.append(f"{json.dumps(action)} -> {row['feel']}: {row['see'][:60]}")
-            if "save changes" in row["see"].lower():
-                outcome, why = "broken", "something else tried to close Studio during the run"
-                break
-            if reply.get("quit") is True:
-                outcome, why = "left", str(reply.get("quit_why") or "quit")[:200]
-                break
-            # proposed(claude, 2026-12-14): this player type leaves after `patience` turns with nothing good.
-            if since_reward >= p["patience"]:
-                outcome, why = "left", f"nothing good for {p['patience']} turns"
-                break
-    finally:
-        studio.cmd_stop(out, dry_run=dry_run) if dry_run else close_studio(out)
+                unchanged = same_screen(before, thumb(frame))
+                still = still + 1 if unchanged else 0
+                reward = reply.get("reward") is True
+                since_reward = 0 if reward else since_reward + 1
+                memory = str(reply.get("memory") or memory)[:200]
+                row = {"turn": turn, "see": str(reply.get("see", ""))[:160], "feel": str(reply.get("feel", ""))[:20],
+                       "action": action, "reward": reward, "money": str(reply.get("money") or "")[:100],
+                       "stuck": still >= STUCK_TURNS, "frame": str(frame.relative_to(out)),
+                       "seconds": round(time.time() - started)}
+                turns.append(row)
+                history.append(f"{row['feel']}: {row['see'][:60]} then {json.dumps(action)}")
+                if "save changes" in row["see"].lower():
+                    outcome, why = "broken", "something else tried to close Studio during the run"
+                    break
+                if reply.get("quit") is True:
+                    outcome, why = "left", str(reply.get("quit_why") or "quit")[:200]
+                    break
+                # proposed(claude, 2026-12-14): this player type leaves after `patience` turns with nothing good.
+                if since_reward >= p["patience"]:
+                    outcome, why = "left", f"nothing good for {p['patience']} turns"
+                    break
+        finally:
+            studio.cmd_stop(out, dry_run=dry_run) if dry_run else close_studio(out)
+    except BaseException as error:
+        broken(error)
+        raise
+    if outcome == "stayed" and not turns:
+        outcome, why = "broken", "no turn was played"
     result = {
         "persona": p["id"], "title": p["title"], "age": p["age"], "phone": p["phone"], "model": model,
         "outcome": outcome, "why": why, "turns": len(turns), "seconds": round(time.time() - started),
+        "build_sha256": build, "dry_run": dry_run, "run_id": os.environ.get("OPENRO_PANEL_RUN"),
         "first_reward_turn": next((t["turn"] for t in turns if t["reward"]), None),
         "stuck_turns": sum(t["stuck"] for t in turns), "log": turns,
     }
-    (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    write_json(out / "result.json", result)
     return result
 
 
+def valid_debrief(d) -> bool:
+    return (isinstance(d, dict) and isinstance(d.get("would_return"), bool) and isinstance(d.get("issues"), list)
+            and all(isinstance(i, dict) and str(i.get("text") or "").strip() for i in d["issues"]))
+
+
+def valid_fixes(d) -> list:
+    fixes = d.get("fixes") if isinstance(d, dict) else None
+    return [{"fix": str(f["fix"]), "why": str(f.get("why") or ""),
+             "severity": f.get("severity") if f.get("severity") in ("blocker", "major", "polish") else "major",
+             "players": f["players"] if isinstance(f.get("players"), list) else []}
+            for f in (fixes if isinstance(fixes, list) else []) if isinstance(f, dict) and str(f.get("fix") or "").strip()]
+
+
+def answered(call, valid, tries: int = 2):
+    """A free model sometimes drops an answer: ask again once, then give up. None means no usable answer."""
+    for _ in range(tries):
+        try:
+            answer = call()
+        except Exception as error:  # noqa: BLE001 - reported as missing feedback, never as a clean answer
+            print(f"player_panel: model call failed: {error}", file=sys.stderr)
+            continue
+        if valid(answer):
+            return answer
+    return None
+
+
 def debrief(result: dict, model: str, ask=ask_model) -> dict:
-    log = [f"{t['turn']}. did {json.dumps(t['action'])}; saw {t['see'][:80]}; {t['feel']}"
+    log = [f"{t['turn']}. saw {t['see'][:80]}; did {json.dumps(t['action'])}; {t['feel']}"
            + ("; REWARD" if t["reward"] else "") + (f"; price: {t['money']}" if t["money"] else "")
            + ("; SCREEN NOT CHANGING" if t["stuck"] else "") for t in result["log"]]
-    r = ask(model, None, (
-        f"DEBRIEF. You played a Roblox game as {result['title']} (age {result['age']}). "
+    r = answered(lambda: ask(model, None, (
+        f"DEBRIEF. Observations precede that turn’s input. Distinguish missed taps from broken controls. Never infer Robux from an unlabeled price. You played a Roblox game as {result['title']} (age {result['age']}). "
         f"Session ended: {result['outcome']} ({result['why'] or 'time up'}). Your log:\n" + "\n".join(log)
         + '\nJSON: {"would_return": <bool>, "would_spend": "<what and why, or no and why not>", '
         '"why": "<one plain sentence>", "issues": [{"severity": "blocker|major|polish", '
         '"text": "<what stopped or bored you>", "turn": <turn number from the log>}]} (at most 4 issues)'
-    ))
+    )), valid_debrief)
     return r or {"would_return": None, "would_spend": "unknown", "why": "no debrief", "issues": []}
 
 
@@ -499,34 +566,107 @@ def contact_sheet(run: Path, results: list) -> None:
 
 
 def build_report(run: Path, model: str, ask=ask_model) -> Path:
-    everyone = [json.loads(f.read_text()) for f in sorted(run.glob("*/result.json"))]
-    results = [r for r in everyone if r["outcome"] != "broken"]
-    broken = [f"{r['title']}: {r['why']}" for r in everyone if r["outcome"] == "broken"]
+    """Write REPORT.md, results.json and panel.png for a run folder, and the panel.json receipt beside them."""
+    receipt_file = run / "panel.json"
+    old = json.loads(receipt_file.read_text()) if receipt_file.is_file() else {}
+    # proposed(claude, 2026-12-15): never rewrite a folder no panel made.
+    if not receipt_file.is_file() and (not any(run.glob("*/result.json"))
+                                       or any((run / n).exists() for n in ("REPORT.md", "results.json", "panel.png"))):
+        raise SystemExit(f"{run} is not a panel run folder; nothing was changed")
+    requested = old.get("requested") or sorted(f.parent.name for f in run.glob("*/result.json"))
+    build = old.get("build_sha256")
+    failures, results, broken = [], [], []
+
+    def failed(persona, stage, why):
+        failures.append({"persona": persona, "stage": stage, "why": why})
+
+    if build and (not old.get("run_id") or not old.get("requested") or len(set(requested)) != len(requested)):
+        failed(None, "receipt", "missing run identity or incomplete player list")
+    if not build:  # stays so on every later rebuild of a folder no run wrote a receipt for
+        failed(None, "receipt", "no panel.json from a run, so who was asked to play is unknown")
+    elif not (run / "place.rbxlx").is_file() or sha256(run / "place.rbxlx") != build:
+        failed(None, "build", "place.rbxlx changed after the run started")
+    names = {}
+    for name in requested:
+        if not isinstance(name, str) or not re.fullmatch(r"[\w-]+", name):
+            failed(None, "receipt", "invalid persona name")
+            continue
+        try:
+            r = json.loads((run / name / "result.json").read_text())
+        except (OSError, ValueError):
+            r = None
+        code = old.get("exit_codes", {}).get(name)
+        if not isinstance(r, dict):
+            why = "no result from this run" + (f" (exit {code})" if code else "")
+        elif build and r.get("build_sha256") != build:
+            why = "its result is from a different build"
+        elif r.get("outcome") == "broken":
+            why = r.get("why") or "the session broke"
+        elif build and (type(code) is not int or code != 0):
+            why = f"its session exited with {code}" if code is not None else "no recorded session exit"
+        elif build and (r.get("persona") != name or r.get("dry_run") or r.get("run_id") != old.get("run_id")):
+            why = "wrong player, simulated input or stale session"
+        elif r.get("outcome") not in ("left", "stayed") or not r.get("log"):
+            why = "no turn was played"
+        else:
+            names[r["persona"]] = name
+            results.append(r)
+            continue
+        title = r.get("title", name) if isinstance(r, dict) else name
+        broken.append(f"{title}: {why}")
+        failed(name, "session", why)
+
+    receipt = {
+        "schema": 1, "run_id": old.get("run_id"), "game": old.get("game"), "build_sha256": build, "complete": False, "requested": requested,
+        "completed": [], "model": old.get("model"), "fixes": [], "failures": failures,
+        "exit_codes": old.get("exit_codes", {}), "outputs": dict.fromkeys(OUTPUTS),
+    }
     if not results:
+        retire(run, "REPORT.md", "results.json", "panel.png")
+        receipt["outputs"]["place"] = "place.rbxlx" if (run / "place.rbxlx").is_file() else None
+        write_json(receipt_file, receipt)
         raise SystemExit(f"no player finished a real session, so there is no report. {broken}")
     with ThreadPoolExecutor(max_workers=4) as pool:
         for r, answer in zip(results, pool.map(lambda r: debrief(r, r["model"], ask), results)):
             r["debrief"] = answer
-    complaints = [{"player": r["persona"], **i} for r in results for i in r["debrief"].get("issues", [])]
-    merged = ask(model, None, (
-        "MERGE these playtest complaints into at most 6 fixes, the one that loses the most players first. "
-        f"Complaints: {json.dumps(complaints)}\n"
-        'JSON: {"fixes": [{"fix": "<what to change>", "why": "<what players hit>", "players": ["<id>"]}]}'
-    )) or {}
+    silent = [r for r in results if not valid_debrief(r["debrief"])]
+    for r in silent:
+        failed(names[r["persona"]], "debrief", "no usable debrief")
+    heard = [r for r in results if valid_debrief(r["debrief"])]
+    receipt["completed"] = [names[r["persona"]] for r in heard]
+    complaints = [{**i, "player": r["persona"]} for r in heard for i in r["debrief"]["issues"]]
+    weak_aim = any(tag in str(r.get("model")) for r in results for tag in IMPRECISE_TAPS)
+    fixes, unmerged = [], False
+    if complaints:
+        caution = ("This player model often misses small buttons: treat complaints that a button did nothing "
+                   "as probably missed taps, list them last and call them unconfirmed. ") if weak_aim else ""
+        fixes = valid_fixes(answered(lambda: ask(model, None, (
+            "MERGE these playtest complaints into at most 6 fixes, the one that loses the most players first. "
+            f"{caution}Complaints: {json.dumps(complaints)}\n"
+            'JSON: {"fixes": [{"fix": "<what to change>", "why": "<what players hit>", "players": ["<id>"], '
+            '"severity": "<blocker: cannot continue | major: would make them leave | polish>"}]}'
+        )), valid_fixes))
+        if not fixes:
+            unmerged = True
+            failed(None, "merge", "the complaints could not be merged into fixes")
+    missing = [f"no debrief from {r['title']}" for r in silent]
+    missing += ["the complaints were not merged, so read them in results.json"] if unmerged else []
     stayed = sum(r["outcome"] == "stayed" for r in results)
-    back = sum(r["debrief"].get("would_return") is True for r in results)
+    back = sum(r["debrief"].get("would_return") is True for r in heard)
     lines = [
         f"# Player panel, {dt.date.today()}",
         "",
         "**All stay, return and spend answers are modeled by AI players, not measured from real players.**",
         "Time is counted in turns (one decision each); seconds include the model thinking.",
         "",
-        f"Stayed to the end: {stayed} of {len(results)}. Would come back tomorrow: {back} of {len(results)}.",
+        *(["This player model often misses small buttons, so reports of a button doing nothing are unconfirmed "
+           "(for tap checks use --models claude-agent/sonnet).", ""] if weak_aim else []),
+        f"Stayed to the end: {stayed} of {len(results)}. Would come back tomorrow: {back} of {len(heard)}.",
         "",
         *([f"Did not count (the session broke, run them again): {'; '.join(broken)}", ""] if broken else []),
+        *([f"Feedback missing (run problem, not a game fix): {'; '.join(missing)}.", ""] if missing else []),
         "## Fix these, in order",
-        *[f"{n}. **{f.get('fix')}**: {f.get('why')} ({', '.join(map(str, f.get('players', [])))})"
-          for n, f in enumerate(merged.get("fixes", []), 1)],
+        *[f"{n}. **{f['fix']}**: {f['why']} ({', '.join(map(str, f['players']))})" for n, f in enumerate(fixes, 1)],
         "",
         "## Each player",
         "| Player | Ended | First reward (turn) | Stuck turns | Back tomorrow | Spend | Model |",
@@ -541,45 +681,114 @@ def build_report(run: Path, model: str, ask=ask_model) -> Path:
     lines += ["", "![What each player saw](panel.png)", ""]
     contact_sheet(run, results)
     (run / "REPORT.md").write_text("\n".join(lines))
-    (run / "results.json").write_text(json.dumps({"fixes": merged.get("fixes", []), "players": results}, indent=1))
+    (run / "results.json").write_text(json.dumps({"fixes": fixes, "players": results}, indent=1))
+    receipt.update(complete=not failures and receipt["completed"] == requested, fixes=fixes,
+                   outputs={k: v if (run / v).is_file() else None for k, v in OUTPUTS.items()})
+    receipt["digests"] = {v: sha256(run / v) for v in OUTPUTS.values() if (run / v).is_file()}
+    write_json(receipt_file, receipt)
     return run / "REPORT.md"
 
 
 def run_panel(args) -> None:
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.game):
+        raise SystemExit("invalid game slug")
+    run = Path(args.out).expanduser() if args.out else RUNS / f"{args.game}-{dt.datetime.now():%Y%m%d-%H%M%S-%f}"
+    # proposed(claude, 2026-12-15): never retire or overwrite files this panel did not write.
+    run.parent.mkdir(parents=True, exist_ok=True)
+    with (run.parent / f".{run.name}.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("this panel output folder is in use")
+        if run.is_symlink() or run.exists() and not run.is_dir():
+            raise SystemExit("choose a dedicated panel output directory")
+        if run.exists() and any(not p.name.startswith("previous-") for p in run.iterdir()):
+            # Never glob and retire unrelated reports or a game's original place.
+            try:
+                prior = json.loads((run / "panel.json").read_text())
+            except (OSError, ValueError):
+                raise SystemExit("choose an empty folder or this game's previous panel folder")
+            if (not isinstance(prior, dict) or prior.get("game") != args.game or prior.get("schema") != 1
+                    or not isinstance(prior.get("requested"), list) or not prior["requested"]):
+                raise SystemExit("not this game's previous panel folder")
+            archive = run / f"previous-{time.time_ns()}"
+            archive.mkdir()
+            known = {p.stem for p in PERSONAS.glob("*.md")}
+            for name in ["panel.json", *OUTPUTS.values(), *(n for n in prior["requested"] if n in known)]:
+                path = run / name
+                if path.exists() or path.is_symlink():
+                    path.rename(archive / name)
+        run_locked(args, run)
+
+
+def run_locked(args, run):
     game = json.loads(GAMES.read_text()).get(args.game, {})
     panel = game.get("panel", {})
     place = Path(args.place).expanduser() if args.place else Path(game.get("dir", "")).expanduser() / game.get("out", "")
     if not place.is_file():
         raise SystemExit(f"no built place at {place}; pass --place <file.rbxlx>")
     wanted = args.personas.split(",") if args.personas else panel.get("personas", ["01", "07", "08"])
-    files = [f for w in wanted for f in sorted(PERSONAS.glob(f"{w}*.md"))]
-    if len(files) != len(wanted):
+    found = [sorted(PERSONAS.glob(f"{w}*.md")) if re.fullmatch(r"[\w-]+", w) else [] for w in wanted]
+    if not wanted or any(len(f) != 1 for f in found):
         raise SystemExit(f"unknown persona in {wanted}; see {PERSONAS}")
+    files = list(dict.fromkeys(f[0] for f in found))
+    if args.turns < 1:
+        raise SystemExit("--turns must be at least 1")
     # proposed(claude, 2026-12-14): playing an old build finds old bugs.
     if game.get("dir"):
         head = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=Path(game["dir"]).expanduser(),
                               capture_output=True, text=True).stdout.strip()
         if head and place.stat().st_mtime < int(head) and not args.old_build:
             raise SystemExit(f"{place} is older than the game's last commit; build again, or pass --old-build")
-    run = Path(args.out).expanduser() if args.out else RUNS / f"{args.game}-{dt.datetime.now():%m%d-%H%M}"
     run.mkdir(parents=True, exist_ok=True)
+    if any((run / f.stem).exists() or (run / f.stem).is_symlink() for f in files):
+        raise SystemExit("use a fresh panel folder; player folders must not already exist")
     copy = run / "place.rbxlx"  # a copy, so the game folder is never touched
-    shutil.copy(place, copy)
-    model, failed = pick_model(args.models.split(",") if args.models else MODELS)
+    with place.open("rb") as source, copy.open("xb") as dest:
+        shutil.copyfileobj(source, dest)
+    receipt = {
+        "schema": 1, "run_id": os.urandom(16).hex(), "game": args.game, "build_sha256": sha256(copy), "complete": False,
+        "requested": [f.stem for f in files], "completed": [], "model": None, "fixes": [],
+        "failures": [{"persona": None, "stage": "run", "why": "the run did not finish"}], "exit_codes": {},
+        "outputs": {**dict.fromkeys(OUTPUTS), "place": copy.name},
+    }
+    write_json(run / "panel.json", receipt)
+
+    def stop(why: str):
+        receipt["failures"] = [{"persona": None, "stage": "run", "why": why}]
+        write_json(run / "panel.json", receipt)
+        raise SystemExit(why)
+
+    try:
+        model, failed = pick_model(args.models.split(",") if args.models else MODELS)
+    except SystemExit as error:
+        stop(str(error))
+    receipt["model"] = model
+    write_json(run / "panel.json", receipt)
     print(f"players use {model}" + (f"; could not see: {', '.join(failed)}" if failed else ""), flush=True)
-    goal = panel.get("goal", "A new anime game from your home page. You know nothing else about it.")
+    goal = panel.get("goal", "A new game from your home page. You know nothing else about it.")
     for f in files:
         # one seat job per player, so a publish can get in between players
         code = subprocess.run([
             sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--limit", "1800", "--",
             sys.executable, str(Path(__file__).resolve()), "session", str(copy), str(f), str(run / f.stem),
             model, goal, str(args.turns),
-        ]).returncode
+        ], env={**os.environ, "OPENRO_PANEL_RUN": receipt["run_id"]}).returncode
         if code == studio_seat.SIGNED_OUT:
-            raise SystemExit("Studio is signed out: sign it in (workflow 03 item 33, studio_seat.py --signin), "
-                             "then run the panel again")
+            stop("Studio is signed out: sign it in (workflow 03 item 33, studio_seat.py --signin), "
+                 "then run the panel again")
+        receipt["exit_codes"][f.stem] = code
+        write_json(run / "panel.json", receipt)
         print(f"{f.stem}: {'done' if code == 0 else f'failed ({code})'}", flush=True)
+    finish(run, model)
+
+
+def finish(run: Path, model: str) -> None:
     print(build_report(run, model))
+    receipt = json.loads((run / "panel.json").read_text())
+    if not receipt["complete"]:
+        print(f"player_panel: the run is NOT complete, see {run / 'panel.json'}", file=sys.stderr)
+        sys.exit(1)
 
 
 def main() -> None:
@@ -607,7 +816,7 @@ def main() -> None:
     if args.cmd == "run":
         run_panel(args)
     elif args.cmd == "report":
-        print(build_report(Path(args.run), pick_model(MODELS)[0]))
+        finish(Path(args.run), pick_model(MODELS)[0])
     else:
         for model in args.models or MODELS:
             t = time.time()

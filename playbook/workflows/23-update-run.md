@@ -33,7 +33,7 @@ owner(2026-12-14): "that's going to be required before showing me updates or sho
 to be required to play through like a couple times so that you can really wean out all the bullshit."
 At least two passes on the latest build: play, fix, build, play again. This covers anything he is about to look at.
 
-All four games, one line:
+Any active game, one line:
 
 ```sh
 python3 ~/Work/projects/open-ro/scripts/player_panel.py run <game> --place <the build you are about to ship>

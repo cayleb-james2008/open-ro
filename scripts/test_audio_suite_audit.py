@@ -123,3 +123,84 @@ def test_audit_fails_on_epidemic_filename_clipping_and_missing_ref(tmp_path: Pat
     assert any("missing audio files" in e for e in rep["errors"])
     assert any("mute" in e.lower() for e in rep["errors"])
     assert any("true peak" in e.lower() or "lufs" in e.lower() for e in rep["errors"])
+
+
+def test_normalize_writes_corrected_copies_without_touching_sources(tmp_path: Path, monkeypatch) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    _make_ogg(src / "ui_click.ogg", 0.14, -30.0)
+    _make_ogg(src / "hit.ogg", 0.8, -5.0, +2.0)
+    _make_ogg(src / "bgm_loop.ogg", 16.0, -20.0, -2.5)
+    t = np.arange(int(SR * 0.6)) / SR
+    wavfile.write(src / "hot.wav", SR, (np.sin(2 * math.pi * 440 * t) * 32767).astype(np.int16))
+    original = {p.name: p.read_bytes() for p in src.iterdir()}
+
+    real_run, commands = subprocess.run, []
+
+    def spy(cmd, *args, **kwargs):
+        commands.append(cmd)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(asa.subprocess, "run", spy)
+    out = tmp_path / "out"
+    rep = asa.normalize_suite(src, out)
+
+    assert {p.name: p.read_bytes() for p in src.iterdir()} == original
+    assert rep["ok"] is True, rep["errors"]
+    assert (rep["before_passing"], rep["after_passing"], rep["total_files"]) == (1, 4, 4)
+    assert (out / "bgm_loop.ogg").read_bytes() == original["bgm_loop.ogg"]
+    for f in rep["files"]:
+        lo, hi, max_peak = asa.CATEGORY_TARGETS[f["category"]][1:4]
+        assert lo <= f["measured_lufs"] <= hi and f["true_peak_dbtp"] <= max_peak, f
+        source = asa.probe_audio(src / f["file"])
+        assert abs(f["duration_s"] - source["duration_s"]) <= 0.005
+        assert (f["sample_rate"], f["channels"]) == (source["sample_rate"], source["channels"])
+    # Offline: only local ffmpeg/ffprobe, no URLs.
+    assert commands
+    assert all(c[0] in ("ffmpeg", "ffprobe") and not any("://" in a for a in c) for c in commands)
+
+
+def test_normalize_refuses_existing_or_overlapping_output(tmp_path: Path, capsys) -> None:
+    game = tmp_path / "game"
+    src = game / "assets" / "audio"
+    src.mkdir(parents=True)
+    _make_ogg(src / "ui_click.ogg", 0.6, -30.0)
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    (existing / "ui_click.ogg").write_bytes(b"keep me")
+
+    for target in (existing, src, src / "fixed", game / "fixed", tmp_path):
+        assert asa.main(["normalize", "--game-root", str(game), "--out-dir", str(target)]) == 1
+    assert (existing / "ui_click.ogg").read_bytes() == b"keep me"
+    assert sorted(p.name for p in existing.iterdir()) == ["ui_click.ogg"]
+    assert not (src / "fixed").exists() and not (game / "fixed").exists()
+    capsys.readouterr()
+
+
+def test_normalize_leaves_clip_failing_rather_than_crushing_it(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    clip = np.zeros(SR, dtype=np.int16)
+    clip[1000:1048] = 16000  # 1 ms tick in a second of silence: needs far more than 12 dB of limiting
+    wavfile.write(src / "tick.wav", SR, clip)
+
+    rep = asa.normalize_suite(src, tmp_path / "out")
+
+    assert rep["ok"] is False and rep["after_passing"] == 0
+    assert rep["changes"][0]["limiting_db"] <= asa.MAX_LIMITING_DB
+
+def test_music_and_audio_director(tmp_path):
+    assert asa.classify_audio("battle_music.wav") == "bgm"
+    assert asa.classify_audio("menu_music.wav") == "bgm"
+    (tmp_path / "AudioDirector.luau").write_text("if UiState.muted() then return end")
+    assert asa.audit_sound_wiring(tmp_path, set())["ok"]
+
+
+def test_only_level_problems_are_marked_loudness_only(tmp_path: Path) -> None:
+    audio = tmp_path / "assets" / "audio"
+    audio.mkdir(parents=True)
+    _make_ogg(audio / "ui_click.ogg", 0.5, target_lufs=-30.0)
+    quiet = asa.audit_audio_suite(audio, skip_wiring=True)
+    assert not quiet["ok"] and quiet["loudness_only"], quiet["errors"]
+    wired = asa.audit_audio_suite(audio, game_root=tmp_path)  # no SoundManager: a wiring problem
+    assert not wired["ok"] and not wired["loudness_only"], wired["errors"]

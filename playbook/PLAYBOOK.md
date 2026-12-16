@@ -20,6 +20,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 ## Pick the workflow
 | Need | File |
 |---|---|
+| Where a game is and what to do next (`python3 scripts/factory.py next <game>`), new game, measure, sweep | `workflows/00-factory-loop.md` |
 | Bug, new mechanic, matching a reference screen, lag, a hard choice (read with the matching row below) | `pstack` skill (P-Stack playbooks) |
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
@@ -35,6 +36,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
 | Update cadence and rollout (daily / 3-day / weekly rhythm) | `workflows/10-update-cadence.md` |
 | Release packaging and asset parity | `workflows/11-release-packaging.md` |
+| Release: checks, build, publish authority, live parity, run line | `workflows/35-release.md` |
 | Short-form clips & per-video tracking codes | `workflows/12-short-form-and-attribution.md` |
 | UI taste, layout presets, readability floors, polish bar | `workflows/13-ui-taste-and-presets.md` |
 | Vibe-coding lessons from xQc's Roblox series (kept + rejected) | `workflows/14-vibe-coding-lessons.md` |

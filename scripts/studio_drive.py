@@ -28,7 +28,7 @@ def drive(place: Path, out: Path, *, idle: float = IDLE_SEC, dry_run: bool = Fal
     done = 0
     try:
         if not dry_run:
-            panel.start_play(place, out)
+            panel.start_play(place, out, phone=False)
             shutil.copy(out / "frames" / "step_000.png", out / "shot_start.png")
         (out / "cmd").touch()
         print("ready", flush=True)

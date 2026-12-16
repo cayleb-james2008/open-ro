@@ -19,3 +19,16 @@ def test_each_command_writes_its_frame_and_quit_stops(tmp_path, capsys):
     assert (out / "shot_shop.png").is_file() and (out / "shot_settle.png").is_file()
     assert not (out / "shot_never.png").exists()
     assert "did shop 0.1 0.9" in capsys.readouterr().out
+
+def test_live_branch_starts_with_desktop_view(tmp_path, monkeypatch):
+    p = studio_drive.panel
+    def start(place, persona, out, **kw):
+        (out / "frames").mkdir()
+        (out / "frames/step_000.png").write_bytes(b"frame")
+        (out / "cmd").write_text("quit\n")
+    called = []
+    monkeypatch.setattr(p.studio, "cmd_start", start)
+    monkeypatch.setattr(p, "start_play", lambda place, out, phone: called.append(phone))
+    monkeypatch.setattr(p, "close_studio", lambda out: None)
+    studio_drive.drive(tmp_path / "p.rbxlx", tmp_path)
+    assert called == [False]

@@ -22,6 +22,11 @@ Validates 4 pillars for Roblox game audio suites:
 Usage:
   python3 scripts/audio_suite_audit.py audit --game-root /path/to/game --json
   python3 scripts/audio_suite_audit.py audit --audio-dir /path/to/audio --skip-wiring --json
+  python3 scripts/audio_suite_audit.py normalize --audio-dir /path/to/audio --out-dir /new/dir --json
+
+`normalize` is opt-in and offline: it writes loudness/peak-corrected copies into a
+directory that must not exist yet, leaves the sources alone, and re-audits the copies
+against the same targets. It limits peaks (at most 12 dB) to make room for gain, so listen before use.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ import argparse
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -60,7 +66,7 @@ CATEGORY_TARGETS: dict[str, tuple[float, float, float, float, float]] = {
 
 def classify_audio(filename: str) -> str:
     lower = filename.lower()
-    if lower.startswith("bgm_"):
+    if lower.startswith("bgm_") or Path(lower).stem.endswith("_music"):
         return "bgm"
     if lower.startswith("weather_") and "loop" in lower:
         return "weather_loop"
@@ -78,7 +84,7 @@ def check_copyright_name(name: str) -> str | None:
 
 def probe_audio(path: Path) -> dict[str, Any]:
     cmd = [
-        "ffprobe",
+        "ffprobe", "-protocol_whitelist", "file",
         "-v",
         "error",
         "-show_entries",
@@ -125,7 +131,7 @@ def probe_audio(path: Path) -> dict[str, Any]:
 def measure_ebur128(path: Path, duration_s: float, sample_rate: int) -> dict[str, Any]:
     # Direct measurement for true peak + integrated LUFS
     res = subprocess.run(
-        ["ffmpeg", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+        ["ffmpeg", "-protocol_whitelist", "file", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
         capture_output=True,
         text=True,
     )
@@ -146,7 +152,7 @@ def measure_ebur128(path: Path, duration_s: float, sample_rate: int) -> dict[str
         loop_samples = int(round(duration_s * sr)) + 256
         res_t = subprocess.run(
             [
-                "ffmpeg",
+                "ffmpeg", "-protocol_whitelist", "file",
                 "-nostats",
                 "-i",
                 str(path),
@@ -177,7 +183,7 @@ def resolve_audio_dir(audio_dir: Path | None, game_root: Path | None) -> Path | 
     if audio_dir is not None:
         return audio_dir
     if game_root is not None:
-        for rel in ("art/audio", "assets/audio"):
+        for rel in ("art/audio", "assets/audio", "audio"):
             cand = game_root / rel
             if cand.is_dir():
                 return cand
@@ -189,7 +195,7 @@ def audit_sound_wiring(game_root: Path, audio_files: set[str]) -> dict[str, Any]
     sound_modules = [
         p
         for p in luau_files
-        if re.search(r"(soundmanager|soundplayer|soundcontroller|soundids)", p.stem, re.I)
+        if re.search(r"(soundmanager|soundplayer|soundcontroller|soundids|audiodirector)", p.stem, re.I)
         and "tests" not in p.parts
     ]
     errors: list[str] = []
@@ -199,12 +205,15 @@ def audit_sound_wiring(game_root: Path, audio_files: set[str]) -> dict[str, Any]
     bgm_volumes: list[float] = []
     copyright_hits: list[str] = []
 
+    if any(p.stem.lower() == "audiodirector" for p in sound_modules):
+        sound_modules.extend(p for p in luau_files if p.stem == "AssetIds" and "tests" not in p.parts)
     if not sound_modules:
         errors.append("no SoundManager/SoundPlayer/SoundIds Luau module found under game root")
 
     for mod in sound_modules:
         text = mod.read_text(encoding="utf-8", errors="ignore")
         rel_mod = str(mod.relative_to(game_root))
+        text = re.sub(r"--[^\n]*", "", text)
         for pat in COPYRIGHT_PATTERNS:
             if pat.search(text):
                 copyright_hits.append(f"{rel_mod}: {pat.pattern}")
@@ -326,6 +335,8 @@ def audit_audio_suite(
 
     return {
         "ok": len(errors) == 0,
+        # Only levels and peaks: fixable by re-mastering, unlike wiring or copyright problems.
+        "loudness_only": bool(errors) and all(re.search(r": (?:LUFS|true peak) ", e) for e in errors),
         "audio_dir": str(audio_dir),
         "game_root": str(game_root) if game_root else None,
         "total_files": len(file_reports),
@@ -335,6 +346,99 @@ def audit_audio_suite(
         "wiring": wiring_report,
         "errors": errors,
         "files": file_reports,
+    }
+
+
+# Past this much peak limiting a clip is audibly flattened; leave it failing for a re-master instead.
+MAX_LIMITING_DB = 12.0
+
+
+def _render(src: Path, dest: Path, gain_db: float, limit_db: float, sample_rate: int) -> None:
+    codec = {".wav": "pcm_s16le", ".ogg": "libvorbis", ".mp3": "libmp3lame", ".flac": "flac"}[dest.suffix.lower()]
+    quality = ["-q:a", "6"] if codec == "libvorbis" else ["-q:a", "2"] if codec == "libmp3lame" else []
+    # Limit at 4x the sample rate so inter-sample (true) peaks are caught.
+    limit = min(1.0, max(0.0625, 10 ** (limit_db / 20)))
+    af = (
+        f"volume={gain_db:.3f}dB,aresample={sample_rate * 4},"
+        f"alimiter=limit={limit:.5f}:attack=2:release=40:level=disabled:latency=1,aresample={sample_rate}"
+    )
+    res = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", "-i", str(src),
+         "-vn", "-af", af, "-ar", str(sample_rate), "-c:a", codec, *quality, str(dest)],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg normalize failed for {src.name}: {res.stderr.strip()[-200:]}")
+
+
+# proposed(claude, 2026-12-15): the refusals below only protect the source audio from being overwritten.
+def normalize_suite(audio_dir: Path, out_dir: Path, game_root: Path | None = None) -> dict[str, Any]:
+    """Write corrected copies of audio_dir into a new out_dir and audit them."""
+    src_root, out_root = audio_dir.resolve(), out_dir.resolve()
+    if not src_root.is_dir():
+        raise ValueError(f"audio directory not found: {audio_dir}")
+    for keep in (src_root, game_root.resolve() if game_root else src_root):
+        if out_root.is_relative_to(keep) or keep.is_relative_to(out_root):
+            raise ValueError(f"--out-dir must be separate from {keep}")
+
+    before = audit_audio_suite(src_root, skip_wiring=True)
+    sources = sorted(
+        p for p in src_root.rglob("*")
+        if p.is_file() and p.suffix.lower() in AUDIO_EXTS and not p.name.startswith("_")
+    )
+    if not sources:
+        raise ValueError(f"no audio files found in {audio_dir}")
+    out_root.mkdir(parents=True)  # raises if it exists: never clobber
+
+    changes: list[dict[str, Any]] = []
+    for src, rep in zip(sources, before["files"]):
+        dest = out_root / src.relative_to(src_root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Already passing, or no usable stream/measurement: copy as is; the re-audit judges it.
+        if rep["ok"] or "measured_lufs" not in rep:
+            shutil.copyfile(src, dest)
+            continue
+        target, _, _, max_peak, _ = CATEGORY_TARGETS[rep["category"]]
+        gain, limit = target - rep["measured_lufs"], max_peak - 0.5
+        src_peak = rep["true_peak_dbtp"]
+        used = None
+        for _attempt in range(10):
+            gain = min(gain, limit - src_peak + MAX_LIMITING_DB)
+            if _attempt and (gain, limit) == used:
+                break
+            used = (gain, limit)
+            _render(src, dest, gain, limit, rep["sample_rate"])
+            m = measure_ebur128(dest, rep["duration_s"], rep["sample_rate"])
+            if not m.get("ok"):
+                break
+            off, over = target - m["measured_lufs"], m["true_peak_dbtp"] - (max_peak - 0.1)
+            if abs(off) <= 1.0 and over <= 0:
+                break
+            gain += off
+            if over > 0:
+                limit -= over + 0.2
+        changes.append({
+            "file": str(src.relative_to(src_root)),
+            "gain_db": round(used[0], 2),
+            "limiting_db": round(max(0.0, src_peak + used[0] - used[1]), 2),
+        })
+
+    after = audit_audio_suite(out_root, skip_wiring=True)
+    wiring = None
+    if game_root is not None:
+        wiring = audit_sound_wiring(game_root, {p.name for p in sources})
+    return {
+        "ok": after["ok"] and (wiring is None or wiring["ok"]),
+        "source_dir": str(src_root),
+        "out_dir": str(out_root),
+        "before_passing": before["passing_files"],
+        "after_passing": after["passing_files"],
+        "total_files": after["total_files"],
+        "changes": changes,
+        "errors": after["errors"],
+        "wiring": wiring,
+        "files": after["files"],
     }
 
 
@@ -348,11 +452,36 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--json", action="store_true", help="Print JSON report to stdout")
     p_aud.add_argument("--out", type=Path, default=None, help="Write JSON report to file")
 
+    p_norm = sub.add_parser("normalize", help="Write corrected copies to a new directory and re-audit them")
+    p_norm.add_argument("--audio-dir", type=Path, default=None, help="Source directory (read only)")
+    p_norm.add_argument("--game-root", type=Path, default=None, help="Game repo root (read only)")
+    p_norm.add_argument("--out-dir", type=Path, required=True, help="New directory for copies; must not exist")
+    p_norm.add_argument("--json", action="store_true", help="Print JSON report to stdout")
+
     args = ap.parse_args(argv)
     audio_dir = resolve_audio_dir(args.audio_dir, args.game_root)
     if audio_dir is None:
         print("audio_suite_audit: pass --audio-dir or --game-root with art/audio or assets/audio", file=sys.stderr)
         return 1
+
+    if args.cmd == "normalize":
+        try:
+            report = normalize_suite(audio_dir, args.out_dir, game_root=args.game_root)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"audio_suite_audit: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            wiring = report["wiring"]
+            print(
+                f"audio_suite_audit: normalize {report['before_passing']} -> {report['after_passing']}"
+                f"/{report['total_files']} files passing in {report['out_dir']}; wiring="
+                f"{'not checked' if wiring is None else 'PASS' if wiring['ok'] else 'FAIL'}"
+            )
+            for err in report["errors"] + (wiring["errors"] if wiring else []):
+                print(f"  - {err}")
+        return 0 if report["ok"] else 1
 
     report = audit_audio_suite(audio_dir, game_root=args.game_root, skip_wiring=args.skip_wiring)
     if args.out is not None:

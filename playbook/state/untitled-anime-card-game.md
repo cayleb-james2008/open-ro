@@ -1,7 +1,7 @@
 ---
 type: state
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Untitled Anime Card Game
@@ -33,6 +33,14 @@ updated: 2026-12-14
   - Version 67 changed screens not yet checked in Studio captures (battle on desktop and phone, cards, summon, daily). Do that first.
   - Queued from the bug hunt: tutorial card over the phone summon screen, skill-guidance dead end, phone guide chip text, Shop/Upgrades in phone primary nav, index/shop/merchant claim buttons clipped, pity line wording, fights achievement counter, battle mastery pace, tower banner overlap, 24px phone rebirth pill.
   - Needs his yes: Starter Pack gem price.
+
+## 2026-12-15 — factory run
+- Live is place version 77. `live_diff.py` on 15 Dec: it matched the local head except the telemetry fix (failed analytics sends are retried; first-join ad tag in CustomField01, this session's in CustomField02).
+- Audience: ages 16+ only. Kids & Select needs 100 highly engaged players; Creator Hub showed 2 on 15 Dec (publishing fee paid, refundable).
+- Funnel (Creator Hub, 7 days to 15 Dec; mixes versions, mostly before the v68 first-fight fix): 55 joined, 44 rolled, 28 filled a squad, 17 fought, 17 won, 9 beat the W1 boss, 1 rebirthed, 1 came back. Measure a post-v77 window before changing the loop (`scripts/roblox_analytics.py untitled-anime-card-game`; the key needs universe.analytics:read).
+- Player panel (Sonnet, phone and desktop, 10 turns) next patch list: shorten the path to the first fight and label the three showcase cards as examples; daily quests need a progress count and a Go button; fights give the player nothing to do; too many store offers in the first minutes; the free Forever Pack claim sometimes took a second tap (check before changing).
+- Audio: five sounds are quieter than the factory target (ability_arcane, card_flip, contact_heavy, pack_open, ui_click); fixing them needs a re-upload.
+- Assets: `assets.lock.json` now ties every uploaded id to its file; after an upload run `python3 tools/asset_lock.py ~/Work/scratch/golive/asset_map.json`.
 
 ## Run log
 - 2026-12-14 versions 68 to 72 (154aca7): used 23, 24, 03, 09, game_run steps by hand; Open Cloud publish and engine test; added to the playbook: QA rules 35 to 37.

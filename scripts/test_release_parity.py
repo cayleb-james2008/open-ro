@@ -190,3 +190,36 @@ if __name__ == "__main__":
         test()
         print(f"ok   {test.__name__}")
     print(f"\nall {len(tests)} release-parity tests passed")
+
+def test_reject_wrong_destination_and_outside_file(tmp_path):
+    lock = _write_lock(tmp_path, {"a": _entry(tmp_path, "assets/a.png", "42")})
+    unbound = rp.check(lock, root=tmp_path, place_id=12)
+    assert not unbound["ok"] and "add \"placeId\": 12 to assets.lock.json" in unbound["problems"][0]
+    data = json.loads(lock.read_text())
+    data.update(placeId="12", universeId=3)
+    lock.write_text(json.dumps(data))
+    assert rp.check(lock, root=tmp_path, place_id=12, universe_id=3)["ok"]
+    assert not rp.check(lock, root=tmp_path, universe_id=4)["ok"]
+    data["assets"]["a"]["path"] = "../escape.png"
+    lock.write_text(json.dumps(data))
+    assert "outside" in rp.check(lock, root=tmp_path)["problems"][0]
+
+
+def test_identical_alias_requires_explicit_key_and_hash(tmp_path):
+    a = _entry(tmp_path, "assets/base.png", "338")
+    (tmp_path / "assets/day.png").write_bytes((tmp_path / "assets/base.png").read_bytes())
+    b = _entry(tmp_path, "assets/day.png", "338")
+    lock = _write_lock(tmp_path, {"day": b, "base": a})
+    assert not rp.check(lock, root=tmp_path)["ok"]
+    b["aliasOf"] = "base"
+    lock = _write_lock(tmp_path, {"day": b, "base": a})
+    assert rp.check(lock, root=tmp_path, strict=True)["ok"]
+    (tmp_path / "assets/day.png").write_text("different")
+    assert not rp.check(lock, root=tmp_path, strict=True)["ok"]
+
+
+def test_strict_mapping_does_not_omit_pending(tmp_path):
+    lock = _write_lock(tmp_path, {"a": _entry(tmp_path, "assets/a.png")})
+    mapping = tmp_path / "map.json"
+    mapping.write_text("{}")
+    assert not rp.check(lock, root=tmp_path, mapping_path=mapping, strict=True)["ok"]

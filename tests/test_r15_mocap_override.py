@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import r15_anim_forge as forge
 
 
+@unittest.skipUnless(Path(forge.DEFAULT_JSON_DIR).is_dir(), "needs the forge's captured base clips on this machine")
 class MocapOverride(unittest.TestCase):
     def test_mocap_replaces_clip(self):
         pose = {j: [0.0, 0.0, 0.0, 1.0] for j in forge.JOINTS}

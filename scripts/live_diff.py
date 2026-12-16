@@ -6,10 +6,11 @@
 Read only, through Open Cloud (roblox_cloud.py): no Studio, no sign-in. Run it before publishing with a
 build of the commit you believe is live (anything listed is someone else's newer work), and after
 publishing with the build you sent. --version defaults to the newest saved version, which can be newer
-than the published one. Exit 0: the same. Exit 1: different, or Roblox refused.
+than the published one. Exit 0: the same. Exit 1: different, no scripts in the build, or Roblox refused.
 """
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -99,19 +100,33 @@ def main() -> int:
     ap.add_argument("--universe", type=int, required=True)
     ap.add_argument("--place", type=int, required=True)
     ap.add_argument("--version", type=int)
+    ap.add_argument("--receipt", type=Path, help="write JSON evidence for the exact place version and build")
     args = ap.parse_args()
+    if args.receipt and args.receipt.resolve() == args.build.resolve():
+        ap.error("receipt must not replace the build")
     if args.build.suffix != ".rbxlx":
         ap.error("the build must be an .rbxlx (XML) file")
+    digest = hashlib.sha256(args.build.read_bytes()).hexdigest()
     build = build_scripts(args.build)
+    if not build:  # proposed(claude, 2026-12-15): an empty or wrong file must not come out as "the same"
+        sys.exit(f"live_diff: no scripts in {args.build}, nothing to compare")
     version, live = live_scripts(args.universe, args.place, args.version)
     found = compare(build, live)
     same = sum((build & live).values())
     print(f"place version {version}: {same} scripts the same, " +
           ", ".join(f"{len(v)} {k}" for k, v in found.items()))
+    print(f"build {args.build} sha256 {digest}")
     for kind, paths in found.items():
         for path in paths:
             print(f"  {kind}: {path}")
-    return 1 if any(found.values()) else 0
+    ok = (not any(found.values()) and same > 0 and (args.version is None or version == args.version)
+          and hashlib.sha256(args.build.read_bytes()).hexdigest() == digest)
+    if args.receipt:
+        args.receipt.parent.mkdir(exist_ok=True, parents=True)
+        row = {"ok": ok, "universe": args.universe, "place": args.place, "version": version,
+               "sha256": digest, "same": same, "changes": found}
+        args.receipt.write_text(json.dumps(row, indent=2) + "\n")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

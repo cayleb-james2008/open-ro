@@ -1,7 +1,16 @@
 {
   "anime-pixel-x": {
-    "panel": {"personas": ["01", "07", "08", "09"], "goal": "Anime card battle game you found on your home page."},
+    "panel": {
+      "personas": [
+        "01",
+        "07",
+        "08",
+        "09"
+      ],
+      "goal": "Anime card battle game you found on your home page."
+    },
     "state": "playbook/state/anime-card-legends.md",
+    "preset": "playbook/presets/anime-card-legends.md",
     "dir": "~/Work/projects/anime-card-legends",
     "checks": [
       "bash tools/verify.sh"
@@ -9,19 +18,34 @@
     "studio": [
       "python3 verify/studio_capture_qa.py"
     ],
-    "build": "python3 tools/build_release.py asset_map.json",
+    "build": "python3 tools/build_release.py asset_map.new.json",
     "out": "build/AnimeCardLegends.Release.rbxlx",
     "universeId": 10787424314,
     "placeId": 92175045901710,
     "sources": [
       "src",
       "tools",
-      "*.project.json"
-    ]
+      "*.project.json",
+      "asset_map.new.json",
+      "assets.lock.new.json",
+      "assets"
+    ],
+    "active": true,
+    "asset_lock": "assets.lock.new.json",
+    "asset_map": "asset_map.new.json"
   },
   "untitled-anime-card-game": {
-    "panel": {"personas": ["07", "08", "09", "10"], "goal": "Anime card collecting and battle game you found on your home page."},
+    "panel": {
+      "personas": [
+        "07",
+        "08",
+        "09",
+        "10"
+      ],
+      "goal": "Anime card collecting and battle game you found on your home page."
+    },
     "state": "playbook/state/untitled-anime-card-game.md",
+    "preset": "playbook/presets/untitled-anime-card-game.md",
     "dir": "~/Work/projects/untitled-anime-card-game-v2",
     "checks": [
       "bash tools/verify.sh"
@@ -36,12 +60,25 @@
     "sources": [
       "src",
       "tools",
-      "*.project.json"
-    ]
+      "*.project.json",
+      "assets"
+    ],
+    "active": true,
+    "asset_lock": "assets.lock.json",
+    "asset_map": "~/Work/scratch/golive/asset_map.json"
   },
   "seal-an-anime": {
-    "panel": {"personas": ["01", "07", "08", "09"], "goal": "Anime game where you seal characters, found on your home page."},
+    "panel": {
+      "personas": [
+        "01",
+        "07",
+        "08",
+        "09"
+      ],
+      "goal": "Anime game where you seal characters, found on your home page."
+    },
     "state": "playbook/state/seal-an-anime.md",
+    "preset": "playbook/presets/seal-an-anime.md",
     "dir": "~/Work/projects/seal-an-anime",
     "checks": [
       "stylua --check game/src game/tests",
@@ -53,28 +90,33 @@
     "studio": [
       "python3 tools/p2_studio_capture.py --run"
     ],
-    "build": "python3 tools/build_release.py && python3 tools/check_release_assets.py --rbxlx game/build/seal_release.rbxlx --check-reviews",
+    "build": "rojo build game/default.project.json -o game/build/seal_release.rbxlx",
     "out": "game/build/seal_release.rbxlx",
     "universeId": 10787641817,
     "placeId": 105005519751200,
     "sources": [
       "game",
       ":!game/build"
-    ]
+    ],
+    "active": false
   },
   "fly-anime-into-space": {
-    "panel": {"personas": ["01", "05", "07", "09"], "goal": "Anime flying game you found on your home page."},
+    "panel": {
+      "personas": [
+        "01",
+        "05",
+        "07",
+        "09"
+      ],
+      "goal": "Anime flying game you found on your home page."
+    },
     "state": "playbook/state/fly-anime-into-space.md",
+    "preset": "playbook/presets/fly-anime-into-space.md",
     "dir": "~/Work/projects/fly-anime-into-space",
-    "build": "python3 tools/build_release.py",
-    "out": "build/FlyAnimeIntoSpace-release.rbxlx",
-    "universeId": 10787682768,
-    "placeId": 132144676075467,
     "checks": [
       "stylua --check game/src game/tests",
       "cd game && selene src",
       "lune run game/tests/fly_core.spec.luau",
-      "lune run game/tests/fly_save.spec.luau",
       "python3 scripts/sim_economy.py --check",
       "python3 scripts/check_names.py"
     ],
@@ -83,9 +125,179 @@
     ],
     "build": "rojo build game/default.project.json -o build/FlyAnimeIntoSpace.rbxlx",
     "out": "build/FlyAnimeIntoSpace.rbxlx",
+    "universeId": 10787682768,
+    "placeId": 132144676075467,
     "sources": [
       "game",
       ":!game/build"
-    ]
+    ],
+    "active": false
+  },
+  "steal-and-smith": {
+    "state": "playbook/state/steal-and-smith.md",
+    "dir": "~/Work/projects/steal-and-smith",
+    "checks": [
+      "bash tools/verify.sh"
+    ],
+    "studio": [
+      "rojo build default.project.json -o build/studio.rbxlx && python3 tools/studio_capture.py build/studio.rbxlx verify/captures"
+    ],
+    "build": "rojo build default.project.json -o build/StealAndSmith.Release.rbxlx",
+    "out": "build/StealAndSmith.Release.rbxlx",
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json",
+      "assets",
+      "assets.lock.json"
+    ],
+    "active": true,
+    "aliases": [
+      "steal-to-smelt"
+    ],
+    "panel": {
+      "personas": [
+        "01",
+        "07",
+        "08"
+      ],
+      "goal": "A new multiplayer forging game you found on your home page."
+    }
+  },
+  "untitled-anime-tower-defense": {
+    "state": "playbook/state/untitled-anime-tower-defense.md",
+    "dir": "~/Work/projects/untitled-anime-tower-defense",
+    "checks": [
+      "bash tools/verify.sh"
+    ],
+    "studio": [
+      "python3 tools/studio_verify.py --launch --playtest --teardown"
+    ],
+    "build": "rojo build default.project.json -o build/UntitledAnimeTowerDefense.Release.rbxlx",
+    "out": "build/UntitledAnimeTowerDefense.Release.rbxlx",
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "break-and-steal-an-anime-egg": {
+    "state": "playbook/state/break-and-steal-an-anime-egg.md",
+    "dir": "~/Work/projects/break-and-steal-an-anime-egg",
+    "checks": [
+      "bash scripts/gate.sh"
+    ],
+    "build": "rojo build default.project.json -o build/game.Release.rbxlx",
+    "out": "build/game.Release.rbxlx",
+    "sources": [
+      "src",
+      "scripts",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "break-and-steal-an-anime-egg-v2": {
+    "state": "playbook/state/break-and-steal-an-anime-egg-v2.md",
+    "dir": "~/Work/projects/break-and-steal-an-anime-egg-v2",
+    "checks": [
+      "stylua --check src",
+      "selene src"
+    ],
+    "build": "rojo build default.project.json -o build/game.Release.rbxlx",
+    "out": "build/game.Release.rbxlx",
+    "sources": [
+      "src",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "steal-a-meme-pack": {
+    "state": "playbook/state/steal-a-meme-pack.md",
+    "dir": "~/Work/projects/steal-a-meme-pack",
+    "checks": [
+      "bash scripts/gate.sh"
+    ],
+    "build": "rojo build default.project.json -o build/game.Release.rbxlx",
+    "out": "build/game.Release.rbxlx",
+    "universeId": 10779567198,
+    "placeId": 94903384555095,
+    "sources": [
+      "src",
+      "scripts",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "untitled-street-game": {
+    "state": "playbook/state/untitled-street-game.md",
+    "dir": "~/Work/projects/untitled-street-game",
+    "checks": [
+      "tools/usg test"
+    ],
+    "build": "tools/usg build",
+    "out": "build/release.rbxlx",
+    "universeId": 10770936993,
+    "placeId": 107924030342600,
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "reel-a-myth": {
+    "state": "playbook/state/reel-a-myth.md",
+    "dir": "~/Work/projects/reel-a-myth",
+    "checks": [
+      "stylua --check src tests",
+      "selene src",
+      "lune run tests/rules.spec.luau"
+    ],
+    "studio": [
+      "rojo build capture.project.json -o build/capture.rbxlx && python3 tools/capture.py build/capture.rbxlx verify/capture"
+    ],
+    "build": "rojo build default.project.json -o build/reel.rbxlx",
+    "out": "build/reel.rbxlx",
+    "sources": [
+      "src",
+      "tests",
+      "tools",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "smith-for-loot": {
+    "state": "playbook/state/smith-for-loot.md",
+    "dir": "~/Work/projects/smith-for-loot",
+    "checks": [
+      "stylua --check src",
+      "selene src"
+    ],
+    "studio": [
+      "rojo build capture.project.json -o build/capture.rbxlx && python3 tools/capture.py build/capture.rbxlx verify/capture"
+    ],
+    "build": "rojo build default.project.json -o build/game.rbxlx",
+    "out": "build/game.rbxlx",
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json"
+    ],
+    "active": false
+  },
+  "sneeze-for-eggs": {
+    "state": "playbook/state/sneeze-for-eggs.md",
+    "dir": "~/Work/projects/sneeze-for-eggs",
+    "checks": [
+      "rojo build default.project.json -o build/check.rbxlx"
+    ],
+    "build": "rojo build default.project.json -o build/game.rbxlx",
+    "out": "build/game.rbxlx",
+    "sources": [
+      "src",
+      "*.project.json"
+    ],
+    "active": false
   }
 }

@@ -6,8 +6,10 @@ game_run.py <game> [--publish]      games and their commands: playbook/games.jso
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -15,17 +17,21 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import roblox_cloud
 import studio_seat
 
 GAMES = Path(os.environ.get("GAME_RUN_GAMES", Path(__file__).parents[1] / "playbook" / "games.json"))
-KEY = Path(os.environ.get("GAME_RUN_KEY", "~/.config/openro-cloud/secrets/opencloud_api_key")).expanduser()
 API = os.environ.get("GAME_RUN_API", "https://apis.roblox.com")
 HOME = Path(os.environ.get("GAME_RUN_HOME", "~/Work/scratch")).expanduser()  # run log and Studio lock
 
 
 def shell(command: str, repo: Path) -> None:
     print(f"== {command}", flush=True)
-    if subprocess.run(command, shell=True, cwd=repo, timeout=3600).returncode:
+    try:
+        result = subprocess.run(command, shell=True, cwd=repo, timeout=3600)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"STOPPED, nothing published. Timed out: {command}")
+    if result.returncode:
         sys.exit(f"STOPPED, nothing published. Failed: {command}")
 
 
@@ -40,6 +46,12 @@ def require_saved(repo: Path, sources: list) -> None:
         sys.exit(f"STOPPED, nothing published: uncommitted changes in the game folder.\n{status.stdout[:600]}")
 
 
+def interrupted(*_) -> None:
+    raise KeyboardInterrupt
+
+
+# proposed(claude, 2026-12-15): every "STOPPED" below protects the live game from an unsaved, stale,
+# half-built or unconfirmed release.
 def run(args: argparse.Namespace, game: dict) -> None:
     repo = Path(game["dir"]).expanduser()
     studio = game.get("studio", [])
@@ -50,9 +62,15 @@ def run(args: argparse.Namespace, game: dict) -> None:
         require_saved(repo, sources)
         if not studio:
             sys.exit("STOPPED, nothing published: this game has no Studio playtest command.")
-        key = KEY.read_text().strip() if KEY.is_file() else ""
+        # The key roblox_cloud.py uses for this universe (universes.json), so both reach the same games.
+        try:
+            key_path = (Path(os.environ["GAME_RUN_KEY"]).expanduser() if "GAME_RUN_KEY" in os.environ
+                        else roblox_cloud.key_file(game.get("universeId")))
+        except (OSError, ValueError, AttributeError) as error:
+            sys.exit(f"STOPPED, nothing published: {roblox_cloud.CONFIG / 'universes.json'} is unreadable ({error}).")
+        key = key_path.read_text().strip() if key_path.is_file() else ""
         if len(key.split()) != 1:
-            sys.exit(f"STOPPED, nothing published: no Roblox publish key at {KEY} (the file holds only the key).")
+            sys.exit(f"STOPPED, nothing published: no Roblox publish key at {key_path} (the file holds only the key).")
         if not game.get("placeId"):
             sys.exit("STOPPED, nothing published: no Roblox place for this game yet.")
         rows = log_file.read_text().splitlines() if log_file.is_file() else []
@@ -63,44 +81,71 @@ def run(args: argparse.Namespace, game: dict) -> None:
 
     for command in game["checks"]:
         shell(command, repo)
-    with studio_seat.held(args.publish, wait=6 * 3600, root=HOME):  # one headless Studio; a publish goes first
-        for command in studio:
-            shell(command, repo)
-        place = repo / game["out"]
-        place.parent.mkdir(parents=True, exist_ok=True)
-        place.unlink(missing_ok=True)  # never publish a leftover build
-        shell(game["build"], repo)  # after the playtest: captures rebuild with debug settings on
-        if not place.is_file():
-            sys.exit(f"STOPPED, nothing published: the build did not write {place}.")
-        data = place.read_bytes()
+    try:
+        with studio_seat.held(args.publish, wait=6 * 3600, root=HOME):  # one headless Studio; a publish goes first
+            for command in studio:
+                shell(command, repo)
+            place = repo / game["out"]
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.unlink(missing_ok=True)  # never publish a leftover build
+            shell(game["build"], repo)  # after the playtest: captures rebuild with debug settings on
+            if not place.is_file() or not place.stat().st_size:
+                sys.exit(f"STOPPED, nothing published: the build did not write {place}.")
+            data = place.read_bytes()
+    except TimeoutError:
+        sys.exit("STOPPED, nothing published: the Studio seat never came free.")
+    digest = hashlib.sha256(data).hexdigest()
     if not args.publish:
-        print(f"PASS. Built {place}. Not published.")
+        status = git(repo, "status", "--porcelain", "--", *sources)
+        unsaved = status.returncode or status.stdout.strip() or git(repo, "rev-parse", "HEAD").stdout.strip() != commit
+        print(f"PASS. Built {place} (commit {commit or 'unknown'}{' plus uncommitted changes' if unsaved else ''}, "
+              f"sha256 {digest}). Not published.")
         return
     require_saved(repo, sources)
     if git(repo, "rev-parse", "HEAD").stdout.strip() != commit:
         sys.exit("STOPPED, nothing published: the game changed during the run. Run it again.")
 
-    def record(version: int | None) -> None:  # version None: Roblox may or may not have it
-        with open(log_file, "a") as log:
-            log.write(json.dumps({"at": time.strftime("%FT%T%z"), "game": args.game,
-                                  "version": version, "commit": commit}) + "\n")
+    def record(version: int | None) -> bool:  # version None: Roblox may or may not have it
+        row = json.dumps({"at": time.strftime("%FT%T%z"), "game": args.game,
+                          "version": version, "commit": commit, "sha256": digest})
+        try:
+            with open(log_file, "a") as log:
+                log.write(row + "\n")
+            return True
+        except OSError as error:
+            print(f"NOT LOGGED ({error}). Add this line to {log_file} before the next publish: {row}", file=sys.stderr)
+            return False
 
-    url = f"{API}/universes/v1/{game['universeId']}/places/{game['placeId']}/versions?versionType=Published"
-    request = urllib.request.Request(url, data=data, headers={"x-api-key": key, "Content-Type": "application/xml"})
     try:
-        with urllib.request.urlopen(request, timeout=300) as response:
+        open(log_file, "a").close()  # find out now, not after Roblox has the file
+    except OSError as error:
+        sys.exit(f"STOPPED, nothing published: the run log cannot be written ({error}).")
+    url = f"{API}/universes/v1/{game['universeId']}/places/{game['placeId']}/versions?versionType=Published"
+    kind = "application/octet-stream" if place.suffix == ".rbxl" else "application/xml"
+    request = urllib.request.Request(url, data=data, headers={"x-api-key": key, "Content-Type": kind})
+    opener = urllib.request.build_opener(roblox_cloud.NoRedirect)  # a redirect would carry the key elsewhere
+    signal.signal(signal.SIGTERM, interrupted)  # a `timeout` or stop mid-upload must still be logged
+    try:
+        with opener.open(request, timeout=300) as response:
             version = json.load(response)["versionNumber"]
+        if type(version) is not int or version < 1:
+            raise ValueError("no version number")
     except urllib.error.HTTPError as error:
-        if error.code >= 500:
-            record(None)
-        sys.exit(f"Publish refused by Roblox: {error.code} {error.read()[:300]!r}")
-    except (OSError, ValueError, KeyError) as error:
+        if 400 <= error.code < 500:
+            detail = error.read(300).decode(errors="replace").replace(key, "<key>")
+            sys.exit(f"STOPPED, nothing published: Roblox refused it: {error.code} {detail}")
+        record(None)
+        sys.exit(f"No clear answer from Roblox ({error.code}). Check Creator Hub > Version History.")
+    except BaseException as error:  # anything else after sending, Ctrl-C included: it may be live
         record(None)
         sys.exit(f"No clear answer from Roblox ({type(error).__name__}). Check Creator Hub > Version History.")
-    record(version)
-    print(f"PUBLISHED {args.game} version {version}. Roll back in Creator Hub > Version History.")
+    logged = record(version)
+    print(f"PUBLISHED {args.game} version {version} (commit {commit}, sha256 {digest}). "
+          "Roll back in Creator Hub > Version History.", flush=True)
     if game.get("state"):
         note_run(Path(__file__).parents[1] / game["state"], version, commit, args.used, args.learned)
+    if not logged:
+        sys.exit(1)
 
 
 def note_run(state: Path, version: int, commit: str, used: str, learned: str) -> None:

@@ -1,6 +1,10 @@
 """player_panel: model swap, drop-off, stuck detection and one dry session end to end."""
 
+import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -112,7 +116,7 @@ def test_play_starts_with_studio_sized_for_the_player(tmp_path, monkeypatch, pho
     pp.start_play(tmp_path / "game.rbxlx", tmp_path, phone)
     assert did == [(view[0] + pp.CHROME[0], view[1] + pp.CHROME[1]), "f5"], "sized before Play is started"
     box = json.loads((tmp_path / "session.json").read_text())["viewport_box"]
-    assert box[2] - box[0] - pp.BORDER == view[0]
+    assert (box[2] - box[0], box[3] - box[1]) == view
 
 
 def test_a_screen_too_small_is_refused_and_left_running(tmp_path, monkeypatch):
@@ -134,6 +138,7 @@ def test_a_player_whose_screen_cannot_be_set_is_reported_as_not_played(tmp_path,
         raise RuntimeError("Studio would not take a 844x390 game view")
 
     monkeypatch.setattr(pp, "ensure_screen", no_screen)
+    monkeypatch.setattr(pp.studio_seat, "vinegar_instances", lambda: [])  # no flatpak on CI
     monkeypatch.setattr(pp.studio, "cmd_start", lambda *a, **k: pytest.fail("Studio must not be launched"))
     with pytest.raises(RuntimeError):
         pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2)
@@ -203,3 +208,275 @@ def test_a_start_that_fails_half_way_closes_its_window_before_the_screen(tmp_pat
     with pytest.raises(RuntimeError):
         pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2)
     assert did == [["2"], "screen"]
+
+
+# --- false success and failure: the real CLI, with Studio, the screen and the model faked at the edge ---
+
+REPO = Path(__file__).parents[1]
+
+FAKE_SEAT = '''
+import subprocess, sys
+SIGNED_OUT = 76
+JOB_MARK = "FAKE_JOB"
+def vinegar_instances(): return []
+def holds_another_studio(pids): return False
+def close_studio(instances=None): pass
+def opened_by_a_job(pids, mark): return False
+if __name__ == "__main__":
+    sys.exit(subprocess.run(sys.argv[sys.argv.index("--") + 1:]).returncode)
+'''
+
+FAKE_STUDIO = '''
+import json, os, sys, time
+from pathlib import Path
+from PIL import Image, ImageFont
+ROBLOX_LOGS = Path(os.environ["FAKE_LOGS"])
+DEFAULT_DISPLAY = ":fake"
+_up = []
+def _load_font(size, bold=False): return ImageFont.load_default()
+def _xvfb_running(display): _up.append(1); return len(_up) > 1
+def parse_persona_meta(path):
+    head = path.read_text().split("---")[1]
+    meta = dict((k.strip(), v.strip()) for k, v in (l.split(":", 1) for l in head.strip().splitlines() if ":" in l))
+    return {"persona_id": path.stem, "title": path.stem, **meta}
+def _load_session(out): return json.loads((out / "session.json").read_text())
+def _save_session(out, session): (out / "session.json").write_text(json.dumps(session))
+def _png(path): Image.new("RGB", (96, 54)).save(path)
+def cmd_start(place, persona, out, dry_run=False):
+    if persona.stem.startswith(os.environ.get("FAKE_DIE", "none")):
+        os._exit(9)  # killed: no result, no traceback
+    main = sys.modules["__main__"]
+    main.resize_studio = lambda *a, **k: None
+    main.time.sleep = lambda s: None
+    phone = parse_persona_meta(persona).get("device") == "phone"
+    main._fake_view = (844, 390) if phone else (1920, 1080)
+    (out / "frames").mkdir(parents=True, exist_ok=True)
+    (ROBLOX_LOGS / "1_99990101T000000Z_Studio_x_last.log").write_text(
+        f"{place.parent.name}/{place.name}\\nSetting StudioGameStateType to StudioGameStateType_PlayClient\\n")
+    _save_session(out, {"started_ts": time.time(), "display": ":fake", "n": 0})
+def _capture_x11_frame(display, png, box): _png(png)
+def _detect_viewport_box(png):
+    w, h = sys.modules["__main__"]._fake_view
+    return [1, 1, 1 + w + 3, 1 + h + 3]
+def cmd_act(out, **kw):
+    s = _load_session(out); s["n"] += 1; _save_session(out, s)
+    frame = out / "frames" / f"step_{s['n']:03d}.png"
+    _png(frame)
+    return {"frame_path": str(frame)}
+def cmd_stop(out, dry_run=False): pass
+'''
+
+FAKE_OPENCODE = '''#!/usr/bin/env python3
+import json, os, sys
+mode, prompt = os.environ.get("FAKE_MODE", "ok"), sys.argv[-1]
+if mode == "model_error":
+    print(json.dumps({"action": {"wait": 1}, "see": "error body"})); sys.exit(1)
+if "GEMS" in prompt:
+    r = {"gems": 4821, "button_x": 0.7875, "button_y": 0.8111}
+elif "DEBRIEF" in prompt:
+    r = {} if mode == "no_debrief" else {"would_return": True, "would_spend": "no", "why": "ok",
+                                          "issues": [{"severity": "major", "text": "button hidden", "turn": 1}]}
+elif "MERGE" in prompt:
+    r = {} if mode == "no_merge" else {"fixes": [{"fix": "show the button", "why": "hidden", "players": ["07"]}]}
+else:
+    r = {} if mode == "empty" else {"see": "hud", "action": {"wait": 1}, "reward": True}
+print(json.dumps(r))
+'''
+
+
+def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run", place=None):
+    root = tmp_path / "root"
+    if not root.exists():
+        (root / "scripts").mkdir(parents=True)
+        (root / "bin").mkdir()
+        (tmp_path / "logs").mkdir()
+        shutil.copy(REPO / "scripts" / "player_panel.py", root / "scripts")
+        shutil.copytree(REPO / "playbook" / "personas", root / "playbook" / "personas")
+        (root / "playbook" / "games.json").write_text("{}")
+        (root / "scripts" / "studio_seat.py").write_text(FAKE_SEAT)
+        (root / "scripts" / "persona_playtest.py").write_text(FAKE_STUDIO)
+        for name, text in (("opencode", FAKE_OPENCODE), ("Xvfb", "#!/bin/sh\nexit 0\n")):
+            (root / "bin" / name).write_text(text)
+            (root / "bin" / name).chmod(0o755)
+        (tmp_path / "game.rbxlx").write_text("<roblox/>")
+    env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path),
+           "FAKE_LOGS": str(tmp_path / "logs"), "FAKE_MODE": mode, "FAKE_DIE": die,
+           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p and str(REPO) not in p)}
+    done = subprocess.run([sys.executable, str(root / "scripts" / "player_panel.py"), "run", "mygame",
+                           "--place", place or str(tmp_path / "game.rbxlx"), "--out", str(tmp_path / out),
+                           "--personas", personas, "--turns", turns],
+                          env=env, capture_output=True, text=True, timeout=60)
+    receipt = tmp_path / out / "panel.json"
+    return done, json.loads(receipt.read_text()) if receipt.is_file() else None
+
+
+def test_cli_complete_run_writes_a_receipt(tmp_path):
+    done, r = cli(tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert r["complete"] is True and r["failures"] == []
+    assert r["game"] == "mygame" and r["model"] == pp.MODELS[0]
+    assert r["build_sha256"] == hashlib.sha256(b"<roblox/>").hexdigest()
+    assert r["completed"] == r["requested"] and len(r["requested"]) == 2
+    assert [f["fix"] for f in r["fixes"]] == ["show the button"]
+    assert all((tmp_path / "run" / p).is_file() for p in r["outputs"].values())
+    results = json.loads((tmp_path / "run" / "results.json").read_text())
+    assert set(results) == {"fixes", "players"}
+
+
+def test_cli_a_player_that_died_is_not_replaced_by_an_earlier_result(tmp_path):
+    assert cli(tmp_path)[0].returncode == 0
+    done, r = cli(tmp_path, die="07")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert r["complete"] is False and len(r["completed"]) == 1
+    assert [f["persona"][:2] for f in r["failures"]] == ["07"]
+    assert "Did not count" in (tmp_path / "run" / "REPORT.md").read_text()
+
+
+def test_cli_nobody_playing_leaves_no_earlier_success_behind(tmp_path):
+    assert cli(tmp_path)[0].returncode == 0
+    done, r = cli(tmp_path, mode="empty")
+    assert done.returncode != 0
+    assert r["complete"] is False and r["completed"] == [] and r["fixes"] == []
+    assert r["outputs"]["report"] is None and not (tmp_path / "run" / "REPORT.md").exists()
+
+
+@pytest.mark.parametrize("mode,stage", [("no_debrief", "debrief"), ("no_merge", "merge")])
+def test_cli_missing_feedback_is_a_technical_failure_not_a_clean_game(tmp_path, mode, stage):
+    done, r = cli(tmp_path, mode=mode)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert r["complete"] is False and r["fixes"] == []
+    assert {f["stage"] for f in r["failures"]} == {stage}
+    text = (tmp_path / "run" / "REPORT.md").read_text()
+    assert "Feedback missing" in text and "of 0. Would" not in text
+    if mode == "no_debrief":
+        assert "Would come back tomorrow: 0 of 0." in text, "an unanswered player is not a no"
+
+
+def test_cli_a_model_call_that_errored_is_not_an_answer(tmp_path):
+    done, r = cli(tmp_path, mode="model_error")
+    assert done.returncode != 0 and r["complete"] is False and r["model"] is None
+    assert r["failures"][0]["stage"] == "run"
+
+
+def test_cli_a_refused_run_does_not_leave_the_last_receipt(tmp_path):
+    assert cli(tmp_path)[0].returncode == 0
+    done, r = cli(tmp_path, personas="99")
+    assert done.returncode != 0 and (r is None or r["complete"] is False)
+
+
+@pytest.mark.parametrize("replies,outcome,turns", [
+    ([None, {"action": {"wait": 1}}, None, {"action": {"wait": 1}}], "stayed", 2),
+    ([{"action": {"wait": 1}}, {"see": "x"}, {"action": {}}, None], "broken", 1),
+])
+def test_stayed_means_every_turn_was_really_played(tmp_path, replies, outcome, turns):
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+    feed = iter(replies)
+    r = pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2,
+                        ask=lambda *_: next(feed, None), dry_run=True)
+    assert (r["outcome"], r["turns"]) == (outcome, turns)
+
+
+def test_a_session_that_crashes_mid_play_is_recorded_as_broken(tmp_path):
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+
+    def boom(*_):
+        raise OSError("model tool vanished")
+
+    with pytest.raises(OSError):
+        pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2, ask=boom, dry_run=True)
+    result = json.loads((tmp_path / "s" / "result.json").read_text())
+    assert result["outcome"] == "broken" and "vanished" in result["why"]
+
+
+def test_default_players_cost_nothing():
+    assert pp.MODELS[0] == "opencode-go/muse-ember-1.1-free"
+    assert all(m.endswith("-free") for m in pp.MODELS)
+
+
+def test_a_folder_with_no_receipt_never_becomes_complete(tmp_path):
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+    run = tmp_path / "run"
+    ok = {"action": {"wait": 1}, "reward": True, "would_return": True, "issues": []}
+    pp.play_session(place, PERSONA, run / "07-casual-mobile", "m", goal="tap", max_turns=1,
+                    ask=lambda *_: ok, dry_run=True)
+    for _ in range(2):
+        pp.build_report(run, "m", ask=lambda *_: ok)
+        assert json.loads((run / "panel.json").read_text())["complete"] is False
+
+
+def test_unrelated_files_never_retired(tmp_path):
+    folder = tmp_path / "run"
+    (folder / "other").mkdir(parents=True)
+    for name in ("REPORT.md", "other/result.json", "place.rbxlx"):
+        (folder / name).write_text("keep")
+    done, _ = cli(tmp_path, personas="99")
+    assert done.returncode
+    assert [(folder / f).read_text() for f in ("REPORT.md", "other/result.json", "place.rbxlx")] == ["keep"] * 3
+
+
+def test_missing_exit_code_cannot_be_rebuilt_as_success(tmp_path):
+    done, record = cli(tmp_path, personas="07")
+    assert done.returncode == 0
+    folder = tmp_path / "run"
+    record["exit_codes"].clear()
+    (folder / "panel.json").write_text(json.dumps(record))
+    with pytest.raises(SystemExit):
+        pp.build_report(folder, "mock", ask=lambda *_: {"would_return": True, "issues": []})
+    assert not json.loads((folder / "panel.json").read_text())["complete"]
+
+@pytest.mark.parametrize("model,weak", [("opencode-go/muse-ember-1.1-free", True), ("claude-agent/sonnet", False)])
+def test_report_calls_dead_buttons_unconfirmed_when_the_player_model_taps_badly(tmp_path, model, weak):
+    done, _ = cli(tmp_path, personas="07")
+    assert done.returncode == 0, done.stderr
+    folder = tmp_path / "run"
+    result = folder / "07-casual-mobile" / "result.json"
+    result.write_text(json.dumps({**json.loads(result.read_text()), "model": model}))
+    prompts = []
+
+    def ask(_model, image, prompt):
+        prompts.append(prompt)
+        if "DEBRIEF" in prompt:
+            return {"would_return": True, "issues": [{"text": "button did nothing", "turn": 1}]}
+        return {"fixes": [{"fix": "f", "why": "w", "players": ["07"]}]}
+
+    pp.build_report(folder, "m", ask=ask)
+    merge = next(p for p in prompts if p.startswith("MERGE"))
+    assert ("missed taps" in merge) == weak
+    assert ("unconfirmed" in (folder / "REPORT.md").read_text()) == weak
+
+
+def test_report_leaves_a_folder_it_did_not_make_alone(tmp_path):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    for name in ("REPORT.md", "results.json", "panel.png"):
+        (folder / name).write_text("mine")
+    with pytest.raises(SystemExit, match="nothing was changed"):
+        pp.build_report(folder, "m", ask=lambda *_: None)
+    assert sorted(p.name for p in folder.iterdir()) == ["REPORT.md", "panel.png", "results.json"]
+    assert all((folder / n).read_text() == "mine" for n in ("REPORT.md", "results.json", "panel.png"))
+
+
+def test_a_mistyped_rerun_does_not_lock_the_panel_folder(tmp_path):
+    assert cli(tmp_path, personas="07")[0].returncode == 0
+    done, _ = cli(tmp_path, personas="07", place="/nonexistent.rbxlx")
+    assert done.returncode != 0
+    done, r = cli(tmp_path, personas="07")
+    assert done.returncode == 0, done.stderr
+    assert r["complete"] and list((tmp_path / "run").glob("previous-*/REPORT.md"))
+
+
+def test_each_fix_carries_its_severity(tmp_path):
+    assert cli(tmp_path, personas="07")[0].returncode == 0
+
+    def ask(_model, _image, prompt):
+        if "DEBRIEF" in prompt:
+            return {"would_return": True, "issues": [{"text": "x", "turn": 1}]}
+        assert "severity" in prompt
+        return {"fixes": [{"fix": "a", "severity": "polish"}, {"fix": "b", "severity": "urgent"}, {"fix": "c"}]}
+
+    pp.build_report(tmp_path / "run", "m", ask=ask)
+    receipt = json.loads((tmp_path / "run" / "panel.json").read_text())
+    assert [f["severity"] for f in receipt["fixes"]] == ["polish", "major", "major"]

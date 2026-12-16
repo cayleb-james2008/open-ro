@@ -50,8 +50,15 @@ def _sha256(path: Path) -> str:
 
 
 def load_json(path: Path) -> Any:
+    def unique(pairs):  # proposed(claude, 2026-12-15): a repeated key silently hides an entry
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise SystemExit(f"{path}: duplicate key {k!r}")
+            obj[k] = v
+        return obj
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     except FileNotFoundError:
         raise SystemExit(f"{path} does not exist")
     except json.JSONDecodeError as err:
@@ -91,6 +98,7 @@ def check(
     mapping_path: Path | None = None,
     assets_dir: Path | None = None,
     strict: bool = False,
+    place_id: int | None = None, universe_id: int | None = None,
 ) -> dict[str, Any]:
     lock = load_json(lock_path)
     if lock.get("version") != 1:
@@ -103,19 +111,35 @@ def check(
     seen_ids: dict[str, str] = {}
     known_paths: set[Path] = set()
 
+    # proposed(claude, 2026-12-15): a lock for another destination must not release here
+    for field, expected in (("placeId", place_id), ("universeId", universe_id)):
+        if expected is not None and str(lock.get(field)) != str(expected):
+            have = lock.get(field)
+            problems.append(f"wrong {field}: expected {expected}, lock has {have}" if have is not None else
+                            f"unbound lock: add \"{field}\": {expected} to {lock_path.name} so it releases only there")
     if not entries:
         problems.append("the lock has no assets")
 
+    by_key = {e["key"]: e for e in entries}
     for entry in entries:
         key = str(entry["key"])
         rel = entry.get("path") or key
         path = (root / rel).resolve()
+        if not path.is_relative_to(root.resolve()):
+            problems.append(f"{key}: asset path outside root")  # proposed(claude, 2026-12-15)
+            continue
         known_paths.add(path)
         if key in seen_keys:
             problems.append(f"duplicate key {key!r}")
         seen_keys[key] = str(path)
         asset_id = entry.get("assetId")
-        if asset_id:
+        # proposed(claude, 2026-12-15): one upload may back two keys only when the files are identical.
+        if "aliasOf" in entry:
+            origin = by_key.get(entry["aliasOf"], {})
+            if (not asset_id or asset_id != origin.get("assetId") or "aliasOf" in origin
+                    or not entry.get("sha256") or entry["sha256"] != origin.get("sha256")):
+                problems.append(f"{key}: asset alias must reference an identical hashed original and id")
+        elif asset_id:
             if asset_id in seen_ids:
                 problems.append(f"asset id {asset_id!r} is used by both {seen_ids[asset_id]!r} and {key!r}")
             seen_ids[asset_id] = key
@@ -139,6 +163,8 @@ def check(
 
     if mapping_path is not None:
         mapping = normalize_mapping(load_json(mapping_path))
+        if strict and pending:  # proposed(claude, 2026-12-15): a release map may not skip an asset
+            problems.append(f"{len(pending)} pending assets have no release id")
         lock_ids = {str(e["key"]): str(e.get("assetId")) for e in entries if e.get("assetId")}
         for key, asset_id in mapping.items():
             if key not in lock_ids:
@@ -203,6 +229,8 @@ def main() -> int:
     chk = sub.add_parser("check", help="verify the lock, files, ids and mapping agree")
     chk.add_argument("--lock", required=True)
     chk.add_argument("--root", default=".", help="project root that entry paths are relative to")
+    chk.add_argument("--placeId", type=int)
+    chk.add_argument("--universeId", type=int)
     chk.add_argument("--mapping", help="JSON mapping of key -> asset id produced by the release build")
     chk.add_argument("--assets-dir", help="scan this folder (under root) for orphan files")
     chk.add_argument("--strict", action="store_true", help="fail on unhashed entries and orphans")
@@ -227,7 +255,7 @@ def main() -> int:
             root=Path(args.root),
             mapping_path=Path(args.mapping) if args.mapping else None,
             assets_dir=Path(args.assets_dir) if args.assets_dir else None,
-            strict=args.strict,
+            strict=args.strict, place_id=args.placeId, universe_id=args.universeId,
         )
         if args.json:
             print(json.dumps(result, indent=2))

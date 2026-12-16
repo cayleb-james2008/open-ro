@@ -1,0 +1,285 @@
+"""CLI contracts: exercise real subprocesses, writes and stale results on disposable game roots."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+import factory as f
+
+
+def cli(*args, **env):
+    return subprocess.run([sys.executable, str(Path(f.__file__)), *map(str, args)],
+                          env={**os.environ, **env}, capture_output=True, text=True, timeout=90)
+
+
+def test_default_portfolio_and_release_map():
+    r = cli("status", "--json")
+    rows = json.loads(r.stdout)
+    assert {x["game"] for x in rows} == {"steal-and-smith", "anime-pixel-x", "untitled-anime-card-game"}
+    assert len(json.loads(cli("status", "--all", "--json").stdout)) > len(rows)
+    a = f.load_games()["anime-pixel-x"]
+    assert a["asset_map"] in a["build"] and a["asset_map"] in a["sources"]
+    assert a["asset_lock"] in a["sources"]
+    assert json.loads(cli("status", "steal-to-smelt", "--json").stdout)["game"] == "steal-and-smith"
+
+
+def test_scaffold_is_real_and_respects_occupied_target(tmp_path):
+    game = tmp_path / "orchard"
+    args = ("scaffold", game, "--name", 'Apple "Cloud"', "--no-git", "--json")
+    r = cli(*args, FACTORY_HOME=str(tmp_path))
+    assert r.returncode == 0, r.stderr + r.stdout[-1500:]
+    assert json.loads((game / "default.project.json").read_text())["name"] == 'Apple "Cloud"'
+    assert (game / "tools/verify.sh").is_file()
+    assert json.loads(r.stdout)["gate"]["ok"]
+    assert cli(*args).returncode != 0
+    assert cli("scaffold", tmp_path / "dup", "--name", "Anime Pixel X", "--register").returncode != 0
+    assert not (tmp_path / "dup").exists()
+
+
+def test_duplicate_registry_rejected(tmp_path):
+    p = tmp_path / "games.json"
+    p.write_text('{"a": {"dir":"one"},"a": {"dir":"two"}}')
+    r = cli("status", FACTORY_GAMES=str(p))
+    assert r.returncode and "duplicate" in r.stderr and "Traceback" not in r.stderr
+
+
+@pytest.fixture
+def loop(tmp_path, monkeypatch):
+    monkeypatch.setattr(f, "HOME", tmp_path / "cache")
+    monkeypatch.setattr(f, "RUN_HOME", tmp_path)
+    game = tmp_path / "game"
+    (game / "src").mkdir(parents=True)
+    (game / "src/a.luau").write_text("return 1")
+    entry = {"dir": str(game), "state": "playbook/state/steal-and-smith.md",
+             "checks": ["python3 -V"], "out": "build/game.rbxlx"}
+    m = {"gates": [{"id": "sample", "scope": "game", "blocking": True,
+                    "command": ["python3", "-c", """print('{"ok": true}')""", "--json"]}]}
+    return m, game, entry
+
+
+def checked(loop):
+    m, repo, entry = loop
+    return f.run_gate_set(m, scope="game", key="test", repo_dir=repo,
+                          full_checks=entry["checks"], game=entry)
+
+
+def test_status_invalidates_changed_inputs_without_git(loop):
+    m, repo, e = loop
+    assert checked(loop)["ok"]
+    assert f.assess_game(m, "test", e)["gate"]["ok"]
+    (repo / "src/a.luau").write_text("return 2")
+    assert not f.assess_game(m, "test", e)["gate"]["ok"]
+    assert checked(loop)["ok"]
+    e["checks"] = ["false"]
+    assert not f.assess_game(m, "test", e)["gate"]["ok"]
+
+
+@pytest.mark.parametrize("output", ['{"ok": false}', '', 'not json'])
+def test_gate_cannot_pass_on_exit_zero_alone(loop, output):
+    m, repo, e = loop
+    m["gates"][0]["command"][2] = f"print({output!r})"
+    result = checked(loop)
+    assert not result["ok"] and result["totals"]["fail"] == 1
+
+
+def test_incomplete_receipt_and_unknown_publish(loop, tmp_path):
+    m, repo, e = loop
+    assert checked(loop)["ok"]
+    log = tmp_path / "game-runs.jsonl"
+    log.write_text('{"game":"test","version":null,"commit":"abc"}\n')
+    status = f.assess_game(m, "test", e)
+    assert status["stage"] != "live-ops" and "unknown" in status["reason"].lower()
+    latest = f.HOME / "gates/test/latest.json"
+    latest.write_text('{"ok":true, "full":true}')
+    assert not f.assess_game(m, "test", e)["gate"]["ok"]
+    latest.write_text("[]")
+    assert not f.assess_game(m, "test", e).get("gate")
+
+
+def test_sweep_keeps_going_and_does_not_touch_parked(tmp_path):
+    p = tmp_path / "games.json"
+    p.write_text(json.dumps({"missing": {"dir": str(tmp_path / "absent")},
+                             "paused": {"dir": "not-a-game", "active": False},
+                             "second": {"dir": str(tmp_path / "empty")}}))
+    (tmp_path / "empty").mkdir()
+    r = cli("sweep", "--json", FACTORY_GAMES=str(p), FACTORY_HOME=str(tmp_path / "out"))
+    assert r.returncode == 1, r.stderr
+    rows = json.loads(r.stdout)
+    assert [row["game"] for row in rows] == ["missing", "second"]
+    assert not any(row["ok"] for row in rows)
+    assert (tmp_path / "out/gates/second/latest.json").exists()
+def test_metrics_are_scoped_versioned_and_not_profit_by_default(tmp_path):
+    data = {"game": "anime-pixel-x", "version": 18, "source": "Creator Hub", "start": "2026-01-01",
+            "end": "2026-01-03", "funnel": [["join", 90], ["roll", 84], ["squad", 51]],
+            "earned_robux": 10}
+    path = tmp_path / "observed.json"
+    def send(d):
+        path.write_text(json.dumps(d))
+        return cli("measure", "anime-pixel-x", path, "--json", FACTORY_HOME=str(tmp_path))
+    r = send(data)
+    assert r.returncode == 0, r.stderr
+    result = json.loads(r.stdout)
+    assert result["net_robux"] is None and "roll" in result["action"] and "squad" in result["action"]
+    for bad in ({"game": "different"}, {"version": None}, {"source": "simulation"}, {"clicks": 7},
+                {"start": "2030-01-01"}, {"earned_robux": True}, {"funnel": [["a", 1], ["b", 2]]},
+                {"impressions": 2, "clicks": 3}, {"funnel": [["join", 10], ["join", 8]]},
+                {"spent_robux": -1}, {"cost_usd": 2}, {"earned_robux": float("nan")}, {"note": ""}, {"note": 5}):
+        assert send({**data, **bad}).returncode != 0, bad
+    newer = {**data, "start": "2026-01-04", "end": "2026-01-06", "spent_robux": 14,
+             "funnel": [["join", 90], ["roll", 84], ["squad", 77]], "note": "mixed versions"}
+    r = send(newer)
+    assert json.loads(r.stdout)["net_robux"] == -4 and json.loads(r.stdout)["note"] == "mixed versions"
+    assert json.loads(r.stdout)["comparison"]["delta_pp"] > 30
+    assert send(data).returncode == 0
+    row = json.loads(cli("status", "anime-pixel-x", "--json", FACTORY_HOME=str(tmp_path)).stdout)
+    assert row["metrics"]["end"] == newer["end"] and row["metrics"]["net_robux"] == -4
+
+def test_quiet_sounds_stay_visible_but_do_not_stop_the_loop(loop):
+    m, repo, e = loop
+    e["build"] = "true"
+    m["gates"].append({"id": "audio_suite", "scope": "game", "blocking": True, "command": [
+        "python3", "-c", """print('{"ok": false, "errors": ["ui_click too quiet"], "loudness_only": true}')""",
+        "--json"]})
+    assert not checked(loop)["ok"]
+    status = f.assess_game(m, "test", e)
+    assert status["stage"] == "build" and "ui_click too quiet" in status["reason"]
+    m["gates"][0]["command"][2] = """print('{"ok": false}')"""
+    checked(loop)
+    assert f.assess_game(m, "test", e)["stage"] == "art"
+
+# --- cold review, 15 Dec 2026: each of these read as success before ---
+
+def proof_folder(tmp_path, fixes1, fixes2=(), tamper=None):
+    """Two complete panel receipts for one build, as player_panel writes them."""
+    folder = tmp_path / "proof"
+    for n, fixes in ((1, fixes1), (2, fixes2)):
+        run = folder / f"panel-{n}"
+        run.mkdir(parents=True)
+        (run / "place.rbxlx").write_text("<roblox/>")
+        for name in ("REPORT.md", "results.json", "panel.png"):
+            (run / name).write_text(f"{name} {n}")
+        sha = f.digest(run / "place.rbxlx")
+        files = ("REPORT.md", "results.json", "panel.png", "place.rbxlx")
+        (run / "panel.json").write_text(json.dumps({
+            "schema": 1, "run_id": f"r{n}", "game": "test", "build_sha256": sha, "complete": True,
+            "requested": ["07-casual-mobile"], "completed": ["07-casual-mobile"], "failures": [],
+            "fixes": list(fixes), "digests": {name: f.digest(run / name) for name in files}}))
+    if tamper:
+        (folder / "panel-1" / tamper).write_text("")
+    return folder, f.digest(folder / "panel-1" / "place.rbxlx")
+
+
+def evidence(tmp_path, fixes1, fixes2=(), **kw):
+    folder, sha = proof_folder(tmp_path, fixes1, fixes2, **kw)
+    return f.player_evidence(folder, "test", sha, {})
+
+
+def test_panel_findings_from_both_runs_count_and_only_serious_ones_block(tmp_path):
+    blocker = {"fix": "buy button dead", "severity": "blocker", "why": "", "players": []}
+    polish = {"fix": "brighter sky", "severity": "polish", "why": "", "players": []}
+    proof = evidence(tmp_path, [blocker], [polish])
+    assert proof["panels"] == 2
+    assert [x["fix"] for x in proof["fixes"]] == ["buy button dead", "brighter sky"]
+    assert [x["fix"] for x in proof["blocking"]] == ["buy button dead"]
+    for no_reason in ("", "  ", None, False, 0, ["why"]):  # none of these is evidence
+        (tmp_path / "proof" / "triage.json").write_text(json.dumps({"dismissed": {"buy button dead": no_reason}}))
+        assert f.player_evidence(tmp_path / "proof", "test", f.digest(tmp_path / "proof/panel-1/place.rbxlx"),
+                                 {})["blocking"], no_reason
+    (tmp_path / "proof" / "triage.json").write_text(json.dumps(
+        {"dismissed": {"buy button dead": "studio_drive: the tap bought it, the player tapped below"}}))
+    assert f.player_evidence(tmp_path / "proof", "test", f.digest(tmp_path / "proof/panel-1/place.rbxlx"),
+                             {})["blocking"] == []
+
+
+@pytest.mark.parametrize("name", ["REPORT.md", "results.json", "panel.png"])
+def test_a_panel_whose_files_changed_does_not_count(tmp_path, name):
+    proof = evidence(tmp_path, [], tamper=name)
+    assert proof["panels"] == 1 and "panel-1" in proof["missing"]
+
+
+def test_every_file_rojo_can_build_is_part_of_the_inputs(loop):
+    m, repo, e = loop
+    (repo / "default.project.json").write_text(json.dumps(
+        {"name": "g", "tree": {"$className": "DataModel", "Lib": {"$path": "lib"}}}))
+    (repo / "lib").mkdir()
+    before = f.source_id(repo, e, m)
+    for path in ("src/shared/motd.txt", "lib/a.luau"):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("new")
+        assert f.source_id(repo, e, m) != before, path
+        before = f.source_id(repo, e, m)
+    (repo / "tools/__pycache__").mkdir(parents=True)
+    (repo / "tools/__pycache__/x.cpython-314.pyc").write_bytes(b"cache")
+    assert f.source_id(repo, e, m) == before, "a check's own cache must not stale its result"
+
+
+def test_a_known_destination_is_checked_with_the_default_lock(tmp_path):
+    (tmp_path / "assets.lock.json").write_text("{}")
+    m = f.load_manifest()
+    plan = f.gate_plan(m, "game", "g", tmp_path, {"dir": str(tmp_path), "placeId": 5, "universeId": 6})
+    args = next(a for g, a in plan if g["id"] == "release_parity")
+    assert args[args.index("--placeId") + 1] == "5" and args[args.index("--universeId") + 1] == "6"
+
+
+def test_a_new_game_cannot_take_another_games_alias(tmp_path):
+    games = tmp_path / "games.json"
+    games.write_text(json.dumps({"old": {"dir": str(tmp_path), "aliases": ["steal-to-smelt"]}}))
+    r = cli("scaffold", tmp_path / "n", "--name", "Steal to Smelt", "--register", "--no-git", "--no-gate",
+            FACTORY_GAMES=str(games))
+    assert r.returncode != 0 and not (tmp_path / "n").exists(), r.stdout
+
+
+def test_an_edited_gate_report_does_not_pass(loop):
+    m, repo, e = loop
+    m["gates"][0]["command"][2] = """print('{"ok": false}')"""
+    checked(loop)
+    latest = f.HOME / "gates/test/latest.json"
+    report = json.loads(latest.read_text())
+    report["gates"][0].update(status="pass", exit_code=0)
+    report["ok"] = True
+    latest.write_text(json.dumps(report))
+    gate = f.assess_game(m, "test", e)["gate"]
+    assert not gate["ok"] and gate["stale"]
+
+
+@pytest.mark.parametrize("log", [b'{"game":"test","version":1,"at":"x"}\n{"game":"test","ver\n',
+                                 b'\xff\xfe not text\n'])
+def test_a_damaged_publish_log_reads_as_unknown(loop, tmp_path, log):
+    m, repo, e = loop
+    (tmp_path / "game-runs.jsonl").write_bytes(log)
+    status = f.assess_game(m, "test", e)
+    assert status["stage"] == "release" and "unknown" in status["reason"].lower(), status["reason"]
+
+
+def test_one_damaged_metrics_file_does_not_break_status(loop):
+    m, repo, e = loop
+    folder = f.HOME / "metrics/test"
+    folder.mkdir(parents=True)
+    (folder / "partial.json").write_text('{"game": "te')
+    status = f.assess_game(m, "test", e)
+    assert status["metrics"] is None and "partial.json" in status["metrics_error"]
+
+
+def test_record_reports_the_window_it_was_given(tmp_path):
+    import factory_metrics as fm
+    base = {"game": "g", "version": 3, "source": "Creator Hub", "funnel": [["join", 9], ["roll", 5]]}
+    for start, end in (("2026-01-08", "2026-01-09"), ("2026-01-01", "2026-01-02")):
+        path = tmp_path / "obs.json"
+        path.write_text(json.dumps({**base, "start": start, "end": end}))
+        report = fm.record(tmp_path / "home", "g", path, f.atomic_write)
+        assert report["end"] == end
+
+
+def test_only_loudness_lets_the_loop_continue(loop):
+    m, repo, e = loop
+    e["build"] = "true"
+    audio = {"id": "audio_suite", "scope": "game", "blocking": True, "command": [
+        "python3", "-c", """print('{"ok": false, "errors": ["WIRING: no mute"], "loudness_only": false}')""",
+        "--json"]}
+    m["gates"].append(audio)
+    checked(loop)
+    assert f.assess_game(m, "test", e)["stage"] == "art"

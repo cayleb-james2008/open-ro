@@ -457,8 +457,12 @@ def test_stage1_previz_ass_captions_and_low_fps_gate() -> None:
             count=1,
             story_format="sanji-30s",
         )
-        # Stage 1 default is town-story-engine (mocked cleanly here, plus real dry-run check)
-        res_tse_dry = mod.render_previz(batch_path=out_dir / "batch.json", dry_run=True)
+        # Stage 1 default is town-story-engine. The engine is an external checkout, so a stand-in folder
+        # takes its place: a dry run writes its plan there, and CI has no real one.
+        fake_engine = root / "tse"
+        (fake_engine / "bounce" / "clips").mkdir(parents=True)
+        (fake_engine / "make_video.py").write_text("# mock\n")
+        res_tse_dry = mod.render_previz(batch_path=out_dir / "batch.json", dry_run=True, engine_dir=fake_engine)
         assert res_tse_dry["previz_engine"] == "town-story-engine"
         plan_path = Path(res_tse_dry["posts"][0]["plan_json"])
         assert plan_path.is_file()
@@ -477,9 +481,6 @@ def test_stage1_previz_ass_captions_and_low_fps_gate() -> None:
         assert "REAL IN-GAME FOOTAGE" not in ass_txt
 
         # Verify town-story-engine subprocess orchestration writes story_video + captions_burned=True
-        fake_engine = root / "tse"
-        (fake_engine / "bounce" / "clips").mkdir(parents=True)
-        (fake_engine / "make_video.py").write_text("# mock\n")
 
         def fake_tse_runner(cmd, **kw):
             if "check" in cmd:

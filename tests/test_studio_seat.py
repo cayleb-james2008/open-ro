@@ -20,6 +20,7 @@ class StudioSeatTest(unittest.TestCase):
                         STUDIO_SEAT_LOGS=str(self.dir))  # never read this machine's real sign-in
         self.env.pop("STUDIO_SEAT_JOB", None)  # these tests may themselves run inside a seat job
         self.log = self.dir / "order.log"
+        self.fake_flatpak()  # never this machine's flatpak, and CI has none
 
     def fake_flatpak(self):
         self.ps_file = self.dir / "ps.txt"

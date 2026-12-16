@@ -17,6 +17,7 @@ and a structured `bar_report.json` scoring 6 parity dimensions:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -810,6 +811,8 @@ def evaluate(
     report_path = json_out if json_out else out_sheet.parent / "bar_report.json"
     report = {
         "schema_version": 2,
+        "ours_sha256": hashlib.sha256(ours.read_bytes()).hexdigest() if ours.is_file() else None,
+        "reference_sha256": hashlib.sha256(reference.read_bytes()).hexdigest() if reference.is_file() else None,
         "ignore_palette": eff_skip_palette,
         "active_dimensions": sorted(active_dims),
         "reference": measured[0],
