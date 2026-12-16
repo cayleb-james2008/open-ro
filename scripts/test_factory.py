@@ -47,6 +47,12 @@ def test_duplicate_registry_rejected(tmp_path):
     assert r.returncode and "duplicate" in r.stderr and "Traceback" not in r.stderr
 
 
+def test_status_links_to_each_game_to_play_it():
+    out = cli("status").stdout
+    assert "play: https://www.roblox.com/games/92175045901710" in out
+    assert "play: https://www.roblox.com/games/100891239222041" in out
+
+
 def test_status_lists_upcoming_roblox_deadlines(tmp_path):
     notes = tmp_path / "tree" / "playbook" / "radar"
     notes.mkdir(parents=True)

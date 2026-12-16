@@ -1177,6 +1177,8 @@ def cmd_status(args: argparse.Namespace) -> int:
             print(f"  preset: {'ok' if row['preset_exists'] else 'missing'} {row['preset']}")
         print(f"  gate: {gate_text(gate)}")
         print(f"  publish: {pub_text}")
+        if place := games[row["game"]].get("placeId"):
+            print(f"  play: https://www.roblox.com/games/{place}")
         print(f"  reason: {row['reason']}")
         if row["metrics_error"]:
             print(f"  {row['metrics_error']}")
