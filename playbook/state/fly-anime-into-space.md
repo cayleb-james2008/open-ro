@@ -28,6 +28,8 @@ updated: 2026-12-16
 
 ## Discord Mapping
 
+**Delete requested (owner, 16 Dec: "also delete those games discord servers that are no longer active").** Discord asks for the owner's two-factor code; the delete box was left open for him. Once the server is gone, turn off its helper (`systemctl --user disable --now openro-fly`) and drop `discord` from this game in `playbook/games.json`.
+
 - Server: Fly Anime into Space (guild `1582131995520143362`, created 14 Dec with his yes)
 - Permanent invite: NEEDS-OWNER (expires: never)
 - Channels (17): #welcome, #rules, #roles, #links, #announcements, #update-log, #codes, #sneaks, #polls, #general, #rare-pulls, #builds-and-tips, #off-topic, #faq, #help, #bug-reports, #suggestions
