@@ -32,7 +32,8 @@
     ],
     "active": true,
     "asset_lock": "assets.lock.new.json",
-    "asset_map": "asset_map.new.json"
+    "asset_map": "asset_map.new.json",
+    "discord": "~/Work/scratch/openro-apx/data"
   },
   "untitled-anime-card-game": {
     "panel": {
@@ -68,7 +69,9 @@
     "active": true,
     "asset_lock": "assets.lock.json",
     "asset_map": "asset_map.json",
-    "seat": 2
+    "seat": 2,
+    "discord": "~/Work/scratch/openro-live/data",
+    "report": "card"
   },
   "seal-an-anime": {
     "panel": {
@@ -101,7 +104,9 @@
       "game",
       ":!game/build"
     ],
-    "active": false
+    "active": false,
+    "discord": "~/Work/scratch/openro-games/seal",
+    "report": "seal"
   },
   "fly-anime-into-space": {
     "panel": {
@@ -134,7 +139,9 @@
       "game",
       ":!game/build"
     ],
-    "active": false
+    "active": false,
+    "discord": "~/Work/scratch/openro-games/fly",
+    "report": "fly"
   },
   "steal-and-smith": {
     "state": "playbook/state/steal-and-smith.md",
@@ -170,7 +177,8 @@
     "groupId": 346985076,
     "universeId": 10788635152,
     "placeId": 100891239222041,
-    "preset": "playbook/presets/steal-and-smith.md"
+    "preset": "playbook/presets/steal-and-smith.md",
+    "discord": "~/Work/scratch/openro-games/steal"
   },
   "untitled-anime-tower-defense": {
     "state": "playbook/state/untitled-anime-tower-defense.md",

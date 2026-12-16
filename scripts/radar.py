@@ -742,6 +742,11 @@ def main() -> None:
         return install_timer()
     log = run(repo=args.repo.resolve() if args.repo else None, dry=args.dry_run)
     print(json.dumps({**log, "dropped": len(log["dropped"])}, indent=1))
+    if not (args.dry_run or args.repo):
+        # owner(2026-12-16): the research reads each game's own server, into private reports no model or repo sees here.
+        import factory
+        written, problems = factory.write_digests()
+        print(f"player reports refreshed: {len(written)}", *problems, sep="\n")
     if log.get("failed") or (not log["items"] and len(log["errors"]) > 3):
         raise SystemExit(1)
 

@@ -447,3 +447,50 @@ def test_the_release_stage_says_what_to_run(loop, monkeypatch):
     monkeypatch.setattr(f, "player_evidence", lambda *a: {"missing": [], "blocking": []})
     stage, reason = f.next_after_checks("test", e, {"source_sha256": "s"}, None, {})
     assert stage == "release" and "python3 scripts/game_run.py test --publish" in reason
+
+
+def bot_game(tmp_path, script):
+    data = tmp_path / "bot"
+    (data / "discord").mkdir(parents=True)
+    (data / "discord" / "state.json").write_text(json.dumps({"guild_id": "1", "managed": {"channel:general": "2"}}))
+    games = tmp_path / "games.json"
+    games.write_text(json.dumps({"with-bot": {"dir": str(tmp_path), "discord": str(data), "report": "short"},
+                                 "without": {"dir": str(tmp_path)}}))
+    stub = tmp_path / "openro-rs"
+    stub.write_text("#!/bin/sh\n" + script)
+    stub.chmod(0o755)
+    env = {"FACTORY_GAMES": str(games), "FACTORY_HOME": str(tmp_path), "GAME_RUN_HOME": str(tmp_path),
+           "OPENRO_DIGEST_BIN": str(stub)}
+    return lambda *args: cli(*args, **env), tmp_path / "openro-games" / "reports"
+
+
+def test_player_reports_are_private_files_that_status_points_at(tmp_path):
+    run, reports = bot_game(tmp_path, "printf '# Player reports\\n- member words\\n'\n")
+    done = run("digests")
+    assert done.returncode == 0 and "member words" in (reports / "short.md").read_text(), done.stderr
+    status = run("status").stdout
+    assert "discord bot: set up" in status and "discord bot: not set up" in status
+    assert str(reports / "short.md") in status
+    assert "member words" not in status + done.stdout + done.stderr
+
+
+def test_a_failed_or_in_repo_digest_writes_nothing(tmp_path):
+    run, reports = bot_game(tmp_path, "echo '- member words'; exit 1\n")
+    done = run("digests")
+    assert done.returncode == 1 and "member words" not in done.stdout + done.stderr
+    assert not reports.exists()
+    (reports.parent / ".git").mkdir(parents=True)
+    (reports.parent / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    assert "inside a git repository" in run("digests").stderr
+
+
+def test_a_new_game_gets_its_bot_folder_with_reading_on(tmp_path, monkeypatch):
+    games = tmp_path / "games.json"
+    games.write_text(json.dumps({"other": {"dir": str(tmp_path)}}))
+    monkeypatch.setattr(f, "ROOT", tmp_path)
+    monkeypatch.setattr(f, "GAMES_PATH", games)
+    monkeypatch.setattr(f, "GAMES_HOME", tmp_path / "private")
+    f.register_game({}, "orchard", "orchard", tmp_path, "Orchard")
+    entry = f.load_games()["orchard"]
+    assert (f.discord_dir(entry) / "discord" / "agent_reads_messages").is_file()
+    assert not f.bot_is_set_up(entry)
