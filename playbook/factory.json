@@ -352,7 +352,7 @@
         "meta_audit"
       ],
       "evidence": [
-        "game-runs.jsonl entry (~/Work/scratch/game-runs.jsonl) with the published version and commit",
+        "game-runs.jsonl entry (~/.local/share/openro/game-runs.jsonl) with the published version and commit",
         "state/<game>.md Run log line: used <workflows>; added to the playbook: <learned>",
         "gameplay_video.py check PASS on the release clip",
         "live_diff.py parity check after publish"

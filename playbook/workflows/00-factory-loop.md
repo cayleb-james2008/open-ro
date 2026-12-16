@@ -41,7 +41,7 @@ python3 scripts/factory.py scaffold ~/Desktop/Open-Ro/games/<slug> --name "<Game
 python3 scripts/factory.py validate               # manifest + games.json + template agree
 ```
 
-Every gate report is written to `~/Work/scratch/factory/gates/<game>/latest.json` (override with `FACTORY_HOME`). `next` reads that file, the state note and `~/Work/scratch/game-runs.jsonl`; it never guesses. A gate report only counts for the exact inputs it checked: change a file, the registry entry or a gate and it reads as stale.
+Every gate report is written to `~/Work/scratch/factory/gates/<game>/latest.json` (override with `FACTORY_HOME`). `next` reads that file, the state note and the release log `~/.local/share/openro/game-runs.jsonl` (publishes made elsewhere: `factory.py record-publish`); it never guesses. A gate report only counts for the exact inputs it checked: change a file, the registry entry or a gate and it reads as stale.
 
 ## Proof folder: what "verified" means
 
