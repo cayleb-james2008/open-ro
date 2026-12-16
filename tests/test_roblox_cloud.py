@@ -31,12 +31,22 @@ class Roblox(BaseHTTPRequestHandler):
             self.reply(307, {}, Location="http://127.0.0.1:1/steal")
         elif "/places/3/" in self.path:
             self.reply(502, {"message": "bad gateway"})
+        elif "/places/4/" in self.path:
+            self.reply(200, {"path": "universes/5/tasks/flaky", "state": "PROCESSING"})
         elif self.path.startswith("/universes/v1/"):
             self.reply(200, {"versionNumber": 7})
         else:
             self.reply(200, {"path": "universes/5/tasks/t", "state": "PROCESSING"})
 
+    hiccups = []
+
     def do_GET(self):
+        if "/places/4/" in self.path or "universes/5/tasks/flaky" in self.path:
+            self.hiccups.append(self.path)
+            if len(self.hiccups) == 1:
+                return self.reply(502, {"message": "bad gateway"})
+            if len(self.hiccups) == 2:
+                return self.connection.close()  # and a dropped connection
         if self.path.endswith("/logs"):
             self.reply(200, {"luauExecutionSessionTaskLogs": [{"messages": ["hello from the place"]}]})
         else:
@@ -151,6 +161,12 @@ class RobloxCloudTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("hello from the place", out.stdout)
         self.assertIn("COMPLETE [42]", out.stdout)
+
+    def test_a_hiccup_while_waiting_for_a_result_does_not_lose_the_run(self):
+        self.addCleanup(Roblox.hiccups.clear)
+        done = self.cloud("run", str(self.dir / "s.luau"), "--universe", "5", "--place", "4")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("hello from the place", done.stdout)
 
     def test_a_saving_script_needs_live_on_a_real_game(self):
         (self.dir / "save.luau").write_text("game:GetService('AssetService'):SavePlaceAsync()")

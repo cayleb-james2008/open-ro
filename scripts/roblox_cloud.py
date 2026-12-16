@@ -19,6 +19,7 @@ What goes live on a game in playbook/games.json is written to the release log fa
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import signal
@@ -70,6 +71,8 @@ def call(universe, method, path, body=None, content_type="application/json", tri
     request = urllib.request.Request(base() + path, data=body, method=method, headers={"x-api-key": key})
     if body is not None:
         request.add_header("Content-Type", content_type)
+    if method == "GET":
+        tries = max(tries, 4)  # reading twice changes nothing; one bad gateway must not lose a long run
     for attempt in range(1, tries + 1):
         try:
             with urllib.request.build_opener(NoRedirect).open(request, timeout=300) as response:
@@ -83,6 +86,10 @@ def call(universe, method, path, body=None, content_type="application/json", tri
                 continue
             detail = error.read(600).decode(errors="replace").replace(key, "<key>")
             raise Failed(f"roblox_cloud: {method} {path} -> {error.code} {detail}", error.code)
+        except (OSError, http.client.HTTPException):  # no answer at all
+            if method != "GET" or attempt == tries:
+                raise  # a change may have been taken: never sent again from here
+            time.sleep(float(os.environ.get("ROBLOX_CLOUD_POLL", "3")) * attempt)
 
 
 def upload(universe, place, file, live, tries=1):
