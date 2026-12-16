@@ -687,6 +687,8 @@ end
 
 -- Spheres circling (or hanging behind), each with a trail and, when asked, ripples round it.
 local function orbit(rig, spec, rate)
+    -- A handful of orbs: thinned with the rest, their short-lived particles would flicker out.
+    local steady = math.max(rate, 1)
     local ring = block(Vector3.new(0.2, 0.2, 0.2), rig.base)
     table.insert(rig.parts, ring)
     local count = spec.n or 2
@@ -745,23 +747,23 @@ local function orbit(rig, spec, rate)
                 { at = "orb", texture = "disc", size = orb * 1.35, life = 0.16, glow = 0.7, clear = 0.1 },
                 holder,
                 colorOf(rig.recipe, spec.rim),
-                14 * rate
+                14 * steady
             )
             layer.z = 0.3
         end
-        emitterFor(layer, holder, color, 14 * rate)
+        emitterFor(layer, holder, color, 14 * steady)
         if spec.tex == "sphere" then
             emitterFor(
                 { at = "orb", texture = "mote", size = orb * 0.55, life = 0.16, glow = 1, clear = 0, z = 0.3 },
                 holder,
                 WHITE,
-                14 * rate
+                14 * steady
             )
             emitterFor(
                 { at = "orb", texture = "mote", size = orb * 2.1, life = 0.16, glow = 0.8, clear = 0.45 },
                 holder,
                 color,
-                10 * rate
+                10 * steady
             )
         end
         if spec.pull then
@@ -783,7 +785,7 @@ local function orbit(rig, spec, rate)
                 { at = "orb", texture = "rings", size = orb * 2.2, life = 0.6, clear = 0.45, glow = 0.8 },
                 holder,
                 color,
-                3 * rate
+                3 * steady
             )
         end
         if not spec.behind and not spec.dark and spec.tex ~= "rock" and not spec.pull then
@@ -863,11 +865,16 @@ function Kit.build(recipe, frame, size, figure)
         if layer.at == "hands" then
             spots = { where({ at = "righthand-point" }), where({ at = "lefthand-point" }) }
         end
+        local each = layer.rate * rate / #spots
+        -- The flame behind is the aura's body: never so few licks that it blinks out.
+        if layer.sheet == "kiflame" and layer.at == "back" then
+            each = math.max(each, 2 / layer.life)
+        end
         for _, spot in spots do
-            local item = emitterFor(layer, spot, colorOf(recipe, layer.c), layer.rate * rate / #spots, rig.card)
+            local item = emitterFor(layer, spot, colorOf(recipe, layer.c), each, rig.card)
             if item then
                 table.insert(rig.emitters, item)
-                live += layer.rate / #spots * rate * layer.life
+                live += each * layer.life
             end
         end
     end
