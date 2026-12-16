@@ -31,7 +31,7 @@ SKIP_DIRS = {"node_modules", "build", "archive", "verify", "Packages", "ServerPa
 TOKEN = re.compile(
     r"""(?P<comment>--\[(?P<ceq>=*)\[.*?\](?P=ceq)\]|--[^\n]*)
 |(?P<long>\[(?P<seq>=*)\[.*?\](?P=seq)\])
-|(?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|${"`"}(?:\\.|[^${"`"}\\])*${"`"})
+|(?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)
 |(?P<num>0[xXbB][0-9a-fA-F_]+|\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
 |(?P<name>[A-Za-z_]\w*)
 |(?P<punct>\.\.\.|\.\.=|//=|::|->|==|~=|<=|>=|\+=|-=|\*=|/=|%=|\^=|\.\.|//|[^\s])""",
@@ -160,6 +160,41 @@ class Source:
             elif v == "," and depth == 0:
                 first = True
         return Func(self, name, tuple(params), i, (close + 1, self.ends[i]))
+
+    def subtracted(self, lo: int, hi: int) -> set:
+        """Positions in [lo, hi) inside a term being taken away: a - b, a - (b + c), a - b * c."""
+        out, stack, minus = set(), [], False
+        for i in range(lo, hi):
+            v = self.toks[i].v
+            if v in ("(", "{", "["):
+                stack.append(minus)  # a group keeps the sign of the term it sits in
+            elif v in (")", "}", "]"):
+                minus = stack.pop() if stack else False
+            elif v in (",", "+", "-"):
+                outer = stack[-1] if stack else False
+                minus = not outer if v == "-" else outer
+            if minus:
+                out.add(i)
+        return out
+
+    def branch(self, i: int) -> set:
+        """The function bodies and if-arms position i sits in. Loops are not counted: retries save inside them."""
+        out, t = set(), self.toks
+        for opener, end in self.ends.items():
+            if not opener < i < end or t[opener].v not in ("if", "function"):
+                continue
+            arm, k, in_body = 0, opener + 1, t[opener].v == "function"
+            while k < i:
+                if k in self.ends:  # a nested block has its own arms
+                    k = self.ends[k]
+                elif k not in self.expr_branch and t[k].v == "then":
+                    in_body = True
+                elif k not in self.expr_branch and t[k].v in ("else", "elseif"):
+                    arm += 1
+                k += 1
+            if in_body:  # a call in the condition itself runs either way
+                out.add((opener, arm))
+        return out
 
     def dead_branches(self, lo: int, hi: int, flags: dict) -> set:
         """Positions that `if flag then` / `if not flag then` cannot reach when the caller passed a literal."""
@@ -321,6 +356,7 @@ class Place:
                 if func.name:
                     self.guards.add(func.name)
         self.findings = {}
+        self.depth = 0  # how far we are into what helpers hand back
         self.handlers = 0
         self.writes = 0
 
@@ -337,11 +373,14 @@ class Place:
 
     # -- client amounts ---------------------------------------------------------
 
-    def values(self, s: Source, lo: int, hi: int, taint: dict, trace: Trace) -> set:
+    def values(self, s: Source, lo: int, hi: int, taint: dict, trace: Trace, skip: set = frozenset()) -> set:
         """Client-chosen paths that can become the value of the expression in [lo, hi)."""
         t, out, j = s.toks, set(), lo
         while j < hi:
             v = t[j].v
+            if j in skip:
+                j += 1
+                continue
             if v == "function":
                 j = s.ends.get(j, hi) + 1
                 continue
@@ -354,6 +393,7 @@ class Place:
             if v == "(" and j > lo and t[j - 1].kind == "name" and t[j - 1].v not in KEYWORDS:
                 callee, root = t[j - 1].v, t[s.chain_start(j - 1)].v
                 if root != "math" and callee not in PASSTHROUGH:
+                    out |= self.returned(s, j - 1, callee, root, taint, trace)
                     j = s.closer(j) + 1
                     continue
                 if root == "math" and callee in ("max", "clamp", "abs", "min"):
@@ -368,6 +408,38 @@ class Place:
                 j = k
                 continue
             j += 1
+        return out
+
+    def plain(self, s: Source, lo: int, hi: int) -> bool:
+        """Arithmetic on values, not a table or the result of other work."""
+        return not any(s.toks[k].v in ("{", "..") or (s.toks[k].v == "(" and s.toks[k - 1].kind == "name"
+                       and s.toks[k - 1].v not in PASSTHROUGH | KEYWORDS and s.toks[s.chain_start(k - 1)].v != "math")
+                       for k in range(lo, hi))
+
+    def returned(self, s: Source, i: int, callee: str, root: str, taint: dict, trace: Trace) -> set:
+        """Client numbers one of our own functions hands back: return n, or a local made from it."""
+        targets = self.resolve(s, callee, root)
+        if not targets or self.depth >= 3:
+            return set()
+        self.depth += 1
+        out, passed = set(), [self.values(s, a, b, taint, trace) for a, b in s.args(i + 1)]
+        for func in targets if any(passed) else []:
+            f, t = func.file, func.file.toks
+            inner = {name: passed[n] for n, name in enumerate(func.params) if n < len(passed) and passed[n]}
+            k, end = func.body
+            while k < end:
+                if t[k].v == "function":  # a closure returns for itself
+                    k = f.ends.get(k, end)
+                elif t[k].v == "=" and not f.in_table[k] and t[k - 1].kind == "name" and t[k - 2].v != ".":
+                    stop = f.expr_end(k + 1)
+                    if self.plain(f, k + 1, stop) and (paths := self.values(f, k + 1, stop, inner, trace)):
+                        inner[t[k - 1].v] = paths
+                elif t[k].v == "return":
+                    stop = f.expr_end(k + 1)
+                    if self.plain(f, k + 1, stop):
+                        out |= self.values(f, k + 1, stop, inner, trace)
+                k += 1
+        self.depth -= 1
         return out
 
     def path_at(self, s: Source, j: int, taint: dict):
@@ -428,8 +500,11 @@ class Place:
             else:
                 taint.pop(name, None)
 
-        reassigned = {t[k].v for k in range(lo, end) if t[k + 1].v == "="}
-        dead = s.dead_branches(lo, end, {n: v for n, v in flags.items() if n not in reassigned})
+        # A flag is trusted only while the body does nothing with it but test it.
+        stable = {n: v for n, v in flags.items()
+                  if all(t[k - 1].v in ("if", "not", "elseif") and t[k + 1].v == "then"
+                         for k in range(lo, end) if t[k].v == n)}
+        dead = s.dead_branches(lo, end, stable)
         for i in range(lo, end):
             if i in dead:
                 continue
@@ -519,12 +594,12 @@ class Place:
         elif op in ("+=", "*="):
             trace.credits.append((s, i, text, paths, op))
         elif is_amount(last or ""):
-            rhs = [x.v for x in t[i + 1:stop]]
-            if "-" in rhs and text in "".join(rhs):
+            added = self.values(s, i + 1, stop, taint, trace, s.subtracted(i + 1, stop))
+            if not added and text in "".join(x.v for x in t[i + 1:stop]):
                 trace.debits.append((s, i, text, paths))
                 trace.debited |= paths
             else:
-                trace.credits.append((s, i, text, paths, op))
+                trace.credits.append((s, i, text, added or paths, op))
 
     def follow(self, s, i, taint, trace, depth) -> None:
         t = s.toks
@@ -636,7 +711,11 @@ class Place:
                 if t[k].v != name or t[k + 1].v == "=" or t[s.chain_start(k) - 1].v == "function":
                     continue
                 opened = s.encl[k]
-                if t[k + 1].v == "(" or (opened > 0 and t[opened - 1].v in self.guards):
+                # handed to someone else to call, as in Connect(save)
+                bare = (opened > 0 and t[opened].v == "(" and t[s.chain_start(k) - 1].v in ("(", ",")
+                        and t[k + 1].v in (",", ")") and t[opened - 1].v != "function"
+                        and t[s.chain_start(opened - 1) - 1].v != "function")
+                if t[k + 1].v == "(" or bare or (opened > 0 and t[opened - 1].v in self.guards):
                     yield s, k
 
     def audit_writes(self) -> None:
@@ -662,15 +741,32 @@ class Place:
                     return True
         return False
 
-    def checked_save(self, s: Source, i: int) -> bool:
-        callee = s.toks[i].v
+    def checked_save(self, s: Source, i: int, grant: int) -> bool:
+        """A save before the grant, on its path, whose result decides something."""
+        t, callee = s.toks, s.toks[i].v
         saves = callee in WRITES or bool(SAVE_NAME.search(callee))
         if callee in ("pcall", "xpcall"):
             saves = any(s.toks[k].v in WRITES or SAVE_NAME.search(s.toks[k].v)
                         for k in range(i + 2, s.closer(i + 1)) if s.toks[k].kind == "name")
         elif not saves:
             saves = self.reaches_write(callee, set())
-        return saves and s.toks[s.chain_start(i) - 1].v in ("if", "not", "=", "and", "or", "return", "elseif")
+        if not saves or i >= grant:
+            return False
+        k = s.chain_start(i) - 1
+        used = t[k].v in ("if", "not", "and", "or", "return", "elseif")
+        if t[k].v == "=":
+            names, k = set(), k - 1
+            while t[k].kind == "name":
+                if t[k - 1].v == ":":  # a type annotation: the name is before it
+                    k -= 2
+                names.add(t[k].v)
+                if t[k - 1].v != ",":
+                    break
+                k -= 2
+            used = any(t[j].v in names and (t[j - 1].v in ("if", "not", "and", "or", "elseif", "return")
+                                            or t[j + 1].v in ("==", "~=", "and", "or", "then"))
+                       for j in range(i + 1, grant))
+        return used and s.branch(i) <= s.branch(grant)
 
     def receipt(self, func: Func, seen: set) -> None:
         s, t = func.file, func.file.toks
@@ -693,9 +789,9 @@ class Place:
             granted += hits[:1]
             if not hits:
                 delegated += [k for k in s.calls(i + 1, stop)]
-        saves = [i for i in s.calls(lo, hi) if self.checked_save(s, i)]
+        calls = list(s.calls(lo, hi))
         for g in granted:
-            if not any(i < g for i in saves):
+            if not any(self.checked_save(s, i, g) for i in calls):
                 self.report("EARLY_GRANT", s, g,
                             "ProcessReceipt returns PurchaseGranted before a checked save; Roblox never retries, "
                             "so a lost save is a paid item the player never gets (a duplicate-receipt shortcut "

@@ -304,8 +304,10 @@ def script_errors(place: Path, since: float) -> list:
         for n, row in enumerate(lines):
             if not (raised := re.search(r"\[FLog::CreatorError\] Error: (.+)", row)):
                 continue
-            frames = "\n".join(lines[n + 1:n + 8]).split("Stack End")[0]
-            where = re.search(r"Script '([^']+)', Line (\d+)", frames)
+            frames = "\n".join(lines[n + 1:n + 8]).split("[FLog::CreatorError]")[0].split("Stack End")[0]
+            # a script that does not compile has no stack, only its path in the message
+            where = (re.search(r"Script '([^']+)', Line (\d+)", frames)
+                     or re.match(r"([\w.]+):(\d+): ", raised[1]))
             if where and where[1].startswith(GAME_ROOTS) and not STUDIO_ONLY.search(raised[1]):
                 message = re.sub(r"^[\w.]+:\d+: ", "", raised[1].strip())
                 entry = f"{where[1]}:{where[2]}: {message}"[:240]

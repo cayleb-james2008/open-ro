@@ -640,11 +640,13 @@ def test_cli_a_game_script_error_cannot_look_clean(tmp_path):
     extra = (studio_error("attempt to index nil with 'coins'", "ServerScriptService.Main", 12)
              + studio_error("Unable to load plugin icon: rbxassetid://1", "user_Plugin.rbxm.Init", 1)
              + studio_error("oops", "AssistantCommand", 7)
+             + "2026-12-15T01:00:00Z,1,a,6,Error [FLog::CreatorError] Error: ServerScriptService.Broken:5: Expected 'end'\n"
              + studio_error("You must publish this place to use MemoryStoreService.", "ReplicatedStorage.Events", 51))
     done, r = cli(tmp_path, log_extra=extra)
     assert done.returncode == 0, done.stderr
     report = (tmp_path / "run" / "REPORT.md").read_text()
     assert "## Errors from the game's scripts during play" in report
     assert "ServerScriptService.Main:12: attempt to index nil with 'coins'" in report
+    assert "ServerScriptService.Broken:5: Expected 'end'" in report
     assert "plugin icon" not in report and "oops" not in report and "MemoryStore" not in report
     assert "attempt to index nil" in r["fixes"][0]["fix"] and r["fixes"][0]["severity"] == "major"

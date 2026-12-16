@@ -111,5 +111,79 @@ end
     assert codes(tmp_path, main=server) == expected
 
 
+@pytest.mark.parametrize("body", [
+    # a word like "end" inside an interpolated string must not close the handler
+    "print(`reached the end`)\n    data.coins += payload.amount",
+    # adding a client value and subtracting a fee is still a client credit
+    "if payload.amount < 0 then return end\n    data.coins = data.coins + payload.amount - 1",
+    # a client number passed through a helper is still the client's number
+    "data.coins += whole(payload.amount)",
+])
+def test_client_amounts_hidden_by_shape_are_still_caught(tmp_path, body):
+    helper = "local function whole(n)\n    local m = math.floor(n)\n    return m\nend\n"
+    assert codes(tmp_path, main=helper + HANDLER % body) == ["CLIENT_AMOUNT"]
+
+
+@pytest.mark.parametrize("body", [
+    "if payload.amount < 0 then return end\n    data.coins = math.max(0, data.coins - payload.amount)",
+    "if payload.amount < 0 then return end\n    data.coins = data.coins - payload.amount",
+    "data.coins += price(payload.id)",
+    # the client picks how many rolls; what each roll is worth is decided here
+    "local result = roll(payload.count)\n    data.coins += result.salvaged",
+])
+def test_spending_and_server_priced_lookups_are_not_flagged(tmp_path, body):
+    helper = ("local PRICES = { sword = 5 }\nlocal function price(id)\n    return PRICES[id] or 0\nend\n"
+              "local function roll(count)\n    local made = count * 1\n    return { entries = made, salvaged = made * 3 }\nend\n")
+    assert codes(tmp_path, main=helper + HANDLER % body) == []
+
+
+def test_a_write_also_reached_without_pcall_is_caught(tmp_path):
+    text = ('local store = game:GetService("DataStoreService"):GetDataStore("x")\n'
+            "local function save(p)\n    store:SetAsync(p.UserId, 1)\nend\n"
+            "pcall(save, nil)\ngame.Players.PlayerRemoving:Connect(save)\n")
+    assert codes(tmp_path, main=text) == ["UNSAFE_WRITE"]
+
+
+RECEIPT = """local market = game:GetService("MarketplaceService")
+local store = game:GetService("DataStoreService"):GetDataStore("x")
+market.ProcessReceipt = function(info)
+%s
+    return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+"""
+
+
+@pytest.mark.parametrize("body", [
+    "    local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n    profiles[info.PlayerId].coins += 100",
+    "    profiles[info.PlayerId].coins += 100\n    if info.PlayerId > 0 then\n"
+    "        local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n"
+    "        if not ok then return Enum.ProductPurchaseDecision.NotProcessedYet end\n    end",
+])
+def test_a_save_that_is_ignored_or_only_on_one_branch_does_not_count(tmp_path, body):
+    assert codes(tmp_path, main=RECEIPT % body) == ["EARLY_GRANT"]
+
+
+def test_a_checked_save_counts(tmp_path):
+    body = ("    profiles[info.PlayerId].coins += 100\n"
+            "    local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n"
+            "    if not ok then return Enum.ProductPurchaseDecision.NotProcessedYet end")
+    assert codes(tmp_path, main=RECEIPT % body) == []
+
+
+@pytest.mark.parametrize("shadow", ["local isSet: boolean = data.vip", "local isSet, why = data.vip, 1"])
+def test_a_flag_that_is_redefined_is_not_trusted(tmp_path, shadow):
+    server = """local function bump(data, amount, isSet)
+    %s
+    if isSet then
+        data.coins = math.max(data.coins, amount)
+    else
+        data.coins += amount
+    end
+end
+""" % shadow + HANDLER % ("local world = payload.world\n    if world < 1 or world > data.highestWorld then return end\n    "
+                        "bump(data, world, true)")
+    assert codes(tmp_path, main=server) == ["CLIENT_AMOUNT"]
+
+
 def test_nothing_scanned_is_not_a_pass(tmp_path):
     assert audit.audit(tmp_path)["ok"] is False
