@@ -8,7 +8,7 @@ updated: 2026-12-16
 
 This folder is a GitHub repo and an Obsidian vault at the same time. Start here, then follow the links. Every link is a relative Markdown link, so this page also works on GitHub.
 
-Start: [Playbook](playbook/PLAYBOOK.md) - [standing rules](playbook/rules/standing-rules.md) - [decisions index](decisions/README.md) - [checks](playbook/checks/README.md) - [skills](skills/openro-quality/) - [how agents keep this vault](AGENTS.md)
+Start: [Playbook](playbook/PLAYBOOK.md) - [standing rules](playbook/rules/standing-rules.md) - [game taste](playbook/rules/game-taste.md) - [decisions index](decisions/README.md) - [checks](playbook/checks/README.md) - [skills](skills/openro-quality/) - [how agents keep this vault](AGENTS.md)
 
 Moved notes: [Anime Pixel X features](playbook/references/anime-pixel-x-features.md), [older art text](playbook/references/anime-pixel-x-art-history.md), [APX history](playbook/state/history/anime-card-legends.md), [card game history](playbook/state/history/untitled-anime-card-game.md)
 

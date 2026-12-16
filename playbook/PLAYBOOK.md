@@ -19,6 +19,8 @@ Work on **Untitled Anime Card Game**, **Anime Pixel X** and the new game, **Snip
 | `untitled-anime-card-game` (live) | `presets/untitled-anime-card-game.md` | `state/untitled-anime-card-game.md` | seat 2: `Chrono_H3X` |
 | `anime-pixel-x` (live; files say `anime-card-legends`) | `presets/anime-card-legends.md` | `state/anime-card-legends.md` | seat 1: `null_rolls`, ResonanceGames; never publish it to HarmonyGames |
 
+Depth, launch framing, reveals, effects, characters and store art defaults: [game taste](rules/game-taste.md) (owner, 16 Dec).
+
 Before work, read your game's preset and state note and every file in `rules/`, and put the preset in every worker brief. Keep the state note current; copy `state/GAME-TEMPLATE.md` only when a game has none.
 
 ## The loop

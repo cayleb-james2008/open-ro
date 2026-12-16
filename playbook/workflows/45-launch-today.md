@@ -38,7 +38,7 @@ Other limits: 5 never-released games may go public per day; genre changes once e
    python3 scripts/roblox_products.py plan  products.json
    python3 scripts/roblox_products.py apply products.json --yes --luau src/shared/ProductIds.luau
    ```
-6. **Art**: a 512x512 icon and up to ten 1920x1080 thumbnails ([05](05-ads.md)); a gameplay video ([09](09-gameplay-video.md)).
+6. **Art**: a 512x512 icon and the 2+2+2 set of 1920x1080 thumbnails ([05](05-ads.md), up to ten allowed); content depth and event framing per [game taste](../rules/game-taste.md); a gameplay video ([09](09-gameplay-video.md)).
 7. **Game page.** Write `listing.json` (name, description, serverSize, studioApiAccess, icon, thumbnails, socialLink):
    ```sh
    python3 scripts/roblox_listing.py plan  listing.json --asset-key opencloud_api_key_chrono

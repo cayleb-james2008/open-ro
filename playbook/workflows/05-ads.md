@@ -16,10 +16,16 @@ Skills: `ads-optimizer`, `launch-loop`, `anime-art-forge`.
 A custom thumbnail is also required for Home: games with only the default one get no homepage recommendations ([Roblox, 19 Oct 2026](https://devforum.roblox.com/t/4945086); 16:9, ideally 1920x1080, up to five).
 
 ## What each game ships
-- Per launch and per major update: **2 new `1920x1080` thumbnails** tied to that update and **1 new `512x512` icon**. owner(2026-12-15): "for each major update made start doing 2 new peices of thumbnail art per update relevant to it, + changing the icon to fit the new update, new art". Archive the old icon.
-- The old four-ad batch (two poster swaps plus two copies of reference ads) is retired. The thumbnails are original concepts, and each still starts from a poster reference.
+- **Store art and ad set: 2+2+2**, six `1920x1080` images and a `512x512` icon. owner(2026-12-13): "6 ad graphics per game, 2 using our poster method we used for untitled anime card game (Except for the sukuna thumbnail art, that ones mid), 2 that are copies of the same style thumbnails/ads the original reference game had, and 2 fresh concepts based on whatever you think will work best, this is how i expect all games to get there ad graphics, and thumbnail graphics." Asked again, owner(2026-12-16): "copying the exact composition and feel of snipe for animals is a good idea, but this is way too similair, we need a different layout/you gotta use my 2/2/2 thumbnail art strat + iterate on this profile picture."
+  1. 2 movie-poster images, a fresh poster each (next section). owner(2026-12-16), after seeing a set: "do make 2 custom poster ones".
+  2. 2 in the reference game's thumbnail style: its feel and click grammar, a clearly different layout (the 16 Dec words replace "copies").
+  3. 2 fresh concepts.
+- **No stretching**: packs, items and characters keep their real proportions. owner(2026-12-16): "I like all the ones you made so they just need some fixing in terms of stretched res". Keep the images he likes and fix them.
+- Per major update after launch: **2 new `1920x1080` thumbnails** tied to that update and **1 new `512x512` icon**. owner(2026-12-15): "for each major update made start doing 2 new peices of thumbnail art per update relevant to it, + changing the icon to fit the new update, new art". Archive the old icon.
+- The old four-ad batch (two poster swaps plus two copies of reference ads) is retired. His 16 Dec ask for 2+2+2 is newer and replaces the 15 Dec line "thumbnails are original concepts, each from a poster reference" for the six-image set: only the two poster images need a poster. Update thumbnails still start from one.
+- Video ads follow the references he sends, "from music, to visuals, to pacing, stylization, fonts, spacing", set in our game's world (owner, 16 Dec; [game taste](../rules/game-taste.md)).
 
-## Poster reference (required, one new poster per image)
+## Poster reference (one new poster per poster-method or update image)
 - owner(2026-12-15): "Every single batch gets a new thumbnail poster per image."
 - Search only the generic words `movie poster` on the owner's signed-in Pinterest, in a quiet background tab (`scripts/cdp_quiet_tab.py`). Never a film title. owner(2026-12-15): "you're just supposed to look up movie posters because Pinterest autoadapts to my taste".
 - Before use: `python3 scripts/poster_dedupe_check.py check --search-query "movie poster" --pin-url <url> --poster-file <poster.jpg>` (fails on any reused pin, image or title, also within the batch). After approval: `poster_dedupe_check.py record`.
