@@ -232,7 +232,7 @@
         "vfx_flipbook_forge.py",
         "video_to_r6.py",
         "voxel_forge_blender.py",
-        "roblox_audio_upload.py"
+        "roblox_asset_upload.py"
       ],
       "gates": [
         "audio_suite",

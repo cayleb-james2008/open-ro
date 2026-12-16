@@ -10,11 +10,13 @@ and never attempts to bypass login, 2FA, OTP, passkeys, or CAPTCHAs.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
 import sys
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -76,6 +78,28 @@ def read_stdin_spec() -> dict[str, Any]:
         return {}
     data = json.loads(raw)
     return data if isinstance(data, dict) else {}
+
+
+AGENT_GROUP = "Open-Ro Creator Hub"
+
+
+def open_agent_page(browser: Any, context: Any) -> Any:
+    """A new tab that never takes the person's focus, grouped when the repo's helper is beside this file."""
+    here = Path(__file__).resolve()
+    helper = here.parent.parent / "scripts" / "cdp_quiet_tab.py"
+    # The Rust app copies only this file into its data folder, so nothing is imported from around a copy.
+    if here.parent.name == "src" and helper.is_file():
+        spec = importlib.util.spec_from_file_location("cdp_quiet_tab", helper)
+        quiet = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(quiet)
+        return quiet.open_quiet_page(browser, context, group=AGENT_GROUP)
+    session = browser.new_browser_cdp_session()
+    try:
+        with context.expect_page(timeout=10000) as opened:
+            session.send("Target.createTarget", {"url": "about:blank", "background": True})
+        return opened.value
+    finally:
+        session.detach()
 
 
 def detect_blocker(page: Any) -> dict[str, Any] | None:
@@ -487,32 +511,29 @@ def extract_generated_api_key(page: Any) -> str | None:
     return None
 
 
-def confirm_unrestricted_access_dialog_if_present(page: Any) -> bool:
-    """Acknowledge Creator Hub's Unrestricted Experience Access warning dialog if open."""
+def restrict_to_experience(page: Any, experience: str) -> bool:
+    """Limit the key form to one experience. False while Creator Hub does not offer the choice yet."""
+    toggle = page.locator("input#restrict-to-specific-universes").first
     try:
-        dlg = page.locator('[role="dialog"], .MuiDialog-root').filter(
-            has_text=re.compile(r"Unrestricted Experience Access|I understand the security risks", re.I)
-        ).first
-        if dlg.count() == 0 or not dlg.is_visible():
-            return False
-        cb = dlg.locator('input[type="checkbox"]').first
-        if cb.count() > 0:
-            if not cb.is_checked():
-                cb.check(force=True)
-                page.wait_for_timeout(250)
-        else:
-            lbl = dlg.get_by_text(re.compile(r"I understand the security risks", re.I)).first
-            if lbl.count() > 0:
-                lbl.click(timeout=3000)
-                page.wait_for_timeout(250)
-        confirm_btn = dlg.get_by_role("button", name=re.compile(r"Save\s*&\s*Generate Key", re.I)).first
-        if confirm_btn.count() > 0 and confirm_btn.is_visible() and confirm_btn.is_enabled():
-            confirm_btn.click(timeout=5000)
-            page.wait_for_timeout(600)
-            return True
+        toggle.wait_for(state="attached", timeout=5000)
     except Exception:
         return False
-    return False
+    if not toggle.is_checked():
+        toggle.evaluate("e => e.click()")
+        page.get_by_role("button", name="Continue").click(timeout=5000)
+    picker = page.locator('input[placeholder="Search for an experience"]').first
+    picker.click(timeout=10000)
+    picker.fill(experience)
+    option = page.get_by_role("option", name=experience, exact=True)
+    option.wait_for(state="visible", timeout=10000)
+    option.click()
+    page.wait_for_timeout(800)
+    return True
+
+
+def refuse_key(why: str) -> dict[str, Any]:
+    message = f"No API key was made: {why}."
+    return {"ok": False, "status": "error", "error": message, "message": message}
 
 
 def write_secret_file(path: str, secret: str) -> None:
@@ -534,6 +555,9 @@ def provision_api_key(
     scopes: list[str],
     exp_name: str | None,
 ) -> dict[str, Any]:
+    experience = (exp_name or "").strip()
+    if not experience:
+        return refuse_key("a key is only made for a named experience")
     page.goto(CREDENTIALS_URL, wait_until="domcontentloaded", timeout=25000)
     page.wait_for_timeout(1500)
     blocker = detect_blocker(page)
@@ -556,7 +580,9 @@ def provision_api_key(
         desc_input.fill(description)
 
     sys_input = page.locator('input[placeholder="Select API System"]').first
-    for sys_name, ops in group_scopes_by_system(scopes):
+    restricted = False
+    # "assets" goes last: it has no per-experience choice, so another system has to bring the toggle up first.
+    for sys_name, ops in sorted(group_scopes_by_system(scopes), key=lambda group: group[0] == "assets"):
         if sys_input.count() > 0 and sys_input.is_visible():
             before_ids = set(
                 page.evaluate(
@@ -569,6 +595,11 @@ def provision_api_key(
                 if add_sys_btn.count() > 0 and add_sys_btn.is_visible() and add_sys_btn.is_enabled():
                     add_sys_btn.click(timeout=4000)
                 page.wait_for_timeout(450)
+                if not restricted:
+                    try:
+                        restricted = restrict_to_experience(page, experience)
+                    except Exception as error:
+                        return refuse_key(f"Creator Hub could not limit it to '{experience}' ({str(error)[:200]})")
                 after_ids = (
                     page.evaluate(
                         """() => Array.from(document.querySelectorAll('input[placeholder="Select Operations to Add"]')).map(e => e.id).filter(Boolean)"""
@@ -576,7 +607,8 @@ def provision_api_key(
                     or []
                 )
                 new_ids = [x for x in after_ids if x not in before_ids]
-                add_operations_for_input(page, new_ids[0] if new_ids else "", sys_name, ops)
+                for op_id in new_ids or [""]:
+                    add_operations_for_input(page, op_id, sys_name, ops)
 
     # IP restriction CIDR (default 0.0.0.0/0): #api-key-restrict-ips -> #ip-address-input -> Add IP Address
     try:
@@ -597,21 +629,20 @@ def provision_api_key(
     except Exception:
         pass
 
+    if not restricted or not page.locator("input#restrict-to-specific-universes").first.is_checked():
+        return refuse_key(f"Creator Hub did not offer to limit it to '{experience}'")
     save_btn = page.get_by_role("button", name=re.compile(r"Save\s*&\s*Generate Key", re.I)).first
     save_btn.scroll_into_view_if_needed(timeout=5000)
     save_btn.click(timeout=5000)
 
-    # Poll for Unrestricted Access confirmation dialog, generated key, OR 2FA/captcha prompt
+    # Poll for the generated key or a 2FA/captcha prompt. Roblox's unrestricted-access warning is never accepted.
     deadline = time.monotonic() + 25.0
-    confirmed_unrestricted = False
     while time.monotonic() < deadline:
         blocker = detect_blocker(page)
         if blocker:
             return blocker
-        if not confirmed_unrestricted and confirm_unrestricted_access_dialog_if_present(page):
-            confirmed_unrestricted = True
-            deadline = max(deadline, time.monotonic() + 15.0)
-            continue
+        if page.get_by_text(re.compile(r"Unrestricted Experience Access", re.I)).count():
+            return refuse_key(f"Creator Hub asked for unrestricted access, so the limit to '{experience}' did not apply")
         secret = extract_generated_api_key(page)
         if secret:
             write_secret_file(key_out, secret)
@@ -670,7 +701,7 @@ def run_status(cdp_url: str, check_login: bool) -> dict[str, Any]:
                 "browser_version": version,
             }
         context = browser.contexts[0] if browser.contexts else browser.new_context()
-        page = context.new_page()
+        page = open_agent_page(browser, context)
         keep_open = False
         try:
             page.goto(CREATIONS_URL, wait_until="domcontentloaded", timeout=25000)
@@ -735,7 +766,7 @@ def run_setup(cdp_url: str, key_out: str | None, spec: dict[str, Any]) -> dict[s
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(cdp_url, timeout=10000)
         context = browser.contexts[0] if browser.contexts else browser.new_context()
-        page = context.new_page()
+        page = open_agent_page(browser, context)
         keep_open = False
         try:
             page.goto(CREATIONS_URL, wait_until="domcontentloaded", timeout=25000)
@@ -781,6 +812,24 @@ def run_setup(cdp_url: str, key_out: str | None, spec: dict[str, Any]) -> dict[s
                         "status": "error",
                         "error": "missing --key-out path for API key handoff",
                     }
+                wanted = str(exp_name or "").strip()
+                if not chosen:
+                    key_experience = wanted
+                elif universe_id in {str(x) for x in (reuse_uid, existing_uid) if x}:
+                    # Picked by id: use Roblox's own name for it, never the project's folder name.
+                    listed = next((e for e in experiences if str(e.get("universeId")) == universe_id), None)
+                    found = listed or fetch_json_in_page(page, f"https://develop.roblox.com/v1/universes/{universe_id}")
+                    key_experience = str((found or {}).get("name") or "")
+                elif chosen_name.strip().lower() == wanted.lower() or "untitled experience" in chosen_name.lower():
+                    key_experience = chosen_name
+                else:
+                    key_experience = ""  # pick_experience fell back to whichever game came first
+                if not key_experience.strip():
+                    return refuse_key(
+                        f"no experience of this account matches '{wanted}'; name the one the key is for"
+                        if wanted
+                        else "name the experience the key is for"
+                    )
                 key_res = provision_api_key(
                     page,
                     key_out=key_out,
@@ -788,10 +837,11 @@ def run_setup(cdp_url: str, key_out: str | None, spec: dict[str, Any]) -> dict[s
                     description=description,
                     cidr=cidr,
                     scopes=scopes,
-                    exp_name=chosen_name or (str(exp_name) if exp_name else None),
+                    exp_name=key_experience,
                 )
                 if not key_res.get("ok"):
-                    keep_open = True
+                    # Left open only when a person has to finish something in it.
+                    keep_open = key_res.get("status") == "action_required"
                     key_res.setdefault("user", user)
                     if universe_id:
                         key_res["universeId"] = universe_id
@@ -834,7 +884,7 @@ def run_configure(cdp_url: str, spec: dict[str, Any]) -> dict[str, Any]:
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(cdp_url, timeout=10000)
         context = browser.contexts[0] if browser.contexts else browser.new_context()
-        page = context.new_page()
+        page = open_agent_page(browser, context)
         keep_open = False
         try:
             # 1. Private servers on /advanced-settings

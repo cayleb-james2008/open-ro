@@ -7,9 +7,12 @@ Outputs:
   assets/r15_anims/ugc_bundles.json      -- Curated catalog of 14 public non-Roblox UGC R15 bundles
 """
 
+import argparse
 import json
 import math
 import os
+import shutil
+import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_OUT = os.path.join(ROOT, "assets", "r15_anims")
@@ -590,16 +593,20 @@ def emit_luau(json_dir):
     return "\n".join(lines)
 
 
-def main():
+def main(argv=None):
+    # Parsed before anything is written: the build overwrites assets/r15_anims.
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     os.makedirs(ASSETS_OUT, exist_ok=True)
     bank_src = emit_luau(DEFAULT_JSON_DIR)
     bank_path = os.path.join(ASSETS_OUT, "R15AnimBank.luau")
     with open(bank_path, "w") as f:
         f.write(bank_src)
+    if stylua := shutil.which("stylua"):
+        subprocess.run([stylua, bank_path], check=True, timeout=300)
     ugc_path = os.path.join(ASSETS_OUT, "ugc_bundles.json")
     with open(ugc_path, "w") as f:
         json.dump({"bundles": UGC_BUNDLES}, f, indent=2)
-    print(f"Wrote {bank_path} ({len(bank_src):,} bytes) and {ugc_path} ({len(UGC_BUNDLES)} bundles).")
+    print(f"Wrote {bank_path} ({os.path.getsize(bank_path):,} bytes) and {ugc_path} ({len(UGC_BUNDLES)} bundles).")
 
 
 if __name__ == "__main__":

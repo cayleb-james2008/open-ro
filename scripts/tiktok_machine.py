@@ -36,6 +36,7 @@ if str(HERE) not in sys.path:
 from cdp_quiet_tab import open_quiet_page  # noqa: E402
 FLOW_SCRIPT = HERE / "flow_omni_video.py"
 DEFAULT_CHATGPT_CLI = Path.home() / ".agents" / "skills" / "chatgpt-image-gen" / "chatgpt-imagegen"
+KEYFRAME_TIMEOUT_S = 1200  # the image tool waits up to 600s for the browser and 420s for the picture
 DEFAULT_VIDEO_MODEL = "Omni 1.2 Flash"
 DEFAULT_COMPOSITION_ENGINE = "openmotion"
 DEFAULT_STORY_FORMAT = "in-this-town"
@@ -1445,7 +1446,10 @@ def render_keyframes(
             ])
             planned.append({"post": post["id"], "keyframe": kf["id"], "out": str(out_png), "cmd": " ".join(cmd)})
             if not dry_run:
-                proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                try:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=KEYFRAME_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError(f"chatgpt-imagegen gave no {kf['file']} within {KEYFRAME_TIMEOUT_S}s") from None
                 if proc.returncode != 0:
                     raise RuntimeError(f"chatgpt-imagegen failed for {kf['file']} (exit {proc.returncode}): {proc.stderr or proc.stdout}")
                 rendered += 1
@@ -1542,6 +1546,28 @@ def render_clips(
     }
 
 
+# What TikTok Studio shows once a submit really happened.
+SUBMITTED = {
+    "draft": re.compile(r"draft (has been |was )?saved|saved (as|to) drafts?", re.I),
+    "publish": re.compile(
+        r"video (has been |was )?(published|posted)|(published|posted) successfully|your video is being (uploaded|posted)",
+        re.I,
+    ),
+}
+
+
+def _submit(page: Any, button: Any, name: str, mode: str) -> bool:
+    """Click the submit button and wait up to 30s for a visible success state."""
+    if button.count() == 0 or not button.is_enabled():
+        raise RuntimeError(f"TikTok '{name}' button is missing or disabled after upload; nothing was submitted")
+    button.click()
+    for _ in range(60):
+        page.wait_for_timeout(500)
+        if "/tiktokstudio/content" in page.url or page.get_by_text(SUBMITTED[mode]).first.is_visible():
+            return True
+    return False
+
+
 def upload_to_tiktok_studio(
     *,
     video_path: Path,
@@ -1560,6 +1586,8 @@ def upload_to_tiktok_studio(
         raise RuntimeError(
             f"Refusing live TikTok {mode}: pass --armed only after explicit owner approval."
         )
+    if mode not in SUBMITTED:
+        raise ValueError(f"Unsupported upload mode: {mode} (draft or publish)")
 
     from playwright.sync_api import sync_playwright
 
@@ -1598,27 +1626,19 @@ def upload_to_tiktok_studio(
                 page.keyboard.type(caption, delay=10)
                 page.wait_for_timeout(1200)
 
-            action_taken = "uploaded_unsubmitted"
             if mode == "draft":
-                draft_btn = page.locator("button", has_text="Save draft").first
-                if draft_btn.count() > 0 and draft_btn.is_enabled():
-                    draft_btn.click()
-                    page.wait_for_timeout(2500)
-                    action_taken = "saved_draft"
-            elif mode == "publish" and armed:
-                post_btn = page.locator("button", has_text=re.compile(r"^Post$", re.I)).last
-                if post_btn.count() == 0 or not post_btn.is_enabled():
-                    raise RuntimeError("TikTok Post button not enabled after upload")
-                post_btn.click()
-                page.wait_for_timeout(4000)
-                action_taken = "published"
+                button = page.locator("button", has_text="Save draft").first
+                confirmed, action_taken = _submit(page, button, "Save draft", mode), "saved_draft"
+            else:
+                button = page.locator("button", has_text=re.compile(r"^Post$", re.I)).last
+                confirmed, action_taken = _submit(page, button, "Post", mode), "published"
 
             record = {
-                "ok": True,
+                "ok": confirmed,
                 "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "verified_handle": verified_handle,
                 "mode": mode,
-                "action": action_taken,
+                "action": action_taken if confirmed else "unconfirmed",
                 "code": code,
                 "video": str(video_path),
                 "sha256": hashlib.sha256(video_path.read_bytes()).hexdigest(),
@@ -1627,6 +1647,9 @@ def upload_to_tiktok_studio(
                 ledger_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(ledger_path, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(record) + "\n")
+            if not confirmed:
+                # It may still have gone through, so it is written down and never retried blindly.
+                raise RuntimeError(f"TikTok did not confirm the {mode}; check TikTok Studio before trying again")
             return record
         finally:
             page.close()
