@@ -22,6 +22,17 @@ This block wins over anything older: below, in `decisions/ART-*`, in a skill or 
 
 **Prove it in the game:** `python3 scripts/factory.py gate <game> --full`, Studio captures at 1920x1080 and 844x390 through `scripts/verify_captures.py check`, and `scripts/player_panel.py run <game>`.
 
+## Art generation rules
+
+owner(2026-12-16): "takeaway some rules that are useful" (from [this video](https://youtu.be/N50t3t3lX4Y), audited; his image tool there is not ours: ChatGPT only, as above). They cover images made with ChatGPT, not the local-model pixel sprites.
+
+1. **Never ask for transparency.** Put separate parts (icons, UI pieces, texture squares) on flat solid #FF00FF, no glow or shadow, clear gaps, then cut: `python3 scripts/sheet_cut.py sheet.png --names a,b,c --out parts/` (names left to right, top to bottom). It fails on a fake checkerboard, magenta fringe, and merged, missing, extra or clipped parts. Hot pink or magenta art: use #00FF00 and `--key 00FF00`. A pass counts parts, it does not read them: look at every file. Animation frame sheets still use `pixel_frames.py keysheet`.
+2. **Turnaround before modelling:** front, side, back and top of the one subject, from the attached reference. Check the four views agree; fix the sheet before opening Blender.
+3. **Material sheet in the same chat:** one flat, straight-on square per material (up to 3x3), unlit, on magenta with gaps, cut with rule 1. Check a square tiles cleanly before tiling it.
+4. **List first, then batch:** every icon, UI piece and thumbnail with its file name and prompt, saved in the game's repo before the first generation. Prompts name the subject and say to match the attached style, no style adjectives.
+5. **Attach 2 or 3 charting examples** as style reference only ([Icons and maps are custom](#icons-and-maps-are-custom)). Collectible cards that take exactly one reference keep that rule.
+6. **A second reviewer compares against the reference before shipping** (rule 6 under [Rules for every art job](#rules-for-every-art-job)).
+
 Older pixel routes (PixelLab, ChatGPT-drawn frames, Omni, LTX) are history: [pixel route history](../references/pixel-route-history.md). Do not start new work from them.
 
 Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-018, newest first where they differ; ART-014 makes frame by frame from his 4x4 reference sheet the pixel-art default: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action; ART-018 makes real IP characters mandatory in every game and every asset with zero IP refusals). Read them before starting. The current route above is newer than they are.

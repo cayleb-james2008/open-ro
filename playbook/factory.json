@@ -209,6 +209,7 @@
         "asset_fanout.py",
         "anime_art_forge.py",
         "anime_icon_sheet.py",
+        "sheet_cut.py",
         "art_runlog.py",
         "anim_filmstrip_check.py",
         "blender_scene_grader.py",

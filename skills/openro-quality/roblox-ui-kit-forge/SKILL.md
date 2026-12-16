@@ -9,6 +9,8 @@ owner(2026-12-13): "you're using a lot of very generic UI items ... I'd like to 
 
 Read alongside `../polished-hud/SKILL.md` and `../../../playbook/workflows/18-forgegui-ropilot-methods.md`. Backed by `scripts/ui_kit_forge.py`.
 
+UI pieces drawn by an image model go on solid magenta and are cut with `scripts/sheet_cut.py`, never requested as transparent; see [Art generation rules](../../../playbook/workflows/02-art-pipeline.md#art-generation-rules).
+
 ## Why One Modal Frame Cannot Fit Everything (The 9-Slice vs Fit Sizing Rule)
 
 Applying one large `944x440` ornate modal plate (with `80-132px` corner trim) onto a `54x54` `[X]` button or `180x44` HUD pill **crushes the corners** (0px middle stretch left) and warps borders. Instead, every game UI uses an **8-Piece Styled UI Kit** split into stretchable **aspect-matched 9-slice plates** (`ScaleType.Slice`) and **fixed `1:1` square tiles** (`ScaleType.Fit`):

@@ -9,6 +9,8 @@ Use the project's production preset and `hero-forge-quality`, `forma-modeling`, 
 
 ## Inputs and boundaries
 
+Sheets first: turnaround (front, side, back, top) and a flat material sheet cut with `scripts/sheet_cut.py`; see [Art generation rules](../../../playbook/workflows/02-art-pipeline.md#art-generation-rules).
+
 Community defaults (2026-12-12): `../../../playbook/workflows/16-community-methods.md` (faceted blocky wording, reference as source of truth, stud rules, reference folder, turnaround first).
 
 
