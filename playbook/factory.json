@@ -138,7 +138,9 @@
       ],
       "gates": [
         "slop_audit",
-        "meta_audit"
+        "meta_audit",
+        "server_safety",
+        "ui_readability"
       ],
       "evidence": [
         "src/... modules and tests/*.spec.luau in the game repo",
@@ -300,14 +302,18 @@
         "sprite_bleed_check.py",
         "pixel_grid_gate.py",
         "release_parity.py",
-        "goal_report.py"
+        "goal_report.py",
+        "server_safety_audit.py",
+        "ui_readability_check.py"
       ],
       "gates": [
         "escaped_defect",
         "meta_audit",
         "slop_audit",
         "release_parity",
-        "audio_suite"
+        "audio_suite",
+        "server_safety",
+        "ui_readability"
       ],
       "evidence": [
         "gate report JSON from python3 scripts/factory.py gate <game> [--full]",
@@ -355,7 +361,9 @@
         "release_parity",
         "audio_suite",
         "escaped_defect",
-        "meta_audit"
+        "meta_audit",
+        "server_safety",
+        "ui_readability"
       ],
       "evidence": [
         "game-runs.jsonl entry (~/.local/share/openro/game-runs.jsonl) with the published version and commit",
@@ -563,6 +571,35 @@
         "--json"
       ],
       "blocking": true
+    },
+    {
+      "id": "server_safety",
+      "title": "Money and save safety in server code",
+      "scope": "game",
+      "command": [
+        "python3",
+        "scripts/server_safety_audit.py",
+        "audit",
+        "--game-root",
+        "{game_dir}",
+        "--json"
+      ],
+      "blocking": false,
+      "note": "proposed(claude, 2026-12-15): advisory until the games are clean. Client-sent amounts, unprotected DataStore writes, receipts granted before saving, free pass trials saved as purchases."
+    },
+    {
+      "id": "ui_readability",
+      "title": "Phone text size",
+      "scope": "game",
+      "command": [
+        "python3",
+        "scripts/ui_readability_check.py",
+        "--root",
+        "{game_dir}",
+        "--json"
+      ],
+      "blocking": false,
+      "note": "proposed(claude, 2026-12-15): advisory. Text that draws under 11pt on a phone at the 0.65 UI scale."
     }
   ],
   "templates": {
