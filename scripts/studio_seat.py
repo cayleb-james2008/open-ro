@@ -102,7 +102,8 @@ def vinegar_instances():
 
 
 def automation_place(pid):
-    """True when the process command line names a place (.rbxl/.rbxlx) under ~/Work/scratch or /tmp."""
+    """True when the process command line names a place (.rbxl/.rbxlx) under ~/Work/scratch or /tmp, or a build
+    output (in a build/ folder): tools rebuild those, so nobody keeps work in them."""
     roots = [(Path.home() / "Work" / "scratch").resolve(), Path("/tmp").resolve()]
     try:
         args = [a for a in Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "ignore").split("\0") if a]
@@ -124,7 +125,7 @@ def automation_place(pid):
             place = place.resolve()
         except (OSError, RuntimeError):
             continue
-        if any(place.is_relative_to(root) for root in roots):
+        if place.parent.name == "build" or any(place.is_relative_to(root) for root in roots):
             return True
     return False
 

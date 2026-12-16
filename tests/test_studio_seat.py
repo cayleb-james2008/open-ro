@@ -334,6 +334,13 @@ class StudioSeatTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.kills.read_text().split(), ["auto1"])
 
+    def test_closes_a_build_a_capture_job_left_open(self):
+        self.fake_flatpak()
+        code = self.leftover_job_code(Path.home() / "Desktop" / "some-game" / "build" / "Game.rbxlx", "auto1")
+        out = self.seat("--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
+
     def test_closes_a_leftover_opened_from_work_scratch(self):
         self.fake_flatpak()
         place = Path.home() / "Work" / "scratch" / "some-job" / "place.rbxlx"
