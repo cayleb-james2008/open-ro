@@ -380,6 +380,9 @@ class Place:
 
     def resolve(self, source: Source, name: str, root: str) -> list:
         found = self.by_name.get(name, [])
+        if not found:  # a module that is one function: return function(...), used under the module's name
+            found = [m.func_at[k + 1] for m in self.sources if m.stem == name
+                     for k in range(m.n - 1) if m.toks[k].v == "return" and k + 1 in m.func_at and m.encl[k] < 0]
         by_module = [f for f in found if f.file.stem == root]
         same_file = [f for f in found if f.file is source]
         return by_module or same_file or found[:4]
@@ -759,6 +762,9 @@ class Place:
         seen.add(name)
         for func in self.by_name.get(name, []):
             s = func.file
+            # pcall(store.UpdateAsync, store, ...) hands the method over instead of calling it
+            if any(s.toks[k].v in WRITES and s.toks[k - 1].v == "." for k in range(*func.body)):
+                return True
             for i in s.calls(*func.body):
                 if s.toks[i].v in WRITES or self.reaches_write(s.toks[i].v, seen):
                     return True

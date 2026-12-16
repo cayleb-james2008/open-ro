@@ -1,4 +1,6 @@
 """server_safety_audit.py: planted money and save faults are caught; validated code is not flagged."""
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -226,6 +228,39 @@ def test_the_save_result_has_to_stop_a_failed_grant(tmp_path, body, expected):
     assert codes(tmp_path, main=helper + RECEIPT % body) == expected
 
 
+def test_a_write_passed_to_pcall_is_a_save(tmp_path):
+    text = """local market = game:GetService("MarketplaceService")
+local store = game:GetService("DataStoreService"):GetDataStore("x")
+local function record(id)
+    local ok = pcall(store.UpdateAsync, store, id, function() return true end)
+    return ok
+end
+market.ProcessReceipt = function(info)
+    if info.ProductId == 1 and record(info.PurchaseId) then
+        return Enum.ProductPurchaseDecision.PurchaseGranted
+    end
+    return Enum.ProductPurchaseDecision.NotProcessedYet
+end
+"""
+    assert codes(tmp_path, main=text) == []
+
+
+def test_a_module_that_returns_one_function_is_followed(tmp_path):
+    check = """return function(marketplace, player, passId)
+    local ok, info = pcall(function() return marketplace:GetPassOwnershipAsync(player, passId) end)
+    return info.Active, info.Owned
+end
+"""
+    main = """local market = game:GetService("MarketplaceService")
+local PassCheck = require(script.Parent.PassCheck)
+market.PromptGamePassPurchaseFinished:Connect(function(player, id, bought)
+    local active, owned = PassCheck(market, player, id)
+    if owned then profiles[player].ownedGamePasses[id] = true end
+end)
+"""
+    assert codes(tmp_path, main=main, PassCheck=check) == []
+
+
 def test_a_grant_inside_the_success_arm_counts(tmp_path):
     main = RECEIPT.replace("    return Enum.ProductPurchaseDecision.PurchaseGranted\n", "") % (
         "    local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n    if ok then\n"
@@ -250,3 +285,11 @@ end
 
 def test_nothing_scanned_is_not_a_pass(tmp_path):
     assert audit.audit(tmp_path)["ok"] is False
+
+
+def test_the_new_game_template_passes(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, str(root / "scripts" / "factory.py"), "scaffold", "--name", "Gate Probe",
+                           "--no-git", "--no-gate", str(tmp_path / "game")], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert audit.audit(tmp_path / "game")["ok"] is True
