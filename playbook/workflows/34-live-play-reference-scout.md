@@ -11,6 +11,9 @@ Tools: `scripts/live_play_scout.py`, `scripts/bar_check.py`, `scripts/player_pan
 
 Whenever a live Roblox competitor Place ID is available (via [27 Source intake](27-source-intake.md)), playtest it directly with `scripts/live_play_scout.py` inside a strictly isolated headless Sway + Xwayland compositor until the full game is covered, then pass its sliced moment clips straight into [33 Comparable bar loop](33-comparable-bar-loop.md).
 
+## Only real gameplay is a reference
+owner(2026-12-16): "one of the reference videos you grabbed is showing a scripter for the HUD ... that's a cheat, a hack, and not the real game's HUD and shouldn't be used as a UI reference." Before using any video, sample frames and check for script-hub or executor overlays (for example "Express Hub", "script hub", "auto farm"); discard it if found.
+
 ## Hard isolation rules (never break these)
 - **Never touch `:0` or `:99`:** `live_play_scout.py` enforces `assert_safe_display()` and launches a private headless Sway (`WLR_BACKENDS=headless`, private `XDG_RUNTIME_DIR`) with `Xwayland` on an isolated display (`1920x1080 scale 1`), never `:0` (owner's desktop) or `:99` (Studio).
 - **Never hijack desktop input or personal Sober:** `assert_no_personal_sober()` refuses launch if `pgrep -x sober` finds Cayleb's personal Sober already active unless `--isolated-data-dir` (separate test account) is provided, so an active session is never signed out. Clean up ONLY PIDs spawned by the scout.
