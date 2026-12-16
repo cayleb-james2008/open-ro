@@ -494,3 +494,30 @@ def test_a_new_game_gets_its_bot_folder_with_reading_on(tmp_path, monkeypatch):
     entry = f.load_games()["orchard"]
     assert (f.discord_dir(entry) / "discord" / "agent_reads_messages").is_file()
     assert not f.bot_is_set_up(entry)
+
+
+def still_running(pid: int) -> bool:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+@pytest.mark.parametrize("path", ["gate", "relay", "relay_logged"])
+def test_a_timed_out_check_leaves_nothing_running(tmp_path, monkeypatch, path):
+    pid_file = tmp_path / "pid"
+    command = f"sleep 60 & echo $! > '{pid_file}'; wait"
+    if path == "gate":
+        assert f.run_command(["sh", "-c", command], tmp_path, 1)["timeout"]
+    else:
+        if path == "relay_logged":
+            monkeypatch.setattr(sys, "stdout", sys.stdout)
+            monkeypatch.setattr(sys, "stderr", sys.stderr)
+            f.keep_output(tmp_path / "log")
+        with pytest.raises(subprocess.TimeoutExpired):
+            f.relay(command, 1, whole=True, shell=True, cwd=tmp_path)
+    pid = int(pid_file.read_text())
+    left = still_running(pid)
+    if left:
+        os.kill(pid, 9)
+    assert not left

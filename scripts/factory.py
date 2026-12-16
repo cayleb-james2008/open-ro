@@ -30,12 +30,14 @@ import hashlib
 import fcntl
 import shlex
 import factory_metrics
+import studio_seat
 from concurrent.futures import ThreadPoolExecutor
 import validate_pack
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -138,11 +140,26 @@ def keep_output(path) -> None:
     sys.stdout, sys.stderr = Tee(sys.stdout, log), Tee(sys.stderr, log)
 
 
-def relay(command, timeout: float | None = None, **kwargs) -> int:
+def kill_tree(pid: int) -> None:
+    """End a child and everything it started: a check's shell alone would leave its work running."""
+    for p in list(studio_seat.tree(pid)):
+        try:
+            os.kill(p, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def relay(command, timeout: float | None = None, *, whole: bool = False, **kwargs) -> int:
     """subprocess.run(...).returncode for a child whose output matters. After keep_output() it writes into the log, never
-    into a pipe that can die under it, and what it wrote is shown here as it arrives."""
+    into a pipe that can die under it, and what it wrote is shown here as it arrives. `whole` also ends everything the
+    child started when it is cut off; never for a Studio job, which only studio_seat may close."""
     if not isinstance(sys.stdout, Tee):
-        return subprocess.run(command, timeout=timeout, **kwargs).returncode
+        with subprocess.Popen(command, **kwargs) as child:
+            try:
+                return child.wait(timeout)
+            except BaseException:
+                kill_tree(child.pid) if whole else child.kill()
+                raise
     end = None if timeout is None else time.monotonic() + timeout
     with open(sys.stdout.log.name, "rb") as tail:
         tail.seek(0, os.SEEK_END)
@@ -160,7 +177,7 @@ def relay(command, timeout: float | None = None, **kwargs) -> int:
                     raise subprocess.TimeoutExpired(command, timeout)
         finally:
             if child.poll() is None:
-                child.kill()
+                kill_tree(child.pid) if whole else child.kill()
                 child.wait()
 
 
@@ -211,12 +228,17 @@ def run_command(argv: list[str], cwd: Path, timeout: int = GATE_TIMEOUT) -> dict
     start = time.monotonic()
     tried = [sys.executable if i == 0 and part == "python3" else part for i, part in enumerate(argv)]
     try:
-        proc = subprocess.run(tried, cwd=str(cwd), capture_output=True, text=True, errors="replace",
-                              stdin=subprocess.DEVNULL, timeout=timeout)
+        with subprocess.Popen(tried, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              errors="replace", stdin=subprocess.DEVNULL) as proc:
+            try:
+                out, err = proc.communicate(timeout=timeout)
+            except BaseException:
+                kill_tree(proc.pid)
+                raise
         return {
             "exit_code": proc.returncode,
-            "stdout": proc.stdout or "",
-            "stderr": proc.stderr or "",
+            "stdout": out or "",
+            "stderr": err or "",
             "seconds": round(time.monotonic() - start, 2),
             "timeout": False,
         }

@@ -33,10 +33,11 @@ SEAT = Path(os.environ.get("GAME_RUN_SEAT", Path(__file__).with_name("studio_sea
 STUDIO_TIMEOUT = 9 * 3600
 
 
-def shell(command: str, repo: Path, timeout: int = 3600) -> None:
+def shell(command: str, repo: Path, timeout: int = 3600, *, studio: bool = False) -> None:
     print(f"== {command}", flush=True)
     try:
-        code = factory.relay(command, timeout, shell=True, cwd=repo)
+        # A Studio job cut off here is left to studio_seat: killing Studio outright signs it out.
+        code = factory.relay(command, timeout, whole=not studio, shell=True, cwd=repo)
     except subprocess.TimeoutExpired:
         sys.exit(f"STOPPED, nothing published. Timed out: {command}")
     if code:
@@ -105,7 +106,7 @@ def run(args: argparse.Namespace, game: dict) -> None:
             try:
                 for command in studio:
                     # A capture suite takes about 50 minutes; a seat-2 job may also queue for hours first.
-                    shell(command, repo, STUDIO_TIMEOUT)
+                    shell(command, repo, STUDIO_TIMEOUT, studio=True)
             finally:
                 # A capture that fails can leave its Studio open, which blocks the next job. Seat 2's box
                 # closes with its job; on seat 1, close only the windows this job opened.
