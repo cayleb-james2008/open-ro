@@ -1,1 +1,22 @@
-[]
+[
+ {
+  "date": "2026-11-20",
+  "claim": "Roblox experiment result breakdowns are available for non-ads experiments that started on or after November 20, 2026.",
+  "url": "https://devforum.roblox.com/t/experiments-break-down-results-by-player-segments/5033807"
+ },
+ {
+  "date": "2027-01-12",
+  "claim": "On January 12, 2027, Workspace.RejectCharacterDeletions Phase 3 will enable the setting with no option to disable it.",
+  "url": "https://devforum.roblox.com/t/weekly-recap-december-7-december-11-2026/5027988"
+ },
+ {
+  "date": "2027-01-15",
+  "claim": "MarketplaceService PlayerOwnsBundleAsync will enforce inventory privacy for client-side cross-player checks starting January 15, 2027.",
+  "url": "https://devforum.roblox.com/t/inventory-privacy-update-for-marketplaceservice-bundle-ownership-checks/5034023"
+ },
+ {
+  "date": "2027-01-21",
+  "claim": "Starting January 21, 2027, MarketplaceService:GetProductInfoAsync will stop populating ProductId for assets and game passes.",
+  "url": "https://devforum.roblox.com/t/weekly-recap-december-7-december-11-2026/5027988"
+ }
+]
