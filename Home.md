@@ -10,6 +10,8 @@ This folder is a GitHub repo and an Obsidian vault at the same time. Start here,
 
 Start: [Playbook](playbook/PLAYBOOK.md) - [standing rules](playbook/rules/standing-rules.md) - [decisions index](decisions/README.md) - [checks](playbook/checks/README.md) - [skills](skills/openro-quality/) - [how agents keep this vault](AGENTS.md)
 
+Moved notes: [Anime Pixel X features](playbook/references/anime-pixel-x-features.md), [older art text](playbook/references/anime-pixel-x-art-history.md), [APX history](playbook/state/history/anime-card-legends.md), [card game history](playbook/state/history/untitled-anime-card-game.md)
+
 Live tables: [Workflows and skills by status](Methods.base) - [All decisions](Decisions.base)
 
 ## Active games (owner, 15 Dec)
@@ -36,6 +38,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Mobile UI and performance](playbook/workflows/40-mobile-ui-and-performance.md) - phone first, measured budgets.
 - [Live-ops safety](playbook/workflows/41-live-ops-safety.md) - flags, rollback, save compatibility, dated Roblox changes.
 - [Policy, moderation and localization](playbook/workflows/42-policy-moderation-localization.md) - text filtering, maturity questionnaire, trading, translation.
+- [Taste check](playbook/workflows/44-taste-gate.md) - per-game art bible with yes and no pictures, then a second reviewer before he sees it ([template](playbook/templates/art-bible.md)).
 - [Art pipeline](playbook/workflows/02-art-pipeline.md) - Cayleb's art decisions are in decisions/ at the repo root (ART-001 to ART-016, newest first where they differ; ART-014...
 - [Pixel fast path: pin to in-game still, without the takeover detours](playbook/workflows/02b-pixel-fast-path.md) - owner(2026-12-12): the attack effects from the takeover are "fine, as good as we're going to get with the pixel...
 - [Polish loop checklist — copy per game](playbook/workflows/03b-polish-loop-checklist.md) - Copy into the game's task folder or state/<game>.md.

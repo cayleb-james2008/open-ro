@@ -160,6 +160,7 @@
       "workflows": [
         "playbook/workflows/02-art-pipeline.md",
         "playbook/workflows/02b-pixel-fast-path.md",
+        "playbook/workflows/44-taste-gate.md",
         "playbook/workflows/29-pixel-art-one-grid.md",
         "playbook/workflows/15-source-clip-pixelate.md",
         "playbook/workflows/28-video-mocap-animation.md",
@@ -267,6 +268,7 @@
         "playbook/workflows/21-synthetic-persona-playtest.md",
         "playbook/workflows/24-player-panel.md",
         "playbook/workflows/26-game-feel-gate.md",
+        "playbook/workflows/44-taste-gate.md",
         "playbook/workflows/33-comparable-bar-loop.md",
         "playbook/workflows/36-server-authority-and-saves.md",
         "playbook/workflows/40-mobile-ui-and-performance.md",
@@ -326,7 +328,7 @@
       "commands": [
         "python3 scripts/factory.py gate {game} --full",
         "python3 scripts/player_panel.py run {game} --place <build.rbxlx>",
-        "python3 scripts/bar_check.py <reference> <ours> -o bar_compare_sheet.png --grade"
+        "python3 scripts/bar_check.py <reference> <ours> -o bar_compare_sheet.png --grade claude-agent/sonnet"
       ]
     },
     {

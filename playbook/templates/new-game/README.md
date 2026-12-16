@@ -38,6 +38,7 @@ Analytics (first-visit funnel and coin economy) is sent from live servers only.
 
 - Nothing has run in Roblox Studio or on a phone. Capture 1920x1080 and 844x390 first.
 - Sounds are not uploaded, so the game is silent. See `src/shared/SoundIds.luau`.
+- No art bible yet: write `docs/ART_BIBLE.md` before any art (Open-Ro workflow 44).
 - No icon, thumbnail, gameplay video or ads.
 - No product or pass exists yet. Purchases, trials and analytics have only run against
   stand-ins.

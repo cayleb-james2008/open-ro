@@ -16,6 +16,8 @@ Never self-certify ("looks good") from memory or from a unit test stub. A game m
 2. Save measured frame sheets under `~/Work/vault/references/feel/<game>/` and HUD/icon style notes under `~/Work/vault/references/roblox-icon-style/<game>/`.
 3. Write `bar_contract.json` in the game repo listing every comparable moment (`spawn_sightline`, `core_action`, `minigame_burst`, `reveal_ladder`, `desktop_hud`, `phone_hud`, `shop_modal`, `index_modal`), each mapped to its exact reference sheet/clip path.
 
+**Stills:** the model grade scores motion and map on every input, so a still picture fails even against itself (checked 16 Dec). Judge stills with [44 Taste check](44-taste-gate.md). Pass the judge as `--grade claude-agent/sonnet`.
+
 ## 2. Capture real Studio play (never web mocks)
 - Capture desktop (`1920x1080`) and phone (`844x390`) stills plus real-time frame strips (`>= 10` frames across each beat) in real Studio Play Solo (`studio_seat.py` / `rbx_studio_mcp.py`).
 - Never send GIFs to models; pass PNG frames, MP4 clips, or PNG contact sheets.
@@ -25,12 +27,12 @@ Never self-certify ("looks good") from memory or from a unit test stub. A game m
 ```bash
 # Full parity (matching look/palette too):
 python3 scripts/bar_check.py <reference_frames_or_clip> <our_studio_frames_or_clip> \
-  -o bar_compare_sheet.png --json-out bar_report.json --grade
+  -o bar_compare_sheet.png --json-out bar_report.json --grade claude-agent/sonnet
 
 # Dynamic unique-theme parity (skip exact color cloning while strictly gating motion, UI, map depth & craft):
 python3 scripts/bar_check.py <reference_frames_or_clip> <our_studio_frames_or_clip> \
   --skip-palette --dimensions motion,ui,map,judge \
-  -o bar_compare_sheet.png --json-out bar_report.json --grade
+  -o bar_compare_sheet.png --json-out bar_report.json --grade claude-agent/sonnet
 ```
 Or pass `--contract bar_contract.json` with `"ignore_palette": true` and `"dimensions": ["motion", "ui", "map", "judge"]`.
 

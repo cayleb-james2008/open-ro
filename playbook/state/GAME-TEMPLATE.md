@@ -9,6 +9,7 @@ updated: 2026-12-11
 - Genre and pacing targets:
 - Core player (rule of one): reference game, player type, why they play it, our one core mechanic, the one emotion that brings them back:
 - Who actually joins ("people also joined" + chat answers, date) vs. who we designed for:
+- Art bible and yes/no pictures ([44](../workflows/44-taste-gate.md): `docs/ART_BIBLE.md`, written? last taste check):
 - Art workflow that works (references, anchors, tools):
 - Discord:
   - Server: <name> (guild id)
