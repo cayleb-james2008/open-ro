@@ -1399,6 +1399,29 @@ fn starter_messages_are_cards_and_a_banner_redraws_only_its_own() {
 }
 
 #[test]
+fn recent_chat_joins_the_digest_without_names_only_when_reading_is_on() {
+    let m = mock();
+    let (d, _) = client("chat-digest", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let general = m.channel("general")["id"].as_str().unwrap().to_string();
+    let say = |content: &str, bot: bool| {
+        let mut g = m.guild.lock().unwrap();
+        let id = g.id();
+        g.messages.push(json!({"id": id, "channel_id": general, "type": 0, "content": content,
+            "author": {"id": "900000000000000050", "username": "zed_player", "bot": bot}}));
+    };
+    say("the 2-4 boss is too hard <@900000000000000050>, clip: https://example.com/x or zed@mail.com 900000000000000050", false);
+    say("bot announcement", true);
+    assert!(!d.digest().unwrap().contains("too hard"), "reading is off by default");
+    d.set_agent_may_read_messages(true).unwrap();
+    let report = d.digest().unwrap();
+    assert!(report.contains("## chat") && report.contains("the 2-4 boss is too hard @someone, clip: [link] or [email] [id]"), "{report}");
+    for private in ["zed_player", "900000000000000050", "example.com", "zed@", "bot announcement"] {
+        assert!(!report.contains(private), "{private} in {report}");
+    }
+}
+
+#[test]
 fn a_game_file_renames_channels_and_the_digest_holds_no_names() {
     let m = mock();
     let (d, dir) = client("flavor", &m);

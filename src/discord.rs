@@ -619,6 +619,43 @@ fn bits(v: &Value) -> u64 {
     v.as_str().and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
+/// Chat text without who or where: mentions, links, emails and long ids removed.
+fn scrub(said: &str) -> String {
+    let mut plain = String::new();
+    let mut rest = said;
+    while let Some(at) = rest.find('<') {
+        let (before, tag) = rest.split_at(at);
+        plain.push_str(before);
+        let Some(end) = tag.find('>') else {
+            rest = tag;
+            break;
+        };
+        plain.push_str(match &tag[1..end] {
+            t if t.starts_with("@&") => "@role",
+            t if t.starts_with('@') => "@someone",
+            t if t.starts_with('#') => "#channel",
+            t if t.starts_with(':') || t.starts_with("a:") => "",
+            _ => &tag[..=end],
+        });
+        rest = &tag[end + 1..];
+    }
+    plain.push_str(rest);
+    let word = |w: &str| -> String {
+        let lower = w.to_ascii_lowercase();
+        let digits = w.chars().filter(char::is_ascii_digit).count();
+        if lower.contains("://") || lower.starts_with("www.") || lower.contains("discord.gg/") {
+            "[link]".into()
+        } else if w.split_once('@').is_some_and(|(user, host)| !user.is_empty() && host.contains('.')) {
+            "[email]".into()
+        } else if digits >= 15 {
+            "[id]".into()
+        } else {
+            w.into()
+        }
+    };
+    plain.split_whitespace().map(word).collect::<Vec<_>>().join(" ")
+}
+
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
@@ -1803,6 +1840,28 @@ impl Discord {
                 out.push_str("Nothing in the last 14 days.\n");
             }
             rows.iter().take(25).for_each(|(_, row)| out.push_str(row));
+        }
+        // Recent chat, only when the owner switched member-message reading on.
+        if self.agent_may_read_messages() {
+            out.push_str("\n## chat (last 7 days)\n\n");
+            let mut rows: Vec<(u64, String)> = Vec::new();
+            for name in ["general", "help", "questions", "squads-and-strategy"] {
+                let Some(channel) = managed.get(&format!("channel:{name}")) else { continue };
+                let got = self.read_messages(channel, 50)?;
+                for msg in list(&got["messages"]) {
+                    let hours = age(text(&msg["id"]));
+                    let said = scrub(&clip(&msg["content"], 300));
+                    let spoken = msg["type"] == 0 || msg["type"] == 19;
+                    if msg["bot"] != true && spoken && hours <= 7 * 24 && !said.is_empty() {
+                        rows.push((hours, format!("- #{name}: \"{said}\" ({hours}h ago)\n")));
+                    }
+                }
+            }
+            rows.sort();
+            if rows.is_empty() {
+                out.push_str("Nothing in the last 7 days.\n");
+            }
+            rows.iter().take(40).for_each(|(_, row)| out.push_str(row));
         }
         Ok(out)
     }
