@@ -169,7 +169,8 @@
     "seat": 2,
     "groupId": 346985076,
     "universeId": 10788635152,
-    "placeId": 100891239222041
+    "placeId": 100891239222041,
+    "preset": "playbook/presets/steal-and-smith.md"
   },
   "untitled-anime-tower-defense": {
     "state": "playbook/state/untitled-anime-tower-defense.md",
