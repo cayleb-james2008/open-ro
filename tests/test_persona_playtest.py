@@ -174,20 +174,21 @@ def test_highlights_two_line_caption_wrapping_and_frame_resolution(tmp_path: Pat
         "In Aim Mode (step_000.png), top banner says HIT GREEN ZONE -> PERFECT SEAL "
         "but the timing bar hides the green sliver behind text."
     )
-    lines = pp._wrap_caption(draw, med_text, font, max_width=346, max_lines=2)
+    width = int(draw.textlength(med_text, font=font) * 0.6)  # two lines in any font
+    lines = pp._wrap_caption(draw, med_text, font, max_width=width, max_lines=2)
     assert len(lines) == 2
-    assert all(draw.textlength(line, font=font) <= 346 for line in lines)
+    assert all(draw.textlength(line, font=font) <= width for line in lines)
     assert " ".join(lines) == med_text
 
     # Very long caption wraps cleanly across 2 lines and adds crisp ellipsis
     very_long = med_text + " Also snow falls while the 3D plaza LIVE WEATHER billboard still says SUNNY SKIES."
-    long_lines = pp._wrap_caption(draw, very_long, font, max_width=346, max_lines=2)
+    long_lines = pp._wrap_caption(draw, very_long, font, max_width=width, max_lines=2)
     assert len(long_lines) == 2
-    assert all(draw.textlength(line, font=font) <= 346 for line in long_lines)
+    assert all(draw.textlength(line, font=font) <= width for line in long_lines)
     assert long_lines[1].endswith("...")
 
     # Short caption stays on 1 line with no ellipsis
-    short_lines = pp._wrap_caption(draw, "Crisp spawn sightline.", font, max_width=346, max_lines=2)
+    short_lines = pp._wrap_caption(draw, "Crisp spawn sightline.", font, max_width=width, max_lines=2)
     assert short_lines == ["Crisp spawn sightline."]
 
     # Frame resolution honors explicit --frame and auto-detects cited existing step_NNN.png

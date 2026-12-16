@@ -48,7 +48,7 @@ def check_blocks(blocks):
 def run_sandboxed(script: Path, timeout=60) -> str:
     """Run worker-written Python with no home folder, no network and nothing writable but /tmp."""
     command = ["bwrap", "--unshare-all", "--die-with-parent", "--clearenv", "--ro-bind", "/usr", "/usr",
-               "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
+               "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/bin",
                "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(script), "/job.py",
                "prlimit", "--as=2000000000", f"--cpu={timeout}", "--fsize=2000000", "python3", "-I", "/job.py"]
     done = subprocess.run(command, capture_output=True, text=True, timeout=timeout + 5)
