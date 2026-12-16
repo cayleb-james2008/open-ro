@@ -27,3 +27,4 @@ Write targets in `state/<game>.md` before optimising: frame rate on a low-end ph
 
 ## Join flow
 Pre-roll ads change what a mobile join looks like: test it ([39](39-analytics-and-onboarding.md)).
+- Playtest the ad in Studio with PlayerEmulator. Use the Player Presence property to park players until the ad finishes, so gameplay only begins once the ad completes.
