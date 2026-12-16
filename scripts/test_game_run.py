@@ -90,7 +90,7 @@ class GameRun(unittest.TestCase):
     def head(self):
         return subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
-    def run_game(self, *args, key="secret-key", short_wait=False, home=None, **game):
+    def run_game(self, *args, key="secret-key", short_wait=False, home=None, wrapper=None, **game):
         cfg = {"dir": str(self.repo), "checks": ["grep -q ok src.luau"], "build": "cp src.luau build/out.rbxlx",
                "out": "build/out.rbxlx", "studio": ["true"], "universeId": 1, "placeId": 2, **game}
         (self.tmp / "games.json").write_text(json.dumps({"g": cfg}))
@@ -103,6 +103,8 @@ class GameRun(unittest.TestCase):
             del env["GAME_RUN_KEY"]
             env["HOME"] = str(home)
         program = [sys.executable, str(SCRIPT)]
+        if wrapper:
+            program = [sys.executable, str(wrapper), str(SCRIPT)]
         if short_wait:  # the real script and seat; only the six-hour patience is cut to a second
             program = [sys.executable, "-c", SHORT_WAIT, str(SCRIPT)]
         self.child = subprocess.Popen([*program, "g", *args], env=env, stdout=subprocess.PIPE,
@@ -333,6 +335,22 @@ class GameRun(unittest.TestCase):
         self.assertIn("--limit 7200", jobs)  # the seat ends a long job safely; game_run must not kill it first
         self.assertEqual((self.repo / "build/played.txt").read_text(), "played\n")
         self.assertEqual(len(Roblox.posts), 1)
+
+    def test_studio_a_failed_capture_left_open_is_closed(self):
+        wrapper = self.tmp / "wrapper.py"
+        wrapper.write_text("import os, runpy, sys\n"
+                           "script = sys.argv.pop(1)\n"
+                           "sys.path.insert(0, script.rsplit('/', 1)[0])\n"
+                           "import studio_seat\n"
+                           "studio_seat.close_leftovers = lambda mark, any_place=False: open(os.environ['CLOSED'], 'a')"
+                           ".write(f'{bool(mark)} {any_place}\\n')\n"
+                           "sys.argv[0] = script\n"
+                           "runpy.run_path(script, run_name='__main__')\n")
+        closed = self.tmp / "closed.txt"
+        with mock.patch.dict(os.environ, {"CLOSED": str(closed)}):
+            r = self.run_game("--publish", studio=["false"], wrapper=wrapper)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(closed.read_text(), "True True\n")
 
     def test_binary_place_is_sent_as_binary(self):
         r = self.run_game("--publish", build="cp src.luau build/out.rbxl", out="build/out.rbxl")

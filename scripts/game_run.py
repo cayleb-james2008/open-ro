@@ -102,9 +102,15 @@ def run(args: argparse.Namespace, game: dict) -> None:
                   for c in studio]
     try:
         with contextlib.nullcontext() if second else studio_seat.held(args.publish, wait=6 * 3600, root=HOME):
-            for command in studio:
-                # A capture suite takes about 50 minutes; a seat-2 job may also queue for hours first.
-                shell(command, repo, STUDIO_TIMEOUT)
+            try:
+                for command in studio:
+                    # A capture suite takes about 50 minutes; a seat-2 job may also queue for hours first.
+                    shell(command, repo, STUDIO_TIMEOUT)
+            finally:
+                # A capture that fails can leave its Studio open, which blocks the next job. Seat 2's box
+                # closes with its job; on seat 1, close only the windows this job opened.
+                if not second and (mark := os.environ.get(studio_seat.JOB_MARK)):  # no mark would match any job
+                    studio_seat.close_leftovers(mark, any_place=True)
             place = repo / game["out"]
             place.parent.mkdir(parents=True, exist_ok=True)
             place.unlink(missing_ok=True)  # never publish a leftover build
