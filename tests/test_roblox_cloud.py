@@ -156,6 +156,32 @@ class RobloxCloudTest(unittest.TestCase):
         self.assertEqual([(r["game"], r["version"]) for r in rows()][2:], [("mine", None)])
         self.assertIn("record-publish mine", out.stderr)
 
+    def test_one_games_build_is_never_published_over_another(self):
+        root = Path(tempfile.mkdtemp())
+        games = {}
+        for n, name in enumerate(("mine", "other")):
+            repo = root / name
+            (repo / "build").mkdir(parents=True)
+            (repo / "build/out.rbxlx").write_text("<roblox/>")
+            git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+            for command in (["init", "-q"], ["add", "."], ["commit", "-qm", name]):
+                subprocess.run([*git, *command], check=True)
+            games[name] = {"dir": str(repo), "universeId": 70 + n, "placeId": 80 + n}
+        # a copy of the other game outside its folder (an agent's worktree) is still the other game
+        subprocess.run(["git", "-C", str(root / "other"), "worktree", "add", "-q", "--detach", str(root / "wt")], check=True)
+        (root / "wt/build").mkdir(exist_ok=True)
+        (root / "wt/build/out.rbxlx").write_text("<roblox/>")
+        (root / "games.json").write_text(json.dumps(games))
+        env = {"FACTORY_GAMES": str(root / "games.json"), "GAME_RUN_HOME": str(root / "runs")}
+        for place in (root / "other/build/out.rbxlx", root / "wt/build/out.rbxlx"):
+            sent = len(Roblox.seen)
+            out = self.cloud("publish", str(place), "--universe", "70", "--place", "80", "--live", **env)
+            self.assertNotEqual(out.returncode, 0, out.stdout)
+            self.assertIn("other", out.stderr)
+            self.assertEqual(len(Roblox.seen), sent, "nothing was sent")
+        own = self.cloud("publish", str(root / "mine/build/out.rbxlx"), "--universe", "70", "--place", "80", "--live", **env)
+        self.assertEqual(own.returncode, 0, own.stderr)
+
     def test_run_prints_logs_and_returns(self):
         out = self.cloud("run", str(self.dir / "s.luau"))
         self.assertEqual(out.returncode, 0, out.stderr)

@@ -119,6 +119,20 @@ def log_release(key, version, commit=None, digest=None):
     return factory.append_publish(key, version, commit, digest)
 
 
+def build_of_another_game(file, key):
+    """The other registered game this place file comes from, when it does not come from `key`'s own checkout."""
+    import factory
+
+    games = factory.load_games()
+    mine = factory.game_dir(games[key]).resolve()
+    for name, game in games.items():
+        theirs = factory.game_dir(game).resolve()
+        if (name != key and theirs != mine and theirs.is_dir() and not built_from(file, mine)
+                and (file.resolve().is_relative_to(theirs) or built_from(file, theirs))):
+            return name
+    return None
+
+
 def publish_live(universe, place, file):
     import factory
 
@@ -126,6 +140,9 @@ def publish_live(universe, place, file):
     if not key:
         upload(universe, place, file, True)
         return 0
+    # proposed(claude, 2026-12-16): a build from another game's checkout never replaces this game for its players.
+    if other := build_of_another_game(file, key):
+        sys.exit(f"roblox_cloud: nothing sent. {file} is a build of {other}, and universe {universe} is {key}.")
     digest = hashlib.sha256(file.read_bytes()).hexdigest()
     key_file(universe).read_text()  # a missing key stops here, with nothing sent and nothing to log
     commit = built_from(file, factory.game_dir(factory.load_games()[key]))
