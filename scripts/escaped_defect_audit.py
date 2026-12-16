@@ -52,6 +52,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import re
@@ -168,6 +169,7 @@ RE_RY_FIELD = re.compile(r'\bry\s*=\s*(-?\d+(?:\.\d+)?)')
 RE_RZ_FIELD = re.compile(r'\brz\s*=\s*(-?\d+(?:\.\d+)?)')
 
 
+@functools.lru_cache(maxsize=2048)  # ten checks read the same files; stripping them again took most of the run
 def _strip_luau_comments(src: str) -> str:
     """Remove `--[[ ... ]]` block and `-- ...` line comments preserving line numbers."""
     src = re.sub(r"--\[\[.*?\]\]", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.DOTALL)
