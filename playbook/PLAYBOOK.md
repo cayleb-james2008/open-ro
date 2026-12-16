@@ -21,7 +21,7 @@ Work on **Untitled Anime Card Game**, **Anime Pixel X** and the new game, **Stea
 | Anime Pixel X (live; files say `anime-card-legends`) | `presets/anime-card-legends.md` | `state/anime-card-legends.md` | seat 1: `null_rolls`, ResonanceGames; never publish it to HarmonyGames |
 
 1. `python3 scripts/factory.py status`, then `python3 scripts/factory.py next <game>`; pick the workflow below. `status` also lists each game's private player report.
-2. Before calling anything visual done: read the game's `docs/ART_BIBLE.md` (none exists yet; writing one with his yes and no pictures is the first taste job), use the `roblox-art-director` skill, and have someone who did not build it compare it side by side with the reference. Taste is the open problem.
+2. Before calling anything visual done: read the game's `docs/ART_BIBLE.md` (none exists yet; writing one with his yes and no pictures is the first taste job), use the `roblox-art-director` skill, and have someone who did not build it compare it side by side with the reference. Characters (owner, 14 Dec): a spec per character before sourcing or building, a reviewer must name each from a game-distance render, and he approves a lineup before it ships. Taste is the open problem.
 3. Before calling a loop done: play it with real input (walk, press E, click). Steal passed every gate while it had teleports and a Mine prompt that never showed.
 4. No tool yet for: creating passes or products (workflow 37 by hand), making audio (`audio_suite_audit.py` only checks it), analytics (the key lacks `universe.analytics:read`, his yes to change).
 5. Helpers: Sonnet 5.5 through claude agent, Muse Ember 1.1 free, or DeepSeek V4.1 Flash 1214 through OpenCode Go. Never the paid Anthropic API.
