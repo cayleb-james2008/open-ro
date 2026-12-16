@@ -13,6 +13,7 @@ only for assets moderation approved. Exit 1: something was refused, failed or is
 rate limited, run again shortly. Sounds count against the account's monthly audio allowance.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -30,10 +31,18 @@ TYPES = {".wav": "audio/wav", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".flac"
 REFUSED = re.compile(r"moderated|(failed|rejected by) moderation|moderation_?rejected|inappropriate|violat", re.I)
 
 
-def save(path: Path, value: dict) -> None:
-    partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
-    partial.replace(path)
+def save(path: Path, changes: dict) -> None:
+    """Add these entries to the file. Another run may be writing it too, so it is read again under a lock."""
+    folder = os.open(path.parent, os.O_RDONLY)  # the folder: no lock file to leave in a game's checkout
+    try:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        value = json.loads(path.read_text()) if path.is_file() else {}
+        value.update(changes)
+        partial = path.with_name(path.name + ".partial")
+        partial.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+        partial.replace(path)
+    finally:
+        os.close(folder)
 
 
 def post(universe: int, creator: dict, file: Path, data: bytes) -> str:
@@ -140,11 +149,11 @@ def main() -> int:
         if not file or Path(file).suffix.lower() not in TYPES or not Path(file).is_file():
             parser.error(f"expected content/path=sound or image file, got {given}")
         pairs.append((key, Path(file)))
-    ids = json.loads(args.map.read_text())
+    json.loads(args.map.read_text())  # a missing or damaged map stops here, before anything is sent
     record = args.map.with_name(args.map.name + ".uploads.json")
     seen = json.loads(record.read_text()) if record.is_file() else {}
     pause = float(os.environ.get("ROBLOX_CLOUD_POLL", "3"))
-    rows, images = {}, {}
+    rows, images, mine = {}, {}, {}
     for key, file in pairs:  # send everything first: moderation takes minutes and runs side by side
         data = file.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
@@ -155,8 +164,9 @@ def main() -> int:
             row = seen[digest] = {"key": key, "creator": creator,
                                   "operation": post(args.universe, creator, file, data)}
             unowned = True
+        mine[digest] = row
         if unowned:
-            save(record, seen)  # before anything else can stop the run: these bytes must not be sent twice
+            save(record, mine)  # before anything else can stop the run: these bytes must not be sent twice
             time.sleep(pause / 3)  # stay under Roblox's request limit
         rows[key] = row
     deadline = time.monotonic() + float(os.environ.get("ROBLOX_UPLOAD_WAIT", "1200"))
@@ -168,14 +178,14 @@ def main() -> int:
                 row["state"] = moderation(row["state"])
             if not settled(row, images[key]):
                 check(args.universe, row, images[key])
-                save(record, seen)
+                save(record, mine)
                 time.sleep(pause / 3)
             if settled(row, images[key]):
                 waiting.remove(key)
                 if row["state"] == "Approved":
-                    ids[key] = row["imageId" if images[key] else "assetId"]
-                    save(args.map, ids)
-                    print(f"{key}: {ids[key]}", flush=True)
+                    asset = row["imageId" if images[key] else "assetId"]
+                    save(args.map, {key: asset})
+                    print(f"{key}: {asset}", flush=True)
         if waiting:
             if time.monotonic() > deadline:
                 break

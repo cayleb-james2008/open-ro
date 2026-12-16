@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,6 +21,7 @@ class Roblox(BaseHTTPRequestHandler):
     verdict: dict = {}  # display name -> moderation state
     errors: dict = {}  # display name -> operation error
     drop_polls = False
+    delay = 0.0  # seconds before answering a poll
 
     def reply(self, body, code=200):
         data = json.dumps(body).encode()
@@ -40,6 +42,7 @@ class Roblox(BaseHTTPRequestHandler):
 
     def do_GET(self):
         Roblox.calls.append("ask")
+        time.sleep(Roblox.delay)
         if Roblox.drop_polls:
             return self.reply({"message": "not yet"}, 500)
         path = self.path.split("?")[0]
@@ -68,6 +71,7 @@ def upload(tmp_path):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Roblox)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     Roblox.uploads, Roblox.calls, Roblox.verdict, Roblox.errors, Roblox.drop_polls = [], [], {}, {}, False
+    Roblox.delay = 0.0
     key = tmp_path / "key"
     key.write_text(KEY + "\n")
     env = dict(os.environ, ROBLOX_CLOUD_BASE=f"http://127.0.0.1:{server.server_port}",
@@ -174,3 +178,18 @@ def test_every_sound_is_sent_before_waiting_on_any(upload):
     done, _ = upload("audio/a.wav=a.wav", "audio/b.wav=b.wav")
     assert done.returncode == 0, done.stderr
     assert Roblox.calls[:2] == ["send", "send"]
+
+
+def test_two_runs_on_one_map_keep_each_others_ids(upload):
+    Roblox.delay = 0.5
+    results = []
+    runs = [threading.Thread(target=lambda pair=pair: results.append(upload(pair))) for pair in
+            ("audio/a.wav=a.wav", "audio/b.wav=b.wav")]
+    for run in runs:
+        run.start()
+    for run in runs:
+        run.join()
+    assert [done.returncode for done, _ in results] == [0, 0]
+    ids = json.loads(upload.record.with_name("map.json").read_text())
+    assert {ids["audio/a.wav"], ids["audio/b.wav"]} == {"1001", "1002"}, ids
+    assert len(json.loads(upload.record.read_text())) == 2  # neither upload is forgotten, so neither is sent again
