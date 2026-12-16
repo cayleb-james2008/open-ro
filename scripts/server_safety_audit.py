@@ -161,6 +161,19 @@ class Source:
                 first = True
         return Func(self, name, tuple(params), i, (close + 1, self.ends[i]))
 
+    def redefines(self, k: int) -> bool:
+        """The name at k is being given a value: assigned, declared, or reused as a parameter."""
+        t, back, ahead = self.toks, k - 1, k + 1
+        while t[back].v == "," and t[back - 1].kind == "name":
+            back -= 2
+        while t[ahead].v == "," and t[ahead + 1].kind == "name":
+            ahead += 2
+        if t[back].v in ("local", "for") or (t[ahead].v in ("=", "+=", "-=", "*=", "..=") and not self.in_table[ahead]):
+            return True
+        opened = self.encl[k]
+        return opened > 0 and t[opened].v == "(" and "function" in (
+            t[opened - 1].v, t[self.chain_start(opened - 1) - 1].v)
+
     def subtracted(self, lo: int, hi: int) -> set:
         """Positions in [lo, hi) inside a term being taken away: a - b, a - (b + c), a - b * c."""
         out, stack, minus = set(), [], False
@@ -170,7 +183,7 @@ class Source:
                 stack.append(minus)  # a group keeps the sign of the term it sits in
             elif v in (")", "}", "]"):
                 minus = stack.pop() if stack else False
-            elif v in (",", "+", "-"):
+            elif v in (",", "+", "-", "then", "else", "elseif", "and", "or"):
                 outer = stack[-1] if stack else False
                 minus = not outer if v == "-" else outer
             if minus:
@@ -412,9 +425,7 @@ class Place:
 
     def plain(self, s: Source, lo: int, hi: int) -> bool:
         """Arithmetic on values, not a table or the result of other work."""
-        return not any(s.toks[k].v in ("{", "..") or (s.toks[k].v == "(" and s.toks[k - 1].kind == "name"
-                       and s.toks[k - 1].v not in PASSTHROUGH | KEYWORDS and s.toks[s.chain_start(k - 1)].v != "math")
-                       for k in range(lo, hi))
+        return not any(s.toks[k].v in ("{", "..") for k in range(lo, hi))
 
     def returned(self, s: Source, i: int, callee: str, root: str, taint: dict, trace: Trace) -> set:
         """Client numbers one of our own functions hands back: return n, or a local made from it."""
@@ -430,14 +441,23 @@ class Place:
             while k < end:
                 if t[k].v == "function":  # a closure returns for itself
                     k = f.ends.get(k, end)
-                elif t[k].v == "=" and not f.in_table[k] and t[k - 1].kind == "name" and t[k - 2].v != ".":
+                elif t[k].v in ORDER:  # a range check inside the helper counts
+                    self.guard(f, k, inner, trace)
+                elif t[k].v in ("=", "+=", "-=", "*=") and not f.in_table[k] and t[k - 1].kind == "name":
+                    name = k - 3 if t[k - 2].v == ":" else k - 1  # local m: number = ...
                     stop = f.expr_end(k + 1)
-                    if self.plain(f, k + 1, stop) and (paths := self.values(f, k + 1, stop, inner, trace)):
-                        inner[t[k - 1].v] = paths
+                    if (t[name - 1].v != "." and self.plain(f, k + 1, stop)
+                            and (paths := self.values(f, k + 1, stop, inner, trace))):
+                        inner[t[name].v] = paths | set(inner.get(t[name].v, ()))
                 elif t[k].v == "return":
-                    stop = f.expr_end(k + 1)
-                    if self.plain(f, k + 1, stop):
-                        out |= self.values(f, k + 1, stop, inner, trace)
+                    at = k + 1
+                    while True:  # every value handed back
+                        stop = f.expr_end(at)
+                        if self.plain(f, at, stop):
+                            out |= self.values(f, at, stop, inner, trace)
+                        if t[stop].v != ",":
+                            break
+                        at = stop + 1
                 k += 1
         self.depth -= 1
         return out
@@ -500,10 +520,9 @@ class Place:
             else:
                 taint.pop(name, None)
 
-        # A flag is trusted only while the body does nothing with it but test it.
+        # A flag is trusted until the body gives its name a new value.
         stable = {n: v for n, v in flags.items()
-                  if all(t[k - 1].v in ("if", "not", "elseif") and t[k + 1].v == "then"
-                         for k in range(lo, end) if t[k].v == n)}
+                  if not any(s.redefines(k) for k in range(lo, end) if t[k].v == n)}
         dead = s.dead_branches(lo, end, stable)
         for i in range(lo, end):
             if i in dead:
@@ -600,6 +619,10 @@ class Place:
                 trace.debited |= paths
             else:
                 trace.credits.append((s, i, text, added or paths, op))
+                if added and paths - added:
+                    trace.debits.append((s, i, text, paths - added))
+                    if text in "".join(x.v for x in t[i + 1:stop]):
+                        trace.debited |= paths - added
 
     def follow(self, s, i, taint, trace, depth) -> None:
         t = s.toks
@@ -745,15 +768,17 @@ class Place:
         """A save before the grant, on its path, whose result decides something."""
         t, callee = s.toks, s.toks[i].v
         saves = callee in WRITES or bool(SAVE_NAME.search(callee))
-        if callee in ("pcall", "xpcall"):
+        if callee in self.guards:  # pcall, or a helper of ours that pcalls what it is given
             saves = any(s.toks[k].v in WRITES or SAVE_NAME.search(s.toks[k].v)
                         for k in range(i + 2, s.closer(i + 1)) if s.toks[k].kind == "name")
         elif not saves:
             saves = self.reaches_write(callee, set())
         if not saves or i >= grant:
             return False
+        if not s.branch(i) <= s.branch(grant):
+            return False
         k = s.chain_start(i) - 1
-        used = t[k].v in ("if", "not", "and", "or", "return", "elseif")
+        uses = [s.chain_start(i)] if t[k].v in ("if", "not", "and", "or", "return", "elseif") else []
         if t[k].v == "=":
             names, k = set(), k - 1
             while t[k].kind == "name":
@@ -763,17 +788,42 @@ class Place:
                 if t[k - 1].v != ",":
                     break
                 k -= 2
-            used = any(t[j].v in names and (t[j - 1].v in ("if", "not", "and", "or", "elseif", "return")
-                                            or t[j + 1].v in ("==", "~=", "and", "or", "then"))
-                       for j in range(i + 1, grant))
-        return used and s.branch(i) <= s.branch(grant)
+            uses = [j for j in range(i + 1, s.expr_end(grant)) if t[j].v in names]
+        return any(self.decides(s, j, grant) for j in uses)
+
+    def decides(self, s: Source, j: int, grant: int) -> bool:
+        """The save's answer, read at j, can keep the grant from happening."""
+        t = s.toks
+        if t[j - 1].v == "until" or (t[j - 1].v == "(" and t[j - 2].v == "assert"):
+            return True
+        back = grant
+        while back > 0 and t[back].v != "return":
+            back -= 1
+        if back < j <= grant:  # return ok and granted or notProcessed
+            return True
+        k = j - 1
+        while k > 0 and t[k].v not in ("if", "elseif", "then", "end", "do", "return", "="):
+            k -= 1
+        while k > 0 and t[k].v == "elseif":
+            k = max((o for o, end in s.ends.items() if t[o].v == "if" and o < k < end), default=0)
+        if t[k].v != "if" or k not in s.ends:
+            return False
+        end = s.ends[k]
+        if k < grant < end:  # if ok then return granted end
+            return True
+        for r in range(k, end):  # some arm leaves without granting
+            if t[r].v == "error" and t[r + 1].v == "(":
+                return True
+            if t[r].v == "return" and not any(t[x].v in self.aliases for x in range(r + 1, s.expr_end(r + 1))):
+                return True
+        return False
 
     def receipt(self, func: Func, seen: set) -> None:
         s, t = func.file, func.file.toks
         if (s.rel, func.start) in seen:
             return
         seen.add((s.rel, func.start))
-        aliases = {"PurchaseGranted"}
+        aliases = self.aliases = {"PurchaseGranted"}
         for i in range(s.n):
             if t[i].v == "PurchaseGranted":
                 start = s.chain_start(i)

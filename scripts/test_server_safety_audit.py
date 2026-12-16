@@ -185,5 +185,68 @@ end
     assert codes(tmp_path, main=server) == ["CLIENT_AMOUNT"]
 
 
+CHECKED_GAIN = "if payload.gain < 0 or payload.gain > data.maxGain then return end\n    "
+
+
+@pytest.mark.parametrize("body", [
+    CHECKED_GAIN + "data.coins = data.coins + payload.gain - payload.cost",
+    "if payload.amount < 0 then return end\n    data.coins = if data.vip then data.coins - 1 else payload.amount",
+    "data.coins += typed(payload.amount)",
+    "data.coins += added(payload.amount)",
+    "local ok, got = second(payload.amount)\n    data.coins += got",
+    "data.coins += twice(payload.amount)",
+])
+def test_the_second_review_shapes_are_caught(tmp_path, body):
+    helpers = ("local function typed(n)\n    local m: number = math.floor(n)\n    return m\nend\n"
+               "local function added(n)\n    local t = 0\n    t += n\n    return t\nend\n"
+               "local function second(n)\n    return true, n\nend\n"
+               "local function once(n)\n    return n\nend\n"
+               "local function twice(n)\n    return once(n)\nend\n")
+    assert "CLIENT_AMOUNT" in codes(tmp_path, main=helpers + HANDLER % body)
+
+
+def test_a_validator_helper_that_checks_the_range_is_clean(tmp_path):
+    helper = ("local function whole(v)\n    if type(v) ~= 'number' or v < 1 then return nil end\n"
+              "    return math.floor(v)\nend\n")
+    body = "local amount = whole(payload.amount)\n    if not amount or data.gems < amount then return end\n    data.gems -= amount"
+    assert codes(tmp_path, main=helper + HANDLER % body) == []
+
+
+@pytest.mark.parametrize("body, expected", [
+    ("    local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n"
+     "    if not ok then warn('save failed') end", ["EARLY_GRANT"]),
+    ("    local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n    assert(ok, 'save failed')", []),
+    ("    local ok = retry(function() return store:UpdateAsync(info.PurchaseId, function() return true end) end)\n"
+     "    if not ok then return Enum.ProductPurchaseDecision.NotProcessedYet end", []),
+    ("    local ok: boolean = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n"
+     "    if not ok then return Enum.ProductPurchaseDecision.NotProcessedYet end", []),
+])
+def test_the_save_result_has_to_stop_a_failed_grant(tmp_path, body, expected):
+    helper = "local function retry(fn)\n    local ok = pcall(fn)\n    return ok\nend\n"
+    assert codes(tmp_path, main=helper + RECEIPT % body) == expected
+
+
+def test_a_grant_inside_the_success_arm_counts(tmp_path):
+    main = RECEIPT.replace("    return Enum.ProductPurchaseDecision.PurchaseGranted\n", "") % (
+        "    local ok = pcall(function() store:SetAsync(info.PurchaseId, true) end)\n    if ok then\n"
+        "        return Enum.ProductPurchaseDecision.PurchaseGranted\n    end\n"
+        "    return Enum.ProductPurchaseDecision.NotProcessedYet")
+    assert codes(tmp_path, main=main) == []
+
+
+def test_reading_a_flag_elsewhere_does_not_unprune_its_dead_branch(tmp_path):
+    server = """local function bump(data, amount, isSet)
+    if isSet then
+        data.coins = math.max(data.coins, amount)
+    else
+        data.coins += amount
+    end
+    print(isSet)
+end
+""" + HANDLER % ("local world = payload.world\n    if world < 1 or world > data.highestWorld then return end\n    "
+                 "bump(data, world, true)")
+    assert codes(tmp_path, main=server) == []
+
+
 def test_nothing_scanned_is_not_a_pass(tmp_path):
     assert audit.audit(tmp_path)["ok"] is False
