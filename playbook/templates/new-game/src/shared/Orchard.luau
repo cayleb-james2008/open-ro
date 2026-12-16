@@ -7,12 +7,20 @@ end
 
 function Orchard.newProfile(config)
 	local profile = { coins = 0, basketLevel = 0, fruit = 0, fruitValue = 0, trees = {} }
+	profile.receipts, profile.passes, profile.step = {}, {}, 0
 	addTree(profile, config.startingTree)
 	return profile
 end
 
-function Orchard.capacity(profile, config)
-	return config.basketBase + profile.basketLevel * config.basketStep
+-- `passes` is what this visit may use, which during a free trial is more than what is saved.
+function Orchard.capacity(profile, config, passes)
+	local capacity = config.basketBase + profile.basketLevel * config.basketStep
+	for key, pass in config.passes do
+		if passes and passes[key] then
+			capacity += pass.capacity
+		end
+	end
+	return capacity
 end
 
 function Orchard.ripeness(profile, config, slot)
@@ -32,7 +40,7 @@ function Orchard.grow(profile, config, seconds, raining)
 end
 
 -- `roll` is a number in [0, 1) supplied by the server.
-function Orchard.harvest(profile, config, slot, roll)
+function Orchard.harvest(profile, config, slot, roll, passes)
 	local tree = profile.trees[slot]
 	if not tree then
 		return false, "empty"
@@ -40,7 +48,7 @@ function Orchard.harvest(profile, config, slot, roll)
 	if Orchard.ripeness(profile, config, slot) < 1 then
 		return false, "growing"
 	end
-	if profile.fruit >= Orchard.capacity(profile, config) then
+	if profile.fruit >= Orchard.capacity(profile, config, passes) then
 		return false, "basket_full"
 	end
 	local golden = roll < config.goldenChance
@@ -106,6 +114,15 @@ function Orchard.upgradeBasket(profile, config)
 	return true, "upgraded"
 end
 
+-- Adds a bought product and remembers its receipt in the same profile.
+function Orchard.grant(profile, config, purchaseId, product)
+	profile.coins += product.coins
+	table.insert(profile.receipts, purchaseId)
+	while #profile.receipts > config.receiptHistory do
+		table.remove(profile.receipts, 1)
+	end
+end
+
 local function wholeNumber(value, max)
 	return type(value) == "number" and value >= 0 and value <= max and value % 1 == 0
 end
@@ -121,6 +138,10 @@ function Orchard.restore(saved, config)
 		or type(saved.trees) ~= "table"
 		or #saved.trees < 1
 		or #saved.trees > config.maxSlots
+		-- Saves made before these fields existed do not have them.
+		or (saved.receipts ~= nil and type(saved.receipts) ~= "table")
+		or (saved.passes ~= nil and type(saved.passes) ~= "table")
+		or (saved.step ~= nil and not wholeNumber(saved.step, 100))
 	then
 		return nil
 	end
@@ -130,6 +151,9 @@ function Orchard.restore(saved, config)
 		fruit = saved.fruit,
 		fruitValue = saved.fruitValue,
 		trees = {},
+		receipts = if saved.receipts then table.clone(saved.receipts) else {},
+		passes = if saved.passes then table.clone(saved.passes) else {},
+		step = saved.step or 0,
 	}
 	for _, tree in saved.trees do
 		if type(tree) ~= "table" or not config.trees[tree.kind] then

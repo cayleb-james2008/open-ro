@@ -18,6 +18,20 @@ return {
 	lockRetrySeconds = 2,
 	-- Roblox allows 30s for BindToClose.
 	closeSeconds = 25,
+	-- Tries for one DataStore read or write before giving up.
+	storeAttempts = 3,
+	-- Purchase ids kept in each save, so a repeated receipt is never granted twice.
+	receiptHistory = 100,
+	-- A free trial can end without any event, so pass access is asked again this often.
+	passRecheckSeconds = 60,
+	-- Ids come from Creator Hub. 0 means not for sale yet, and the HUD hides it.
+	-- Prices are never written here; the client reads them from Roblox.
+	products = {
+		coins = { id = 0, label = "Coin Sack", coins = 250 },
+	},
+	passes = {
+		bigBasket = { id = 0, label = "Big Basket", capacity = 10 },
+	},
 	weather = { period = 90, rainSeconds = 30, rainGrowth = 2 },
 	treeOrder = { "apple", "pear", "fig" },
 	trees = {

@@ -55,16 +55,25 @@ function ProfileStore:claim(userId, token)
 	return profile, outcome
 end
 
--- Returns profile, canSave. Waits a few tries for another session to finish saving,
--- giving up early once `wanted` returns false.
+-- Returns profile, canSave. Retries a failed read, and waits a few tries for another session
+-- to finish saving, giving up early once `wanted` returns false.
 function ProfileStore:load(userId, token, wanted)
 	if self.dataStore then
+		local failures = 0
 		for attempt = 1, self.config.lockAttempts do
 			local profile, outcome = self:claim(userId, token)
 			if outcome == "claimed" then
 				return profile, true
 			end
-			if outcome ~= "busy" or attempt == self.config.lockAttempts or not wanted() then
+			if outcome == "failed" then
+				failures += 1
+			end
+			if
+				outcome == "invalid"
+				or failures >= self.config.storeAttempts
+				or attempt == self.config.lockAttempts
+				or not wanted()
+			then
 				if outcome ~= "failed" then
 					warn(`profile {userId} is {outcome}; leaving it untouched`)
 				end
@@ -80,7 +89,7 @@ end
 -- `release` gives up the lock in the same write.
 function ProfileStore:save(userId, profile, token, release)
 	local failure
-	for _ = 1, 2 do
+	for attempt = 1, self.config.storeAttempts do
 		local owned = false
 		local ok, result = self:update(userId, function(saved)
 			owned = type(saved) == "table"
@@ -101,6 +110,9 @@ function ProfileStore:save(userId, profile, token, release)
 			return "saved"
 		end
 		failure = result
+		if attempt < self.config.storeAttempts then
+			self.wait(attempt * self.config.lockRetrySeconds)
+		end
 	end
 	warn(`save failed for {userId}: {failure}`)
 	return "failed"

@@ -56,6 +56,7 @@ function OrchardService:join(userId)
 	end
 	self.pending -= 1
 	session.profile, session.canSave, session.ready = profile, canSave, true
+	session.passes = table.clone(profile.passes)
 	return session
 end
 
@@ -126,7 +127,7 @@ function OrchardService:harvest(userId, slot, distance)
 	if not (distance <= self.config.reach) then
 		return false, "too_far"
 	end
-	return self.orchard.harvest(session.profile, self.config, slot, self.random())
+	return self.orchard.harvest(session.profile, self.config, slot, self.random(), session.passes)
 end
 
 function OrchardService:sell(userId, distance)
@@ -140,6 +141,38 @@ function OrchardService:sell(userId, distance)
 	return self.orchard.sell(session.profile)
 end
 
+-- `active` opens the perk for this visit and may come from a free trial.
+-- Only `owned`, a real purchase, is saved.
+function OrchardService:setPass(userId, key, active, owned)
+	local session = self:get(userId)
+	if not session then
+		return
+	end
+	if owned then
+		session.profile.passes[key] = true
+	end
+	session.passes[key] = active or session.profile.passes[key]
+end
+
+-- A developer product. True only once the grant and its purchase id are saved together;
+-- on false, Roblox asks again later and the kept id stops a second grant.
+function OrchardService:receipt(userId, purchaseId, product)
+	-- Unfinished receipts arrive on join, often before the profile has loaded.
+	local pending = self.sessions[userId]
+	local waited = 0
+	while pending and not pending.ready and waited < self.config.closeSeconds do
+		waited += self.scheduler.wait(0.5)
+	end
+	local session = self:get(userId)
+	if not session or not session.canSave then
+		return false
+	end
+	if not table.find(session.profile.receipts, purchaseId) then
+		self.orchard.grant(session.profile, self.config, purchaseId, product)
+	end
+	return self:write(userId, session, false)
+end
+
 -- Remote actions. Arguments are untrusted.
 function OrchardService:request(userId, now, action, argument)
 	local session = self:get(userId)
@@ -150,6 +183,12 @@ function OrchardService:request(userId, now, action, argument)
 		return false, "too_fast"
 	end
 	session.lastRequest = now
+	if
+		type(action) ~= "string"
+		or (argument ~= nil and (type(argument) ~= "string" or #argument > 32))
+	then
+		return false, "bad_request"
+	end
 	if action == "buyTree" then
 		return self.orchard.buyTree(session.profile, self.config, argument)
 	elseif action == "upgradeBasket" then

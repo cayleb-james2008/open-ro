@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
@@ -110,6 +111,47 @@ basket.Activated:Connect(function()
 	requestRemote:FireServer("upgradeBasket")
 end)
 
+-- Robux items sit under the Sound button, clear of the jump button. Room for two.
+local store = Instance.new("Frame")
+store.Name = "Store"
+store.BackgroundTransparency = 1
+store.AnchorPoint = Vector2.new(1, 0)
+store.Position = UDim2.new(1, -8, 0, 140)
+store.Size = UDim2.fromOffset(96, 92)
+local column = Instance.new("UIListLayout")
+column.Padding = UDim.new(0, 4)
+column.Parent = store
+store.Parent = gui
+
+-- The price always comes from Roblox. Without one, nothing is offered.
+local function offer(items, infoType, prompt)
+	for key, item in items do
+		if item.id <= 0 then
+			continue
+		end
+		task.spawn(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfoAsync(item.id, infoType)
+			end)
+			if not (ok and info.IsForSale and info.PriceInRobux) then
+				return
+			end
+			local button = text("TextButton", key, store)
+			button.Size = UDim2.new(1, 0, 0, 44)
+			button.Text = `{item.label}\nR$ {info.PriceInRobux}`
+			button.Activated:Connect(function()
+				prompt(item.id)
+			end)
+		end)
+	end
+end
+offer(Config.passes, Enum.InfoType.GamePass, function(id)
+	MarketplaceService:PromptGamePassPurchase(player, id)
+end)
+offer(Config.products, Enum.InfoType.Product, function(id)
+	MarketplaceService:PromptProductPurchase(player, id)
+end)
+
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local MESSAGES = {
@@ -123,6 +165,7 @@ local MESSAGES = {
 	orchard_full = "Orchard full. Buy a better tree to replace one",
 	max_level = "Basket is at its biggest",
 	nothing_to_sell = "Pick some fruit first",
+	purchased = "Thank you! Coins added",
 }
 local SOUNDS = { picked = "pick", golden = "pick", sold = "sell", bought = "buy", upgraded = "buy" }
 

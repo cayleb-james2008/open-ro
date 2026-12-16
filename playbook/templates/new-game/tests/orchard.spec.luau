@@ -75,6 +75,32 @@ do
 	check(`restore rejects {name} data`, Orchard.restore(bad, Config) == nil)
 end
 
+local fresh = Orchard.newProfile(Config)
+check(
+	"a pass in use adds room",
+	Orchard.capacity(fresh, Config, { bigBasket = true })
+		== Config.basketBase + Config.passes.bigBasket.capacity
+)
+for index = 1, Config.receiptHistory + 5 do
+	Orchard.grant(fresh, Config, `id{index}`, Config.products.coins)
+end
+check(
+	"receipt history is bounded and keeps the newest",
+	#fresh.receipts == Config.receiptHistory
+		and fresh.receipts[#fresh.receipts] == `id{Config.receiptHistory + 5}`
+)
+fresh.passes.bigBasket, fresh.step = true, 3
+local kept = Orchard.restore(fresh, Config)
+check(
+	"restore keeps receipts, passes and funnel step",
+	kept ~= nil and #kept.receipts == #fresh.receipts and kept.passes.bigBasket and kept.step == 3
+)
+fresh.receipts, fresh.passes, fresh.step = nil, nil, nil
+local older = Orchard.restore(fresh, Config)
+check("an older save still loads", older ~= nil and #older.receipts == 0 and older.step == 0)
+fresh.receipts = "r1"
+check("restore rejects damaged receipts", Orchard.restore(fresh, Config) == nil)
+
 check("server starts clear", not Weather.isRaining(0, Config.weather))
 check("rain ends each period", Weather.isRaining(Config.weather.period - 1, Config.weather))
 check("sky clears again", not Weather.isRaining(Config.weather.period, Config.weather))

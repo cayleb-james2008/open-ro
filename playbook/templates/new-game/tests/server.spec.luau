@@ -1,264 +1,7 @@
--- Boots the real Main.server.luau. Only the Roblox services around it are stand-ins.
 local roblox = require("@lune/roblox")
 local Check = require("./harness/check")
-local load = require("./harness/loader")
+local boot = require("./harness/server")
 local check = Check.check
-
-local function signal()
-	local handlers = {}
-	return {
-		Connect = function(_, handler)
-			table.insert(handlers, handler)
-		end,
-		-- Each handler gets its own thread, as in Roblox, so it may yield.
-		Fire = function(_, ...)
-			for _, handler in handlers do
-				coroutine.wrap(handler)(...)
-			end
-		end,
-	}
-end
-
-local function instance(class)
-	local data = { ClassName = class, Name = class, children = {} }
-	local proxy = {}
-	function data.FindFirstChild(_, name)
-		for _, child in data.children do
-			if child.Name == name then
-				return child
-			end
-		end
-		return nil
-	end
-	data.WaitForChild = data.FindFirstChild
-	function data.Destroy()
-		proxy.Parent = nil
-		data.destroyed = true
-	end
-	if class == "ProximityPrompt" then
-		data.Triggered = signal()
-	elseif class == "RemoteEvent" then
-		data.sent = {}
-		data.OnServerEvent = signal()
-		function data.FireClient(_, player, payload)
-			table.insert(data.sent, { player = player, payload = payload })
-		end
-	end
-	return setmetatable(proxy, {
-		__index = function(_, key)
-			if data[key] ~= nil then
-				return data[key]
-			end
-			return data.FindFirstChild(nil, key)
-		end,
-		__newindex = function(_, key, value)
-			if key == "Parent" then
-				local old = data.Parent
-				if old then
-					table.remove(old.children, table.find(old.children, proxy))
-				end
-				if value then
-					table.insert(value.children, proxy)
-				end
-			end
-			data[key] = value
-		end,
-	})
-end
-
-local function moduleFolder(folder, names)
-	local parent = instance("Folder")
-	for _, name in names do
-		local module = instance("ModuleScript")
-		module.Name, module.path, module.Parent = name, `src/{folder}/{name}.luau`, parent
-	end
-	return parent
-end
-
-local function boot(records, storeFails)
-	local world = { now = 0, saved = records, writes = 0, warnings = {}, players = {}, held = {} }
-	local waiting = {}
-	local tokens = 0
-	local shared = moduleFolder("shared", { "Config", "Orchard", "Weather" })
-	shared.Name = "Shared"
-	local server = moduleFolder("server", { "OrchardService", "ProfileStore", "WorldBuilder" })
-	local replicated = instance("ReplicatedStorage")
-	shared.Parent = replicated
-	local players = {
-		PlayerAdded = signal(),
-		PlayerRemoving = signal(),
-		GetPlayers = function()
-			return table.clone(world.players)
-		end,
-	}
-	local dataStore = {
-		UpdateAsync = function(_, key, transform)
-			if storeFails == true then
-				error("Studio access to API services is not allowed")
-			end
-			-- `slow` holds the call before it reads, like a delayed request.
-			if world.slow then
-				table.insert(world.held, coroutine.running())
-				coroutine.yield()
-			end
-			local old = world.saved[key]
-			local new = transform(if type(old) == "table" then table.clone(old) else old)
-			if new ~= nil then
-				world.writes += 1
-				world.saved[key] = new
-			end
-			return new
-		end,
-	}
-	local services = {
-		Players = players,
-		HttpService = {
-			GenerateGUID = function()
-				tokens += 1
-				return `{world}-{tokens}`
-			end,
-		},
-		ReplicatedStorage = replicated,
-		Workspace = instance("Workspace"),
-		Lighting = instance("Lighting"),
-		DataStoreService = {
-			GetDataStore = function()
-				if storeFails == "unpublished" then
-					error("place is not published")
-				end
-				return dataStore
-			end,
-		},
-	}
-	local closers = {}
-	local loaded = {}
-	local environment
-	environment = {
-		script = { Parent = server },
-		game = {
-			GetService = function(_, name)
-				return services[name]
-			end,
-			BindToClose = function(_, callback)
-				table.insert(closers, callback)
-			end,
-		},
-		Instance = { new = instance },
-		Vector3 = roblox.Vector3,
-		Color3 = roblox.Color3,
-		Enum = roblox.Enum,
-		Random = {
-			new = function()
-				return {
-					NextNumber = function()
-						return 0.5
-					end,
-				}
-			end,
-		},
-		os = {
-			clock = function()
-				return world.now
-			end,
-			time = function()
-				return world.now
-			end,
-		},
-		warn = function(message)
-			table.insert(world.warnings, message)
-		end,
-		task = {
-			spawn = function(callback, ...)
-				local thread = coroutine.create(callback)
-				assert(coroutine.resume(thread, ...))
-				return thread
-			end,
-			wait = function(seconds)
-				table.insert(waiting, {
-					thread = coroutine.running(),
-					since = world.now,
-					due = world.now + seconds,
-				})
-				return coroutine.yield()
-			end,
-		},
-		require = function(module)
-			loaded[module.path] = loaded[module.path] or load(module.path, environment)
-			return loaded[module.path]
-		end,
-	}
-	load("src/server/Main.server.luau", environment)
-
-	local remotes = replicated:FindFirstChild("Remotes")
-	world.request = remotes:FindFirstChild("Request")
-	world.state = remotes:FindFirstChild("State")
-	world.workspace = services.Workspace
-
-	function world.join(userId)
-		local character = instance("Model")
-		local root = instance("Part")
-		root.Name, root.Position, root.Parent = "HumanoidRootPart", roblox.Vector3.zero, character
-		local player = { UserId = userId, Character = character, root = root }
-		table.insert(world.players, player)
-		players.PlayerAdded:Fire(player)
-		return player
-	end
-	function world.leave(player)
-		players.PlayerRemoving:Fire(player)
-		table.remove(world.players, table.find(world.players, player))
-	end
-	function world.close()
-		local threads = {}
-		for _, callback in closers do
-			local thread = coroutine.create(callback)
-			assert(coroutine.resume(thread))
-			table.insert(threads, thread)
-		end
-		return threads[1]
-	end
-	-- Let held store calls finish.
-	function world.release()
-		world.slow = false
-		local held = world.held
-		world.held = {}
-		for _, thread in held do
-			assert(coroutine.resume(thread))
-		end
-	end
-	function world.advance(seconds)
-		world.now += seconds
-		local due = {}
-		for index = #waiting, 1, -1 do
-			if waiting[index].due <= world.now then
-				table.insert(due, table.remove(waiting, index))
-			end
-		end
-		for _, timer in due do
-			assert(coroutine.resume(timer.thread, world.now - timer.since))
-		end
-	end
-	function world.last(player)
-		for index = #world.state.sent, 1, -1 do
-			if world.state.sent[index].player == player then
-				return world.state.sent[index].payload
-			end
-		end
-		return nil
-	end
-	function world.send(player, ...)
-		world.now += 1
-		world.request.OnServerEvent:Fire(player, ...)
-	end
-	function world.plot(index)
-		return world.workspace:FindFirstChild(`Plot{index}`)
-	end
-	-- Stand next to a part, then use its prompt, as the engine would report it.
-	function world.use(player, part)
-		player.root.Position = part.Position
-		part:FindFirstChild("ProximityPrompt").Triggered:Fire(player)
-	end
-	return world
-end
 
 local records = {}
 local world = boot(records, false)
@@ -291,7 +34,7 @@ check("far sale rejected", world.last(ada).event == "too_far" and world.last(ada
 world.use(ada, stand)
 check("sale pays", world.last(ada).event == "sold" and world.last(ada).coins == 3)
 
-world.send(ada, "giveCoins", 1e9)
+world.send(ada, "giveCoins", "1000000000")
 check("unknown action rejected", world.last(ada).event == "unknown_action")
 world.send(ada, "buyTree", "fig")
 check("unaffordable tree rejected", world.last(ada).event == "not_enough_coins")
@@ -321,6 +64,8 @@ check("progress returns", returning.last(again).trees == 2)
 
 local offline = boot({}, true)
 local dee = offline.join(9)
+offline.advance(2)
+offline.advance(2)
 check("outage is shown to the player", offline.last(dee).saving == false)
 offline.advance(10)
 local offlineShutdown = offline.close()
@@ -438,5 +183,59 @@ for _ = 1, 30 do
 	hung.advance(1)
 end
 check("shutdown gives up on a hung write", coroutine.status(hungShutdown) == "dead")
+
+-- Remote arguments are whatever a client sends.
+local hostile = boot({}, false)
+local mal = hostile.join(1)
+for name, request in
+	{
+		["a number argument"] = { "buyTree", 5 },
+		["a table argument"] = { "buyTree", { "apple" } },
+		["a huge argument"] = { "buyTree", string.rep("a", 100000) },
+		["a table action"] = { {} },
+		["no action"] = {},
+	}
+do
+	hostile.send(mal, table.unpack(request))
+	check(`{name} is refused`, hostile.last(mal).event == "bad_request")
+end
+
+-- A store that fails briefly costs nothing.
+local flaky = boot({}, false, function(_, server)
+	server.failing = 2
+end)
+local nia = flaky.join(1)
+flaky.advance(2)
+flaky.advance(2)
+check("a failed load is retried", flaky.last(nia) ~= nil and flaky.last(nia).saving == true)
+progress(flaky, nia)
+flaky.failing = 2
+flaky.leave(nia)
+flaky.advance(2)
+flaky.advance(4)
+check("a failed save is retried", #flaky.saved["1"].trees == 2 and flaky.saved["1"].lock == nil)
+
+local down = boot({}, false)
+local oz = down.join(1)
+progress(down, oz)
+down.leave(oz)
+local kept = #down.saved["1"].trees
+local ozAgain = down.join(1)
+down.failing = 100
+down.leave(ozAgain)
+down.advance(2)
+down.advance(4)
+down.advance(60)
+check("retries stop", down.failing == 97, down.failing)
+check("a save that never lands leaves the old one", #down.saved["1"].trees == kept)
+
+local rough = boot({}, false)
+rough.join(1)
+rough.failing = 1
+local roughShutdown = rough.close()
+rough.advance(2)
+rough.advance(1)
+check("shutdown retries a failed save", rough.saved["1"].lock == nil)
+check("and then finishes", coroutine.status(roughShutdown) == "dead")
 
 Check.done("server")

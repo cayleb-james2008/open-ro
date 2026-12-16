@@ -20,6 +20,9 @@ fails for a player, fix the game.
 | Basket | HUD Basket button | Cost and max level checked | `orchard.spec` |
 | Rain | Last 30s of every 90s, 2x growth, darker sky | Server clock | `orchard.spec` |
 | Sound toggle | HUD Sound button | Client only | `client.spec` |
+| Buy coins | Right-hand HUD button, hidden until it has an id and a price | Saved with its receipt id before Roblox is told it was granted | `store.spec`, `client.spec` |
+| Big Basket pass | Right-hand HUD button | Trials open it for the visit; only a purchase is saved | `store.spec` |
+| Analytics | Automatic | Live servers only; failures ignored | `store.spec` |
 | Saving | Automatic on leave, shutdown and every 2 minutes | One session holds the profile lock; only it may write | `server.spec` |
 
 ## Studio proof still needed
@@ -31,3 +34,5 @@ Capture each at 1920x1080 and 844x390, then check with Open-Ro's capture verifie
 - [ ] Pick reach looks right on an R15 character
 - [ ] HUD clears the thumbstick, jump button and top bar on a phone
 - [ ] Rejoin on a published test place keeps coins and trees
+- [ ] Buy the product and the pass in a test place; start a pass trial and let it end
+- [ ] Funnel and economy events appear in Creator Hub analytics

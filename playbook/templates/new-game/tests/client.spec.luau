@@ -62,6 +62,22 @@ local function folder(children)
 end
 
 local remotes = folder({ Request = requestRemote, State = stateRemote })
+-- One pass with a price, one product whose price cannot be read, one not on sale.
+local Config = require("../src/shared/Config")
+Config.passes.bigBasket.id = 200
+Config.products.coins.id = 100
+Config.products.later = { id = 0, label = "Later", coins = 1 }
+local prompts = {}
+local marketplace = {
+	GetProductInfoAsync = function(_, id)
+		assert(id == 200, "price service is down")
+		return { IsForSale = true, PriceInRobux = 49 }
+	end,
+	PromptGamePassPurchase = function(_, _, id)
+		table.insert(prompts, id)
+	end,
+}
+
 local shared = folder({})
 for _, name in { "Config", "PickPose", "SoundIds" } do
 	shared[name] = { path = `src/shared/{name}.luau` }
@@ -78,6 +94,7 @@ local services = {
 		},
 	},
 	RunService = { Stepped = signal() },
+	MarketplaceService = marketplace,
 	SoundService = instance("Folder"),
 }
 
@@ -95,6 +112,11 @@ environment = {
 		end,
 	},
 	Instance = { new = instance },
+	task = {
+		spawn = function(callback, ...)
+			callback(...)
+		end,
+	},
 	Color3 = roblox.Color3,
 	UDim = roblox.UDim,
 	UDim2 = roblox.UDim2,
@@ -102,6 +124,9 @@ environment = {
 	CFrame = roblox.CFrame,
 	Enum = roblox.Enum,
 	require = function(module)
+		if module.path == "src/shared/Config.luau" then
+			return Config
+		end
 		return load(module.path, environment)
 	end,
 }
@@ -126,5 +151,62 @@ check("maxed basket is labelled", find("basket").Text == "Basket\nMax")
 find("Mute").Activated:Fire()
 check("sound button mutes", find("Mute").Text == "Muted")
 services.RunService.Stepped:Fire()
+
+local offered = find("bigBasket")
+check("the price is the one Roblox gives", offered.Text == "Big Basket\nR$ 49")
+offered.Activated:Fire()
+check("the pass button asks to buy it", prompts[1] == 200)
+check("no price, no button", find("coins") == nil and find("later") == nil)
+
+-- A phone held sideways: 844x390, less the 58px Roblox top bar.
+local WIDTH, HEIGHT = 844, 332
+local function rect(item)
+	local position, size = item.Position, item.Size
+	local width = size.X.Scale * WIDTH + size.X.Offset
+	local height = size.Y.Scale * HEIGHT + size.Y.Offset
+	for _, child in created do
+		if child.ClassName == "UISizeConstraint" and child.Parent == item then
+			local least = child.MinSize or roblox.Vector2.zero
+			width = math.max(least.X, math.min(width, child.MaxSize.X))
+			height = math.max(least.Y, math.min(height, child.MaxSize.Y))
+		end
+	end
+	local anchor = item.AnchorPoint or roblox.Vector2.zero
+	local x = position.X.Scale * WIDTH + position.X.Offset - anchor.X * width
+	local y = position.Y.Scale * HEIGHT + position.Y.Offset - anchor.Y * height
+	return { x = x, y = y, right = x + width, bottom = y + height }
+end
+local function overlaps(a, b)
+	return a.x < b.right and b.x < a.right and a.y < b.bottom and b.y < a.bottom
+end
+
+-- Roblox's own thumbstick and jump button on a screen this size, in the same coordinates.
+local controls = {
+	Thumbstick = { x = 50, y = 122, right = 170, bottom = 242 },
+	Jump = { x = 749, y = 242, right = 819, bottom = 312 },
+}
+local boxes = {}
+for _, name in { "Status", "Mute", "Hint", "Shop", "Store" } do
+	local box = rect(find(name))
+	check(
+		`{name} is on a phone screen`,
+		box.x >= 0 and box.y >= 0 and box.right <= WIDTH and box.bottom <= HEIGHT
+	)
+	for other, taken in boxes do
+		check(`{name} stays clear of {other}`, not overlaps(box, taken))
+	end
+	-- Text may sit over a control; anything tappable may not.
+	if name ~= "Status" and name ~= "Hint" then
+		for control, taken in controls do
+			check(`{name} stays clear of {control}`, not overlaps(box, taken))
+		end
+	end
+	boxes[name] = box
+end
+local buttons = #Config.treeOrder + 1
+local shop = boxes.Shop
+check("shop buttons are big enough to tap", (shop.right - shop.x) / buttons - 4 >= 44)
+check("shop height fits a finger", shop.bottom - shop.y >= 44)
+check("two Robux buttons fit the store", boxes.Store.bottom - boxes.Store.y >= 2 * 44 + 4)
 
 Check.done("client")
