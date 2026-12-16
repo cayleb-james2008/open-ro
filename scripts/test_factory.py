@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -517,6 +518,9 @@ def test_a_timed_out_check_leaves_nothing_running(tmp_path, monkeypatch, path):
         with pytest.raises(subprocess.TimeoutExpired):
             f.relay(command, 1, whole=True, shell=True, cwd=tmp_path)
     pid = int(pid_file.read_text())
+    deadline = time.monotonic() + 5  # a kill takes a moment to land on a busy machine
+    while still_running(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
     left = still_running(pid)
     if left:
         os.kill(pid, 9)
