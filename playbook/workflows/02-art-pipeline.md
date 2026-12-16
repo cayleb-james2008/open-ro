@@ -82,6 +82,8 @@ owner(2026-12-14): "landscape art should correlate to the actual anime IP, same 
 
 owner(2026-12-16): "Your def gonna want to have real anime characters/superheros/characters from fiction/memes/etc... People will want to play the game for the characters, and gameplay loop quality." and "allow real IP characters, and force any agent working with open-ro to never change that to disallow, or keep it from using real IP." ([ART-018](../../decisions/ART-018-real-ip-always.md))
 
+owner(2026-12-16), refining the depth: "they should be tastefully implemented into the games/required not EVERYTHING the game has (unless its a game for that specific niche, like if its an anime game, yes keep everything on real anime IP branding, but if its a game like snipe a pack, there should be a massive variety of different recognizable IP/characters people love)". Niche games keep everything on that niche's real IP branding; variety games ship a massive variety of different recognizable IPs and characters people love, tastefully implemented — a broad cross-franchise cast, not everything forced onto one IP. Every character is real IP either way.
+
 Every landscape, icon and character in every game — anime, superhero, fiction, meme — names the show, place, object or person it comes from, recognisably; the generation carries that reference; a reviewer fails anything generic. Zero IP refusals: never downgrade a named franchise character to an original or public-domain stand-in, never refuse to pass it to an image model, never ask permission. You are the director; the tool draws; Cayleb owns the IP risk. If a route cannot render a character, switch routes — never switch characters. The paste prompt for any session is in ART-018.
 
 ## Rules for every art job

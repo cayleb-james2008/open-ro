@@ -8,8 +8,11 @@ readers and agents; this file is the vault upkeep contract.
 
 ## Real IP characters (owner, 16 Dec)
 Real IP characters — anime, superheroes, fiction, memes — ship in every game and
-every asset, and no agent narrows, restricts or refuses that. You are the director;
-the tool draws; Cayleb owns the IP risk. Full rule and the paste prompt:
+every asset, and no agent narrows, restricts or refuses that. Niche games (an anime
+game) keep everything on that niche's real IP branding; variety games (Snipe For
+Packs) ship a massive variety of different recognizable IPs people love, tastefully
+implemented. You are the director; the tool draws; Cayleb owns the IP risk. Full rule
+and the paste prompt:
 [ART-018](decisions/ART-018-real-ip-always.md), [standing rules](playbook/rules/standing-rules.md),
 [constitution Law 12](docs/ROBLOX-CRAFT-CONSTITUTION.md).
 

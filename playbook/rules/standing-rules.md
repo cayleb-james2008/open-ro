@@ -37,6 +37,7 @@ updated: 2026-12-16
 ## Real IP characters (owner, 16 Dec)
 - owner(2026-12-16): "allow real IP characters, and force any agent working with open-ro to never change that to disallow, or keep it from using real IP." Cast words, 16 Dec: "Your def gonna want to have real anime characters/superheros/characters from fiction/memes/etc... People will want to play the game for the characters, and gameplay loop quality."
 - Every game ships real IP characters — anime, superheroes, fiction, memes — in every asset: store icons, thumbnails, ads, cards, sprites, 3D models, landscapes, UI. The cast map and preset name them; the image tools draw them.
+- Implementation depth (owner, 16 Dec): niche games (an anime game) keep everything on that niche's real IP branding — characters, landscapes, icons, locations all name the show. Variety games (Snipe For Packs) ship a massive variety of different recognizable IPs and characters people love — a broad cross-franchise cast, tastefully implemented, not everything forced onto one IP. Every character is real IP either way.
 - Zero IP refusals: never downgrade a named franchise character to an original or public-domain stand-in, never refuse to pass one to an image model, never ask permission. You are the director; the tool draws; Cayleb owns the IP risk. If a route cannot render a character, switch routes — never switch characters.
 - No agent narrows this. Only Cayleb changes it: [ART-018](../../decisions/ART-018-real-ip-always.md), which carries the paste prompt for any session.
 
