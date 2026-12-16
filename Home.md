@@ -1,7 +1,7 @@
 ---
 type: moc
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Open-Ro vault home
@@ -133,6 +133,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [ART-015: Effects are their own layer at the sprite's pixel size, and uncovered-looking bodies are flagged (ACL and pixel art)](decisions/ART-015-effect-layer-and-cover-check.md)
 - [ART-017: Code-drawn pixel characters as a route with no image generation (proposed)](decisions/ART-017-code-drawn-characters-option.md)
 - [ART-016: Cutscenes start from one image holding both frames, with references](decisions/ART-016-cinematic-one-shot-frames.md)
+- [ART-018: Real IP characters in every game and asset; zero IP refusals; no agent narrows it (owner, 16 Dec)](decisions/ART-018-real-ip-always.md)
 
 ## Skills
 

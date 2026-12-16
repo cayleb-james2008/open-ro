@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Ads and store art
@@ -35,7 +35,7 @@ A custom thumbnail is also required for Home: games with only the default one ge
 ## Making the image
 - ChatGPT image generation only (`chatgpt-image-gen`). owner(2026-12-15): "Get off Nano Banana." If the quota is out, stage the references and prompts in `art_hotswap_manifest.json` and wait.
 - Every character is a **blocky Roblox R6/R15 character** in all ads, thumbnails, icons and short videos, for every game, including ones whose in-game art is pixel or illustrated (owner, 15 Dec).
-- Anime games: real, named show characters and places only, each with stylized fan art attached (saved under `art/references/pinterest/` with pin URL and hash). No generic or invented characters. No 3D dice.
+- Every game: real, named IP characters and places only — anime, superheroes, fiction, memes (owner, 16 Dec, [ART-018](../../decisions/ART-018-real-ip-always.md)) — each with stylized fan art attached (saved under `art/references/pinterest/` with pin URL and hash). No generic, invented or public-domain stand-in characters. No 3D dice.
 - Attach: the poster, a Studio screenshot of our own character, the fan art, and a top thumbnail from the same niche for style. When matching an attached style, ask for that style and add no style adjectives.
 - One readable idea per image. Fix a good one with an edit pass instead of starting over.
 - Before showing or launching: full-size review, a `150px` check for icons, compare beside references (`scripts/bar_check.py`), content safety. Reject glossy plastic 3D, unreadable text, broken faces and weak framing. Never ship a weak image live.

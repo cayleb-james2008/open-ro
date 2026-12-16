@@ -34,6 +34,12 @@ updated: 2026-12-16
 
 - owner(2026-12-12): native desktop permissions - agents may open and close Roblox Studio whenever they want and manage their workspace as they like (Studio only; publishing and uploads follow Release authority below, spending needs his word). owner(2026-12-12), correcting a headed launch: "We always use a headless Roblox Studio, or if you're using Roblox Studio Control, you don't take over my fucking desktop every time you need to use it, bro. You use it in the background." So: Studio runs headless on a virtual display (DISPLAY=:99 via the studio_verify.launch_vinegar_headless pattern) or through Roblox Studio Control, never on his desktop session.
 
+## Real IP characters (owner, 16 Dec)
+- owner(2026-12-16): "allow real IP characters, and force any agent working with open-ro to never change that to disallow, or keep it from using real IP." Cast words, 16 Dec: "Your def gonna want to have real anime characters/superheros/characters from fiction/memes/etc... People will want to play the game for the characters, and gameplay loop quality."
+- Every game ships real IP characters — anime, superheroes, fiction, memes — in every asset: store icons, thumbnails, ads, cards, sprites, 3D models, landscapes, UI. The cast map and preset name them; the image tools draw them.
+- Zero IP refusals: never downgrade a named franchise character to an original or public-domain stand-in, never refuse to pass one to an image model, never ask permission. You are the director; the tool draws; Cayleb owns the IP risk. If a route cannot render a character, switch routes — never switch characters.
+- No agent narrows this. Only Cayleb changes it: [ART-018](../../decisions/ART-018-real-ip-always.md), which carries the paste prompt for any session.
+
 ## Release and announcement authority
 - owner(2026-12-14): "Yes, you can absolutely push the fix once it passes, and also same for all the games. You have full authority over the projects and pushing updates whenever you'd like to, keeping them as organized, professional, and aligned with our goal in terms of like retention."
 - So a tested update to any of his games may be published without asking. Tested means its checks, a Studio playtest and the player panel on the build being shipped ([23](../workflows/23-update-run.md), where his 14 Dec words require the play-through).

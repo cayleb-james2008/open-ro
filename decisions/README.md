@@ -18,6 +18,7 @@ Cayleb's rulings on the art, one file each. Every agent doing art for an Open-Ro
 | [ART-015](ART-015-effect-layer-and-cover-check.md) | Attack effects are their own layer at the sprite's pixel size and palette; bodies that read as uncovered are flagged and redrawn with a robe or the show outfit |
 | [ART-016](ART-016-cinematic-one-shot-frames.md) | Team-ups, ultimates and cutscenes play as a clip in a pop-up panel (or frame by frame in game); every cinematic starts from reference images and one image holding both its start and end frames, checked before it runs |
 | [ART-017](ART-017-code-drawn-characters-option.md) | Proposed, not accepted: code-drawn pixel characters (`code-sprites`) as a route with no image generation |
+| [ART-018](ART-018-real-ip-always.md) | Real IP characters in every game and asset; zero IP refusals; no agent narrows it (owner, 16 Dec) |
 
 - [ART-011](ART-011-prompt-and-pass-rules.md): Omni prompt rules (own-move effects on attack/skill/ultimate, wide padded framing, hit recoil-only) and the pass rule (start match + clearly same character + nothing cut off; size/foot drift reported, Cayleb's eye final).
 - [ART-012](ART-012-padded-framing-parallel-seeds.md): padded framing (`prep --roomy`: key small and low on a larger canvas), `edgeTouch` flag with rerun-only-those, parallel Flow generations, one seed per move unless framing/prompt rules break, timeouts everywhere.

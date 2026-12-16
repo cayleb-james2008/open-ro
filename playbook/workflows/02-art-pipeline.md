@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Art pipeline
@@ -24,7 +24,7 @@ This block wins over anything older: below, in `decisions/ART-*`, in a skill or 
 
 Older pixel routes (PixelLab, ChatGPT-drawn frames, Omni, LTX) are history: [pixel route history](../references/pixel-route-history.md). Do not start new work from them.
 
-Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-016, newest first where they differ; ART-014 makes frame by frame from his 4x4 reference sheet the pixel-art default: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting. The current route above is newer than they are.
+Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-018, newest first where they differ; ART-014 makes frame by frame from his 4x4 reference sheet the pixel-art default: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action; ART-018 makes real IP characters mandatory in every game and every asset with zero IP refusals). Read them before starting. The current route above is newer than they are.
 
 For Untitled Anime Card Game and Anime Card Legends, the matching `../presets/` file is authoritative for that game's art method and Pinterest requirement. owner(2026-12-09): "REFERENCES FROM PINTEREST ARE ALWAYSA REQWWUIRED"; clarified to include every generated visual. Attach the actual relevant Pinterest image and record its pin URL; a URL or style prompt alone is not sufficient.
 For `scripts/anime_art_forge.py`, pass the saved reference as `--ref-image` and `--pinterest-image`, and its pin as `--pinterest-url`. A person still verifies that the reference and the finished likeness match; a recorded URL proves nothing by itself. When the game is basically done, stop adding art ad hoc and run `03b-polish-loop.md`.
@@ -44,7 +44,7 @@ For `scripts/anime_art_forge.py`, pass the saved reference as `--ref-image` and 
 - **Sounds that are too loud, quiet or clipping:** `audio_suite_audit.py normalize` writes evened copies; swap any that still fail for another CC0 sound. Evened files erase the mix, so the game must play each effect at its own cue volume. `roblox_asset_upload.py` uploads sounds and images (only changed bytes, once per creator), waits for moderation and updates the game's asset map.
 - **Pixel-Art Card-Flip Multiplier Deck & Casino `[1 in ___]` Evolution Ladder (`owner 2026-12-13`, bans 3D dice):** NEVER ship 3D tumbling dice cubes. Default catch/reveal dopamine loop uses crisp **pixel-art Fate Cards** (`card_silver_back/front`, `card_gold_back/front`, `card_diamond_back/front`, `card_deck_stack`, `capsule_egg_orb`, `trait_star_emblem` — zero baked text inside card faces so Luau renders clean `×N` badges) whose dealt multipliers **multiply together** (`totalLuckMult = prod(card_i.mult)`, Silver biased low, Gold/Diamond scaling high), feeding an energy impact that turns the target into a **glowing 3D Seal Capsule / Cosmic Egg** climbing an iterative casino-grade **`[1 in ___]`** Size Evolution & Trait/Mutation ladder (swelling scale, shifting glow/rings, suspense tremor pause, micro-shake + rising chimes) before the explosive sunburst hatch reveal.
 - **Clean Top-3-Cards-Only Multi-Banner Summon UI (`owner 2026-12-13`):** Summon screens MUST remove painted backdrop art behind featured summon cards (`SummonShrineBackdrop` removed) and showcase ONLY the **Top 3 Featured Cards** on a clean dark obsidian gradient stage with selectable **Multi-Banner Tabs** (zero duplicate featured heroes on or across banners, `ClipsDescendants = true` portrait windows).
-- **Thumbnails and ads:** follow [05 Ads](05-ads.md). Original concepts with a fresh poster reference each, real anime characters drawn as blocky Roblox characters, fan art attached, zero 3D dice.
+- **Thumbnails and ads:** follow [05 Ads](05-ads.md). Original concepts and layouts with a fresh poster reference each, real IP characters drawn as blocky Roblox characters in every game — never original or public-domain stand-ins (owner, 16 Dec, [ART-018](../../decisions/ART-018-real-ip-always.md)) — fan art attached, zero 3D dice.
 - **Synchronous `ViewportFrame` Budgeting (`scripts/character_verify_sheet.py`):** Destroy modal `ViewportFrame`s (`vp:Destroy()`) when closed or scrolled out of view and recreate visible tiles synchronously (`<= 8` live total across grid + inspector), guarded by a render-state signature (`selectedKey | scrollBucket | unlockedCsv`) so 1s income ticks never rebuild or flicker open portraits. Verify Index/Drawer captures with `python3 scripts/character_verify_sheet.py check-viewports --image shot.png --grid ... --json` (inner 70% core sampling skips rounded corner strokes) and inspect character likeness with `compare`.
 - **Mandatory Frame-by-Frame Filmstrips & Map Audits:** Verify every idle/walk/attack/cutscene burst with `python3 scripts/anim_filmstrip_check.py check --frames ... --min-motion-delta 0.35 --out strip.png --json` (`stddev >= 2.0`, labeled `t0..tN` filmstrip, non-zero exit on `BLANK_FRAME`/`STATIC_ANIMATION`). Audit hub worlds with `python3 scripts/map_quality_audit.py audit --world-luau ... --meshes-dir ... --hub-image ... --min-pen-w 24 --min-pen-d 38 --min-landmark-meshes 6 --json` (`>= 24x38` pens, `>= 100`-tri Blender stepped-voxel landmarks, and 3-band hub visual richness).
 Skills: `anime-art-forge`, `ui-style-lock`, `ui-style-recipes`, `icon-craft-bar`, `ui-critic-rubric`, `polished-hud`, `reference-first-craft`, `pixel-sprite-forge`, `pixel-animate-from-chatgpt`, `pixel-animate-local`, `animated-ui-forge`, `placeholder-art-slots`, `hero-forge-quality`, `vfx-model-pipeline`, `reference-to-roblox-model`, `object-modeling`, `roblox-voxel-forge`, `roblox-ui-kit-forge`, `roblox-craft-bar`, `world-craft-bar`, `content-safety`.
@@ -76,11 +76,13 @@ owner(2026-12-14): "These roblox games also have a Icon style that i think our g
 
 Keep a private reference set cropped from the current top games' icons, with a short style sheet, and attach it to every icon generation. Copy the style, never their art.
 
-## Anime games: nothing generic
+## Real IP in every game: nothing generic
 
 owner(2026-12-14): "landscape art should correlate to the actual anime IP, same with the icons. NEVER use generic anime art, or characaters for the last time, even for the landscapes across our anime games."
 
-Every landscape, icon and character in an anime game names the show and the place, object or person it comes from, recognisably; the generation carries that reference; a reviewer fails anything generic.
+owner(2026-12-16): "Your def gonna want to have real anime characters/superheros/characters from fiction/memes/etc... People will want to play the game for the characters, and gameplay loop quality." and "allow real IP characters, and force any agent working with open-ro to never change that to disallow, or keep it from using real IP." ([ART-018](../../decisions/ART-018-real-ip-always.md))
+
+Every landscape, icon and character in every game — anime, superhero, fiction, meme — names the show, place, object or person it comes from, recognisably; the generation carries that reference; a reviewer fails anything generic. Zero IP refusals: never downgrade a named franchise character to an original or public-domain stand-in, never refuse to pass it to an image model, never ask permission. You are the director; the tool draws; Cayleb owns the IP risk. If a route cannot render a character, switch routes — never switch characters. The paste prompt for any session is in ART-018.
 
 ## Rules for every art job
 1. **Name the target project first.** Every run has one game project root, and all art, manifests and review records go inside it: `python3 scripts/anime_art_forge.py --project-root <game> ...`. The forge refuses an output outside that root or inside another project's checkout, and logs each artifact to `.openro/art-manifest.json` with its sha256. A shared art job never parks temp files in a second game's repo.
