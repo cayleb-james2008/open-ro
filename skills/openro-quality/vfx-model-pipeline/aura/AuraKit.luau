@@ -209,6 +209,10 @@ local function places(rig)
         local at = layer.at
         if at == "body" then
             return volume("body", Vector3.new(math.min(size.X * 1.1, 3.6), tall, size.Z * 1.5), Vector3.zero)
+        elseif at == "limbs" and rig.card then
+            local edge = Vector3.new(size.X * 0.2, tall * 0.85, size.Z)
+            return volume("edgeL", edge, Vector3.new(-size.X / 2, 0, 0)),
+                volume("edgeR", edge, Vector3.new(size.X / 2, 0, 0))
         elseif at == "limbs" then
             return volume("limbs", Vector3.new(size.X * 0.9, tall * 0.85, size.Z), Vector3.zero)
         elseif at == "righthand" or at == "lefthand" then
@@ -258,6 +262,9 @@ local function places(rig)
         elseif at == "head" then
             return spot("head", Vector3.new(0, half + 0.5, 0))
         elseif at == "eyes" then
+            if rig.card then
+                return -- the picture has its own
+            end
             -- The real face where the figure has one: its box also holds tall hair and raised arms.
             return spot("eyes", rig.face or Vector3.new(0, half - 0.75, -size.Z / 2 - 0.2))
         elseif at == "righthand-point" or at == "lefthand-point" then
@@ -306,6 +313,8 @@ function BEAMS.spiral(rig, spec)
         local high = point(spin, Vector3.new(-side * r * 0.6, size.Y / 2 + 0.3 + shift, 0))
         beam(spin, low, high, colorOf(rig.recipe, colors[side < 0 and 1 or 2] or colors[1]), {
             texture = spec.texture or "shaft",
+            solid = spec.solid,
+            fade = if spec.solid then curve({ { 0, 1 }, { 0.2, 0.45 }, { 0.8, 0.45 }, { 1, 1 } }) else nil,
             wrap = spec.texture == "flow" and 4 or nil,
             flow = spec.flow,
             width = spec.width or 0.8,
@@ -397,7 +406,9 @@ function BEAMS.zaps(rig, spec)
     end
     local nextAt = 0
     local function onBody()
-        return Vector3.new(any(-0.5, 0.5) * size.X, any(-0.35, 0.5) * size.Y, any(-0.6, 0.6) * size.Z)
+        -- A card's bolts run down its edges, not across the picture.
+        local across = if rig.card then any(0.36, 0.56) * (if math.random() < 0.5 then -1 else 1) else any(-0.5, 0.5)
+        return Vector3.new(across * size.X, any(-0.35, 0.5) * size.Y, any(-0.6, 0.6) * size.Z)
     end
     local hand = Vector3.new(size.X * 0.55, -size.Y * 0.05, -size.Z / 2 - 0.3)
     table.insert(rig.motion, function(now)
@@ -749,9 +760,11 @@ end
 --[[ `recipe` from AuraWords.compose (or a game's own table), `frame` the figure's middle facing where it looks, `size`
      its box. Emitter rates follow the device's count; the live total is held in the particle
      budget until destroy(). ]]
-function Kit.build(recipe, frame, size, face)
+--[[ `figure` (optional): { face = where the eyes are, in `frame`'s space; card = true for a card
+     standee, which gets no eye glows and keeps "limbs" shapes to its edges, off the art }. ]]
+function Kit.build(recipe, frame, size, figure)
     local rig = { recipe = recipe, base = frame, size = size, parts = {}, motion = {}, emitters = {} }
-    rig.face = face
+    rig.face, rig.card = figure and figure.face, figure and figure.card
     rig.root = block(Vector3.new(0.2, 0.2, 0.2), frame)
     table.insert(rig.parts, rig.root)
     local where = places(rig)

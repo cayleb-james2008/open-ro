@@ -85,6 +85,10 @@ The sentence "A green telekinetic glow coils around her, broken rocks orbit her 
 
 ![The aura built from the sentence](../references/aura-from-words.png)
 
+## Card pictures and the flat card aura
+
+A character that stands as its card picture (no model yet) passes `{ card = true }` to `Kit.build`: no eye glows, and limb lightning runs down the card's edges instead of across the art. The same motif drawn flat round a card (a pull or evolve screen) has to reach past the card: fire stands behind its lower corners and rises above it, rings and glows are wider than the card, spheres are lit orbs rather than flat discs. A shape the card's size sits hidden behind it.
+
 ## What the judge rounds taught
 
 A fresh judge compared each aura with the card and a show frame. What failed:
