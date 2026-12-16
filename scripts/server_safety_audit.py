@@ -125,6 +125,7 @@ class Source:
                 stack.append((v, i))
             elif v in ("end", "until") and stack:
                 ends[stack.pop()[1]] = i
+        self.expr_branch = expr_branch
         return ends
 
     def _func(self, i: int):
@@ -159,6 +160,30 @@ class Source:
             elif v == "," and depth == 0:
                 first = True
         return Func(self, name, tuple(params), i, (close + 1, self.ends[i]))
+
+    def dead_branches(self, lo: int, hi: int, flags: dict) -> set:
+        """Positions that `if flag then` / `if not flag then` cannot reach when the caller passed a literal."""
+        t, dead = self.toks, set()
+        for i in range(lo, hi):
+            if t[i].v != "if" or i not in self.ends:
+                continue
+            negated = t[i + 1].v == "not"
+            name = i + 2 if negated else i + 1
+            if t[name].v not in flags or t[name + 1].v != "then":
+                continue
+            other, k, end = None, name + 2, self.ends[i]
+            while k < end and other is None:
+                if k in self.ends:  # a nested block has its own else
+                    k = self.ends[k]
+                elif t[k].v in ("else", "elseif") and k not in self.expr_branch:
+                    other = k
+                k += 1
+            if flags[t[name].v] != negated:  # the condition holds: only the first branch runs
+                if other is not None:
+                    dead.update(range(other, end))
+            else:
+                dead.update(range(name + 2, end if other is None else other))
+        return dead
 
     def closer(self, i: int) -> int:
         return self.pair.get(i, self.n - 1)
@@ -386,9 +411,10 @@ class Place:
                 if not other[:1].isdigit():  # compared with a value the server holds, not a literal
                     trace.server_capped |= paths
 
-    def walk(self, func: Func, taint: dict, trace: Trace, depth: int) -> None:
+    def walk(self, func: Func, taint: dict, trace: Trace, depth: int, flags: dict = None) -> None:
         s, t = func.file, func.file.toks
-        key = (s.rel, func.start, tuple(sorted((n, tuple(sorted(p))) for n, p in taint.items())))
+        flags = flags or {}
+        key = (s.rel, func.start, tuple(sorted((n, tuple(sorted(p))) for n, p in taint.items())), tuple(sorted(flags.items())))
         if depth > MAX_DEPTH or key in trace.seen or not taint:
             return
         trace.seen.add(key)
@@ -402,7 +428,11 @@ class Place:
             else:
                 taint.pop(name, None)
 
+        reassigned = {t[k].v for k in range(lo, end) if t[k + 1].v == "="}
+        dead = s.dead_branches(lo, end, {n: v for n, v in flags.items() if n not in reassigned})
         for i in range(lo, end):
+            if i in dead:
+                continue
             v = t[i].v
             if v == "local" and t[i + 1].v != "function":
                 names, j = [], i + 1
@@ -519,7 +549,9 @@ class Place:
         targets = self.callbacks(s, i, callee) or self.resolve(s, callee, root)
         for func in targets:
             mapped = {name: passed[n] for n, name in enumerate(func.params) if n < len(passed) and passed[n]}
-            self.walk(func, mapped, trace, depth + 1)
+            flags = {name: t[args[n][0]].v == "true" for n, name in enumerate(func.params)
+                     if n < len(args) and args[n][1] == args[n][0] + 1 and t[args[n][0]].v in ("true", "false", "nil")}
+            self.walk(func, mapped, trace, depth + 1, flags)
         if not targets and GRANT_CALL.match(callee):
             trace.credits.append((s, i, callee + "()", set().union(*passed), "call"))
 

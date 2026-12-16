@@ -97,5 +97,19 @@ end)
     assert codes(tmp_path, main=helper) == []
 
 
+@pytest.mark.parametrize("flag, expected", [("true", []), ("false", ["CLIENT_AMOUNT"]), ("data.isSet", ["CLIENT_AMOUNT"])])
+def test_a_branch_a_literal_flag_rules_out_is_not_judged(tmp_path, flag, expected):
+    server = """local function bump(data, amount, isSet)
+    if isSet then
+        data.coins = math.max(data.coins, amount)
+    else
+        data.coins += amount
+    end
+end
+""" + HANDLER % ("local world = payload.world\n    if world < 1 or world > data.highestWorld then return end\n    "
+                 "bump(data, world, %s)" % flag)
+    assert codes(tmp_path, main=server) == expected
+
+
 def test_nothing_scanned_is_not_a_pass(tmp_path):
     assert audit.audit(tmp_path)["ok"] is False
