@@ -41,6 +41,16 @@ end
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 
+-- Shapes that lie on the floor at "feet" rather than facing the camera (facing it, a ring stands
+-- up as a hoop that reaches into the next stand).
+local FLOOR = { ring = true, crack = true, swirl = true, rune = true, rings = true, disc = true }
+-- The widest one particle may be: stands are 7.6 studs apart.
+local WIDEST = 7.2
+
+local function sizeOf(layer)
+    return math.min(layer.size, WIDEST)
+end
+
 local function colorOf(recipe, c)
     if c == "a" then
         return Color3.fromRGB(recipe.a[1], recipe.a[2], recipe.a[3])
@@ -112,7 +122,8 @@ local function emitterFor(layer, parent, color, rate)
     if asset == "" then
         return nil
     end
-    local size, life = layer.size, layer.life
+    local size, life = sizeOf(layer), layer.life
+    local flat = layer.flat or (layer.at == "feet" and FLOOR[layer.sheet or layer.texture]) or false
     local item = Instance.new("ParticleEmitter")
     item.Name = layer.sheet or layer.texture
     item.Texture = asset
@@ -157,7 +168,7 @@ local function emitterFor(layer, parent, color, rate)
     elseif layer.sheet == "bolt" then
         item.Rotation = NumberRange.new(-35, 35)
     end
-    if layer.flat then
+    if flat then
         item.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
         if (layer.speed or 0) == 0 then
             item.Speed = NumberRange.new(0.001)
@@ -209,7 +220,7 @@ local function places(rig)
         elseif at == "back" then
             if layer.sheet == "kiflame" or layer.sheet == "flame" then
                 -- The flame's foot sits at the figure's feet whatever its size.
-                return spot("back" .. layer.size, Vector3.new(0, -half + layer.size * 0.42, 0.3))
+                return spot("back" .. layer.size, Vector3.new(0, -half + sizeOf(layer) * 0.42, 0.3))
             end
             return spot("back", Vector3.new(0, 0.2, 0.4))
         elseif at == "front" then
@@ -218,6 +229,9 @@ local function places(rig)
             return spot("head", Vector3.new(0, half + 0.5, 0))
         elseif at == "eyes" then
             return spot("eyes", Vector3.new(0, half - 0.75, -size.Z / 2 - 0.2))
+        elseif at == "righthand-point" or at == "lefthand-point" then
+            local side = if at == "righthand-point" then 1 else -1
+            return spot(at, Vector3.new(side * size.X * 0.55, -size.Y * 0.05, -size.Z / 2 - 0.3))
         end
         return spot("glow", Vector3.zero)
     end
@@ -228,7 +242,7 @@ local function beam(parent, a0, a1, color, opts)
     item.Name = opts.name or "VfxBeam"
     item.Attachment0, item.Attachment1 = a0, a1
     item.Color = ColorSequence.new(color)
-    item.Texture = image(opts.texture or "shaft")
+    item.Texture = if opts.solid then "" else image(opts.texture or "shaft")
     item.TextureMode = if opts.wrap then Enum.TextureMode.Wrap else Enum.TextureMode.Stretch
     item.TextureLength = opts.wrap or 1
     item.TextureSpeed = opts.flow or 0
@@ -253,11 +267,12 @@ function BEAMS.spiral(rig, spec)
     local size = rig.size
     local spin = block(Vector3.new(0.2, 0.2, 0.2), rig.base)
     table.insert(rig.parts, spin)
-    local r = math.max(size.X, size.Z) * 0.75
+    local r = math.min(2.2, math.max(size.X, size.Z) * 0.7)
     local colors = palette(spec.c)
     for side = -1, 1, 2 do
-        local low = point(spin, Vector3.new(side * r, -size.Y / 2, 0))
-        local high = point(spin, Vector3.new(-side * r * 0.6, size.Y / 2 + 0.3, 0))
+        local shift = spec.shift or 0
+        local low = point(spin, Vector3.new(side * r, -size.Y / 2 + shift, 0))
+        local high = point(spin, Vector3.new(-side * r * 0.6, size.Y / 2 + 0.3 + shift, 0))
         beam(spin, low, high, colorOf(rig.recipe, colors[side < 0 and 1 or 2] or colors[1]), {
             texture = spec.texture or "shaft",
             wrap = spec.texture == "flow" and 4 or nil,
@@ -265,8 +280,8 @@ function BEAMS.spiral(rig, spec)
             width = spec.width or 0.8,
             width1 = (spec.width or 0.8) * 0.5,
             glow = spec.glow,
-            curve0 = side * r * 2.2,
-            curve1 = -side * r * 2.2,
+            curve0 = side * r * 1.5,
+            curve1 = -side * r * 1.5,
             segments = 18,
         })
     end
@@ -278,6 +293,7 @@ end
 
 -- Tails of power fanned behind, waving.
 function BEAMS.tails(rig, spec)
+    local sway = math.pi * 2 / (spec.period or 2.9)
     local size = rig.size
     local root = rig.root
     local base = point(root, Vector3.new(0, -size.Y * 0.2, 0.7), "VfxTailBase")
@@ -285,11 +301,22 @@ function BEAMS.tails(rig, spec)
     local tips = {}
     for index = 1, count do
         local angle = math.rad(-80 + 160 * (index - 0.5) / count)
-        local reach = size.Y * (0.95 + 0.15 * (index % 2))
+        local reach = math.min(3.4, size.Y * (0.95 + 0.15 * (index % 2)))
         local at = Vector3.new(math.sin(angle) * reach, math.cos(angle) * reach - size.Y * 0.15, 1.4)
         local tip = point(root, at, "VfxTail")
+        if spec.core then
+            beam(root, base, tip, colorOf(rig.recipe, spec.core), {
+                width = (spec.width or 0.4) * 0.35,
+                width1 = (spec.width1 or 1.5) * 0.35,
+                curve0 = math.sin(angle) * 1.5,
+                curve1 = -math.sin(angle) * 2,
+                glow = 0.5,
+                z = 0.3,
+            })
+        end
         beam(root, base, tip, colorOf(rig.recipe, spec.c or "a"), {
             texture = spec.texture or "wisp",
+            solid = spec.solid,
             wrap = spec.texture == "flow" and 3 or nil,
             flow = spec.texture == "flow" and 0.8 or nil,
             width = spec.width or 0.4,
@@ -303,8 +330,8 @@ function BEAMS.tails(rig, spec)
     end
     table.insert(rig.motion, function(now)
         for _, entry in tips do
-            local sway = math.sin(now * 2.2 + entry.phase) * 0.55
-            entry.tip.Position = entry.at + Vector3.new(sway, math.sin(now * 1.6 + entry.phase) * 0.3, 0)
+            local side = math.sin(now * sway + entry.phase) * 0.6
+            entry.tip.Position = entry.at + Vector3.new(side, math.sin(now * sway * 0.7 + entry.phase) * 0.35, 0)
         end
     end)
 end
@@ -341,18 +368,25 @@ function BEAMS.zaps(rig, spec)
     local function onBody()
         return Vector3.new(any(-0.5, 0.5) * size.X, any(-0.35, 0.5) * size.Y, any(-0.6, 0.6) * size.Z)
     end
+    local hand = Vector3.new(size.X * 0.55, -size.Y * 0.05, -size.Z / 2 - 0.3)
     table.insert(rig.motion, function(now)
         if now < nextAt then
             return
         end
         nextAt = now + (if Kit.still then 0.5 else 0.08)
         for index, bolt in bolts do
-            bolt.a.Position = onBody()
-            if index % 3 == 0 then
-                bolt.b.Position = onBody()
-            else
+            if spec.from == "hand" then
+                bolt.a.Position = hand
                 local angle = any(0, math.pi * 2)
-                local out = any(1.8, 3.4)
+                local out = any(1.2, size.Y * 0.8)
+                bolt.b.Position = hand
+                    + Vector3.new(math.clamp(math.cos(angle) * out, -2.4, 2.4), math.sin(angle) * out, any(-0.8, 0.8))
+            elseif spec.hug or index % 3 == 0 then
+                bolt.a.Position, bolt.b.Position = onBody(), onBody()
+            else
+                bolt.a.Position = onBody()
+                local angle = any(0, math.pi * 2)
+                local out = any(1.6, 3.2)
                 bolt.b.Position = Vector3.new(math.cos(angle) * out, -size.Y / 2 + 0.2, math.sin(angle) * out)
             end
             local on = math.random() > 0.2
@@ -369,51 +403,136 @@ function BEAMS.zaps(rig, spec)
     end)
 end
 
--- Straight cuts flashing across the figure, gone as fast as they came.
+-- Thick cuts flashing across the figure all at once, gone as fast as they came.
 function BEAMS.cuts(rig, spec)
     local size = rig.size
     local root = rig.root
     local core = colorOf(rig.recipe, spec.c or "w")
-    local edge = colorOf(rig.recipe, spec.edge or "d")
+    local edge = colorOf(rig.recipe, spec.edge or "a")
     local cuts = {}
-    for index = 1, spec.n or 4 do
+    for index = 1, spec.n or 5 do
         local a = point(root, Vector3.zero, "VfxCutA")
         local b = point(root, Vector3.zero, "VfxCutB")
-        local flash = curve({ { 0, 1 }, { 0.5, 0 }, { 1, 1 } })
+        local taper = curve({ { 0, 1 }, { 0.15, 0 }, { 0.85, 0 }, { 1, 1 } })
         cuts[index] = {
             a = a,
             b = b,
             beams = {
-                beam(root, a, b, edge, { width = 0.45, segments = 2, glow = 0, fade = flash }),
-                beam(root, a, b, core, { width = 0.14, segments = 2, glow = 1, fade = flash, z = 0.2 }),
+                beam(root, a, b, edge, { solid = true, width = 0.55, segments = 2, glow = 0.3, fade = taper }),
+                beam(root, a, b, core, { solid = true, width = 0.2, segments = 2, glow = 1, fade = taper, z = 0.3 }),
             },
         }
     end
-    local nextAt, turn = 0, 0
+    local every = spec.every or 0.8
+    local last = -1
     table.insert(rig.motion, function(now)
-        if now < nextAt then
-            return
-        end
-        nextAt = now + (if Kit.still then 0.6 else 0.07)
-        turn += 1
-        for index, cut in cuts do
-            local shown = (index + turn) % 3 ~= 0
-            if shown then
+        local beat = math.floor(now / every)
+        local shown = now % every < (if Kit.still then 0.3 else 0.14)
+        if shown and beat ~= last then
+            last = beat
+            for _, cut in cuts do
                 local centre = Vector3.new(
-                    (math.random() - 0.5) * size.X * 2,
-                    (math.random() - 0.4) * size.Y,
-                    -size.Z * 0.5 - 0.3 + math.random() * size.Z
+                    (math.random() - 0.5) * size.X * 0.9,
+                    (math.random() - 0.45) * size.Y * 0.8,
+                    -size.Z / 2 - 0.4
                 )
                 local angle = math.random() * math.pi
-                local half = 1.4 + math.random() * 1.6
+                local half = 1.2 + math.random() * 1.2
                 local along = Vector3.new(math.cos(angle) * half, math.sin(angle) * half, 0)
                 cut.a.Position, cut.b.Position = centre - along, centre + along
             end
+        end
+        for _, cut in cuts do
             for _, item in cut.beams do
                 item.Enabled = shown
             end
         end
     end)
+end
+
+-- A ribbon of steam arched behind the shoulders, waving (a cloud robe).
+function BEAMS.ribbon(rig, spec)
+    local size = rig.size
+    local root = rig.root
+    local color = colorOf(rig.recipe, spec.c or "a")
+    local function upward(position, name)
+        local item = point(root, position, name)
+        item.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
+        return item
+    end
+    local reach = math.min(3, size.X * 0.75)
+    local from = upward(Vector3.new(-reach, 0, 0.6), "VfxRibbonA")
+    local to = upward(Vector3.new(reach, 0, 0.6), "VfxRibbonB")
+    local arches = {
+        beam(
+            root,
+            from,
+            to,
+            color,
+            { width = 1.1, segments = 24, glow = 0.35, texture = "flow", wrap = 3, flow = 0.9 }
+        ),
+        beam(root, from, to, WHITE, { width = 0.4, segments = 24, glow = 0.7, z = 0.2 }),
+    }
+    local rise = size.Y * 0.75
+    table.insert(rig.motion, function(now)
+        for index, arch in arches do
+            local wave = if Kit.still then 0 else math.sin(now * 2.2 + index) * 0.5
+            arch.CurveSize0, arch.CurveSize1 = rise + wave, -(rise - wave)
+        end
+    end)
+end
+
+-- Two spheres drawn from the hands into one (Red and Blue into Hollow Purple), then gone.
+function BEAMS.merge(rig, spec)
+    local size = rig.size
+    local root = rig.root
+    local every = spec.every or 2
+    local function sphere(name, color, at, scale)
+        local holder = point(root, at, name)
+        local parts = {}
+        for _, layer in
+            {
+                { texture = "disc", size = scale, color = color, glow = 0.4, clear = 0.15 },
+                { texture = "mote", size = scale * 0.55, color = WHITE, glow = 1, clear = 0 },
+                { texture = "mote", size = scale * 2, color = color, glow = 0.8, clear = 0.45 },
+            }
+        do
+            local item = emitterFor({
+                at = "orb",
+                texture = layer.texture,
+                size = layer.size,
+                life = 0.14,
+                glow = layer.glow,
+                clear = layer.clear,
+            }, holder, layer.color, 16)
+            table.insert(parts, item)
+        end
+        return { holder = holder, parts = parts }
+    end
+    local hands = Vector3.new(size.X * 0.7, -size.Y * 0.05, -size.Z / 2 - 0.4)
+    local middle = Vector3.new(0, -size.Y * 0.02, -size.Z / 2 - 0.9)
+    local red = sphere("VfxMergeRed", colorOf(rig.recipe, spec.b or "b"), hands, 0.8)
+    local blue = sphere("VfxMergeBlue", colorOf(rig.recipe, spec.a or "a"), hands * Vector3.new(-1, 1, 1), 0.8)
+    local purple = sphere("VfxMergePurple", colorOf(rig.recipe, spec.c or { 165, 70, 255 }), middle, 1.8)
+    local function show(ball, on)
+        for _, item in ball.parts do
+            item.Enabled = on
+        end
+    end
+    table.insert(rig.motion, function(now)
+        local t = now % every
+        local coming = t < every * 0.45
+        local whole = t >= every * 0.45 and t < every * 0.9
+        show(red, coming)
+        show(blue, coming)
+        show(purple, whole)
+        if coming then
+            local k = (t / (every * 0.45)) ^ 2
+            red.holder.Position = hands:Lerp(middle, k)
+            blue.holder.Position = (hands * Vector3.new(-1, 1, 1)):Lerp(middle, k)
+        end
+    end)
+    return 6
 end
 
 -- A ribcage of light curving round the chest (the first stage of a Susanoo).
@@ -474,14 +593,14 @@ local function orbit(rig, spec, rate)
     local radius = spec.radius or 2.6
     local colors = palette(spec.c)
     local orb = spec.orb or 0.8
-    local balls = {}
+    local balls, pulls = {}, {}
     for index = 1, count do
         local color = colorOf(rig.recipe, colors[(index - 1) % #colors + 1])
         local angle = (index - 1) / count * math.pi * 2
         local at = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
         if spec.behind then
-            local arc = math.rad(-110 + 220 * (index - 0.5) / count)
-            at = Vector3.new(math.sin(arc) * radius, math.cos(arc) * radius * 0.85, 1.1)
+            local arc = math.rad(-115 + 230 * (index - 0.5) / count)
+            at = Vector3.new(math.sin(arc) * radius, math.cos(arc) * radius * 0.85, 0.9)
         end
         local holder = point(ring, at, "VfxOrb")
         local layer = {
@@ -498,13 +617,55 @@ local function orbit(rig, spec, rate)
                 layer.glow = 0.2
                 layer.life = 0.5
             end
+        elseif spec.tex == "sphere" then
+            layer.texture, layer.glow, layer.clear = "disc", 0.4, 0.1
         else
             layer.texture = spec.tex or "mote"
-            if spec.tex == "shard" or spec.tex == "leaf" or spec.tex == "petal" then
+            if spec.tex == "shard" or spec.tex == "leaf" or spec.tex == "petal" or spec.tex == "rock" then
                 layer.turn = 120
             end
+            if spec.tex == "rock" then
+                layer.glow = 0
+            end
+        end
+        if spec.rim then
+            emitterFor(
+                { at = "orb", texture = "disc", size = orb * 1.35, life = 0.16, glow = 0.7, clear = 0.1 },
+                holder,
+                colorOf(rig.recipe, spec.rim),
+                14 * rate
+            )
+            layer.z = 0.3
         end
         emitterFor(layer, holder, color, 14 * rate)
+        if spec.tex == "sphere" then
+            emitterFor(
+                { at = "orb", texture = "mote", size = orb * 0.55, life = 0.16, glow = 1, clear = 0, z = 0.3 },
+                holder,
+                WHITE,
+                14 * rate
+            )
+            emitterFor(
+                { at = "orb", texture = "mote", size = orb * 2.1, life = 0.16, glow = 0.8, clear = 0.45 },
+                holder,
+                color,
+                10 * rate
+            )
+        end
+        if spec.pull then
+            -- Thin streaks sucked into the sphere.
+            for _ = 1, 4 do
+                local out = point(ring, at, "VfxPullFrom")
+                local thread = beam(ring, out, holder, color, {
+                    width = 0.02,
+                    width1 = 0.18,
+                    segments = 2,
+                    glow = 0.9,
+                    fade = curve({ { 0, 1 }, { 1, 0.15 } }),
+                })
+                table.insert(pulls, { from = out, to = holder, thread = thread, reach = orb * 1.8 })
+            end
+        end
         if spec.rings then
             emitterFor(
                 { at = "orb", texture = "rings", size = orb * 2.2, life = 0.6, clear = 0.45, glow = 0.8 },
@@ -513,7 +674,7 @@ local function orbit(rig, spec, rate)
                 3 * rate
             )
         end
-        if not spec.behind and not spec.dark then
+        if not spec.behind and not spec.dark and spec.tex ~= "rock" and not spec.pull then
             local top = point(ring, at + Vector3.new(0, orb * 0.28, 0), "VfxTrailTop")
             local foot = point(ring, at - Vector3.new(0, orb * 0.28, 0), "VfxTrailFoot")
             local trail = Instance.new("Trail")
@@ -531,10 +692,22 @@ local function orbit(rig, spec, rate)
     end
     local speed = spec.speed or 2
     local lift = spec.lift or 0
+    local nextPull = 0
     table.insert(rig.motion, function(now)
         local turn = if Kit.still then 0 else now * speed
+        if now >= nextPull then
+            nextPull = now + 0.09
+            for _, pull in pulls do
+                local angle = math.random() * math.pi * 2
+                local offset = Vector3.new(math.cos(angle), math.sin(angle), math.random() - 0.5) * pull.reach
+                pull.from.Position = pull.to.Position + offset
+            end
+        end
         if spec.behind then
-            ring.CFrame = rig.base * CFrame.new(0, math.sin(now * 1.3) * 0.25, 0)
+            -- A slow turn of the arc behind the back.
+            ring.CFrame = rig.base
+                * CFrame.new(0, math.sin(now * 1.3) * 0.25, 0)
+                * CFrame.Angles(0, 0, if Kit.still then 0 else math.sin(now * speed) * 0.35)
         else
             ring.CFrame = rig.base
                 * CFrame.new(0, lift + math.sin(now * 1.7) * 0.3, 0)
@@ -544,7 +717,7 @@ local function orbit(rig, spec, rate)
     return count * 2
 end
 
---[[ `recipe` from AuraWords.compose (or AuraKit's own format), `frame` the figure's middle facing where it looks, `size`
+--[[ `recipe` from AuraConfig.recipe, `frame` the figure's middle facing where it looks, `size`
      its box. Emitter rates follow the device's count; the live total is held in the particle
      budget until destroy(). ]]
 function Kit.build(recipe, frame, size)
@@ -555,16 +728,22 @@ function Kit.build(recipe, frame, size)
     local rate = Kit.rate * (recipe.scale or 1)
     local live = 0
     for _, layer in recipe.layers do
-        local item = emitterFor(layer, where(layer), colorOf(recipe, layer.c), layer.rate * rate)
-        if item then
-            table.insert(rig.emitters, item)
-            live += layer.rate * rate * layer.life
+        local spots = { where(layer) }
+        if layer.at == "hands" then
+            spots = { where({ at = "righthand-point" }), where({ at = "lefthand-point" }) }
+        end
+        for _, spot in spots do
+            local item = emitterFor(layer, spot, colorOf(recipe, layer.c), layer.rate * rate / #spots)
+            if item then
+                table.insert(rig.emitters, item)
+                live += layer.rate / #spots * rate * layer.life
+            end
         end
     end
     local beams = recipe.beams
     for _, spec in if beams and beams.kind then { beams } else beams or {} do
         if BEAMS[spec.kind] then
-            BEAMS[spec.kind](rig, spec)
+            live += BEAMS[spec.kind](rig, spec) or 0
         end
     end
     local circling = recipe.orbit

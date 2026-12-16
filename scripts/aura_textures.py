@@ -465,6 +465,17 @@ def rings():
     return guard(out)
 
 
+def rock():
+    """A broken chunk of rock: an uneven polygon with two lit faces."""
+    x, y, _ = canvas(256)
+    outline = [(-88, -20), (-40, -86), (34, -70), (92, -24), (70, 52), (8, 90), (-62, 62)]
+    d = poly(x, y, outline)
+    top = poly(x, y, [(-88, -20), (-40, -86), (34, -70), (10, -6), (-40, 4)])
+    side = poly(x, y, [(34, -70), (92, -24), (70, 52), (10, -6)])
+    shade = np.where(top < 0, 1.0, np.where(side < 0, 0.62, 0.42))
+    return guard(soft(d, 2) * shade)
+
+
 SINGLES = {
     "mote": mote,
     "spark": spark,
@@ -486,6 +497,7 @@ SINGLES = {
     "wisp": wisp,
     "flow": flow,
     "rings": rings,
+    "rock": rock,
 }
 
 

@@ -252,15 +252,15 @@ shape("sand", "sand dust dunes", { 205, 170, 110 }, function(c, accent)
         L("feet", "swirl", accent, 0.8, 1.5, 7, { turn = 140, glow = 0.3 }),
     }, { kind = "spiral", c = c, texture = "flow", flow = 2.4, width = 1, glow = 0.15 }
 end)
-shape("debris", "rocks rock stones stone rubble debris pebbles boulders", { 130, 110, 90 }, function(c, _, say)
+shape("debris", "rocks rock stones stone rubble debris pebbles boulders", { 120, 105, 92 }, function(c, _, say)
     local circling = say.motion.orbit
     return {
-        L("rise", "shard", c, 1.8, 1.2, 0.45, { speed = 1.8, lift = -1, spread = 35, turn = 90, glow = 0 }),
+        L("rise", "rock", c, 1.8, 1.2, 0.5, { speed = 1.8, lift = -1, spread = 35, turn = 90, glow = 0 }),
         L("feet", "*puff", lighter(c, 0.3), 1, 1, 2.6, { clear = 0.6, glow = 0 }),
         L("feet", "*crack", c, 0.6, 1.2, 5.5, { glow = 0 }),
     },
         nil,
-        circling and { n = 7, radius = 2.8, speed = 1.3, c = c, tex = "shard", orb = 0.7, lift = 0.4 } or nil
+        circling and { n = 10, radius = 2.6, speed = 2.1, c = c, tex = "rock", orb = 0.55, lift = -0.4 } or nil
 end)
 shape("wind", "wind gust tornado whirlwind air breeze gale", { 215, 240, 255 }, function(c, accent)
     return {
@@ -309,17 +309,17 @@ shape("orbs", "orb orbs sphere spheres ball balls", nil, function(c, accent, say
 end)
 shape("rings", "ring rings ripple ripples shockwave shockwaves pulse pulses distortion", nil, function(c, _, say)
     if say.place == "hands" then
-        return { L("front", "rings", c, 2, 0.7, 4.5, { clear = 0.2, glow = 0.8 }) }
+        return { L("hands", "rings", c, 3, 0.6, 2.6, { clear = 0.15, glow = 0.8 }) }
     end
     return {
-        L("feet", "rings", c, 1.6, 0.8, 7.5, { flat = true, glow = 0.7 }),
-        L("back", "rings", c, 1, 1.2, 6.5, { clear = 0.4, z = -1.1, glow = 0.7 }),
+        L("feet", "rings", c, 1.6, 0.8, 6.5, { flat = true, glow = 0.7 }),
+        L("back", "rings", c, 1, 1.2, 6, { clear = 0.4, z = -1.1, glow = 0.7 }),
     }
 end)
 shape("slashes", "slash slashes blade blades sword swords claws slicing", { 230, 235, 255 }, function(c, accent)
     return {
         L("body", "*slash", c, 2.6, 0.22, 4.8, { turn = 90, glow = 0.6 }),
-        L("body", "*twinkle", accent, 2, 0.5, 1),
+        L("body", "mote", accent, 2, 0.5, 0.42),
         L("feet", "*crack", c, 0.6, 1.2, 5.5),
     }
 end)
@@ -342,31 +342,34 @@ shape("ribs", "ribs ribcage skeleton susanoo", { 140, 90, 255 }, function(c)
     return { L("feet", "*ring", c, 1, 1.2, 7, { glow = 0.5 }) }, { kind = "ribs", c = c, n = 4 }
 end)
 shape("threads", "thread threads string strings web webs webbing", { 240, 240, 255 }, function(c)
-    return { L("body", "*twinkle", c, 2.4, 0.6, 0.85) }, { kind = "web", c = c, n = 7 }
+    return { L("body", "mote", c, 2.4, 0.6, 0.36) }, { kind = "web", c = c, n = 7 }
 end)
 shape(
     "light",
     "light rays holy divine radiant radiance halo sunlight glow telekinetic psychic",
     { 255, 235, 150 },
     function(c, _, say)
+        local coiling = say.motion.spiral or say.motion.orbit
         local layers = {
-            L("glow", "mote", c, 2, 1, 6.5, { clear = 0.5 }),
-            L("back", "rays", c, 0.6, 2.4, 9, { turn = 16, clear = 0.55 }),
-            L("rise", "mote", c, 4, 1.3, 0.32, { speed = 1.5 }),
-            L("feet", "*ring", c, 0.8, 1.25, 6.5, { glow = 0.6 }),
+            L("rise", "mote", c, 6, 1.3, 0.28, { speed = 1.5 }),
+            L("feet", "*ring", c, 0.8, 1.25, 6, { glow = 0.6 }),
         }
+        if not coiling then
+            table.insert(layers, L("glow", "mote", c, 2, 1, 6, { clear = 0.55 }))
+        end
+        if say.rays then
+            table.insert(layers, L("back", "rays", c, 0.6, 2.4, 7, { turn = 16, clear = 0.55 }))
+        end
         if say.halo then
             table.insert(layers, L("head", "*ring", c, 1.2, 1, 2.4, { flat = true, glow = 0.8 }))
         end
-        local beams = (say.motion.spiral or say.motion.orbit)
-                and { kind = "spiral", c = c, texture = "wisp", flow = 1.6, width = 1.3 }
-            or nil
+        local beams = coiling and { kind = "spiral", c = c, texture = "wisp", flow = 1.6, width = 1.3 } or nil
         return layers, beams
     end
 )
 shape("cosmic", "stars star cosmic galaxy space nebula universe", { 110, 80, 220 }, function(c, accent)
     return {
-        L("body", "*twinkle", { 255, 255, 255 }, 3.5, 0.8, 0.75),
+        L("body", "mote", { 255, 255, 255 }, 3.5, 0.8, 0.32),
         L("back", "*puff", c, 1.2, 2, 4.2, { clear = 0.5, z = -1.1, glow = 0.35 }),
         L("feet", "swirl", c, 0.7, 1.8, 6.5, { turn = 50, glow = 0.6 }),
     },
@@ -410,7 +413,7 @@ swarm("bats", "bats bat", { 40, 36, 60 }, "bat", 0.8, 4)
 shape("bubbles", "bubbles bubble", { 160, 220, 255 }, function(c)
     return {
         L("rise", "bubble", c, 4.5, 1.7, 0.7, { speed = 1.8, spread = 14, glow = 0.45 }),
-        L("body", "*twinkle", { 255, 255, 255 }, 1.5, 0.7, 0.8),
+        L("body", "mote", { 255, 255, 255 }, 1.5, 0.7, 0.34),
         L("feet", "*ring", c, 0.8, 1.25, 6.5, { glow = 0.3 }),
     }
 end)
@@ -436,10 +439,10 @@ shape("pixels", "pixel pixels digital glitch data tech hologram", { 60, 230, 220
     }
 end)
 shape("glints", "sparkle sparkles glitter stardust twinkles glints sparks shimmer", { 255, 255, 255 }, function(c)
-    return { L("body", "*twinkle", c, 3, 0.8, 0.95), L("body", "mote", c, 4, 1.3, 0.22, { speed = 0.7, lift = 0.8 }) }
+    return { L("body", "mote", c, 3, 0.8, 0.40), L("body", "mote", c, 4, 1.3, 0.22, { speed = 0.7, lift = 0.8 }) }
 end)
 shape("eyes", "eye eyes", { 255, 60, 60 }, function(c)
-    return { L("eyes", "*twinkle", c, 2, 0.55, 1) }
+    return { L("eyes", "mote", c, 2, 0.55, 0.42) }
 end)
 shape("blasts", "explosion explosions blast blasts exploding detonations", { 255, 150, 30 }, function(c, accent)
     return {
@@ -484,6 +487,7 @@ local function hear(clause)
         place = nil,
         many = false,
         halo = false,
+        rays = false,
     }
     local shade, pending = 0, {}
     local words = {}
@@ -522,6 +526,9 @@ local function hear(clause)
                 and not (part == "dark" and AuraWords.colours[words[index + 1] or ""])
             then
                 table.insert(found.shapes, wordShape[part])
+            end
+            if part == "rays" then
+                found.rays = true
             end
             if part == "halo" then
                 found.halo = true
@@ -569,6 +576,7 @@ function AuraWords.compose(sentence, level)
                     last.motion[key] = true
                 end
                 last.halo = last.halo or found.halo
+                last.rays = last.rays or found.rays
             end
             for _, colour in found.colours do
                 table.insert(waiting, colour)

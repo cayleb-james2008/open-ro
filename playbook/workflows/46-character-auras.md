@@ -15,7 +15,8 @@ Tools: [`AuraWords.luau`](../../skills/openro-quality/vfx-model-pipeline/aura/Au
 1. **A shape of power, never an icon.** Flames that lick up, arcs that hug the body, spheres that circle, ribbons that flow, ghost wraps. No floating hearts, notes, paws or skulls.
 2. **Match the source.** Colour, shape, motion and timing from the show and the card art. A voxel original gets an aura that fits what it is.
 3. **Layer it** (from the [aura method video](https://www.youtube.com/watch?v=u2o-wHKDlpw)): specks round the body, one steady glow, a flat ring on the floor, beams that wrap, a glint, one accent that says who it is. Every particle fades in and out, few alive per emitter (rate x life about 5 to 10), all emitters start together. Check it in bright light, not only in the dark.
-4. **Stay in front of the scenery.** Back layers sit behind the figure but in front of its card or wall.
+4. **Stay in your own spot.** Back layers sit behind the figure but in front of its card or wall. Floor rings, cracks and swirls lie flat (facing the camera they stand up as hoops), and no particle is wider than the stand spacing.
+   No stock sparkle stars or sunburst rays unless the source has them: they read as icons.
 5. **Cap it.** Phones: about 6 auras at once, about 55% of the particle budget for all of them; a heavy one wears half the particles (`AuraKit.thin`).
 6. **Never copy frames.** Reference frames and clips stay in a scratch folder, out of every repo; textures are drawn, not cut from the show.
 
@@ -43,7 +44,7 @@ A sentence is split at punctuation, `with`, `while`, `as` and `and`. A colour wi
 | lightning, electric, thunder, arcs, bolts | arcs over the body and zaps to the floor |
 | water, wave, stream, ribbon, flow | flowing ribbons, splashes, ripples |
 | sand, dust, dunes | swirling grains and sand streams |
-| rocks, stones, rubble, debris | rocks lifting, circling when told to |
+| rocks, stones, rubble, debris | rock chunks lifting, circling when told to |
 | wind, gust, tornado, air | fast wisps and swirl |
 | shadow, darkness, cursed, void | black fire and smoke wraps |
 | ghost, spirit, soul, wisps, phantom | pale fire and ghost ribbons |
@@ -55,12 +56,12 @@ A sentence is split at punctuation, `with`, `while`, `as` and `and`. A colour wi
 | tails, tentacles, tendrils, kagune | waving tails from the back (`nine` or `many`: nine) |
 | ribs, ribcage, skeleton, susanoo | a ribcage of light |
 | threads, strings, webs | threads strung to the floor |
-| light, holy, divine, radiant, halo, psychic | glow, rays, rising motes (`halo` adds one) |
+| light, holy, divine, radiant, halo, psychic | glow and rising motes; ribbons when it coils (`rays` and `halo` add them) |
 | stars, cosmic, galaxy, space, nebula | star glints, nebula, small spheres |
 | ice, frost, snow, crystals, shards, cold | mist, snowfall, circling shards |
 | petals, blossoms, leaves, feathers, crows, bats | swarms (circling when told to) |
 | bubbles; goo, slime, venom; runes, seal, magic; pixels, digital, glitch | as named |
-| sparkles, glitter, stardust, shimmer | drifting glints |
+| sparkles, glitter, stardust, shimmer | small drifting points of light |
 | eyes | eyes that shine |
 | explosion, blast | bursts at the hands, black smoke, sparks |
 
@@ -83,6 +84,10 @@ A sentence is split at punctuation, `with`, `while`, `as` and `and`. A colour wi
 The sentence "A green telekinetic glow coils around her, broken rocks orbit her and rings pulse out from her hands.", nothing else, on a stand-in figure with no aura of its own. Heard: light (green), debris (grey-brown), rings (green); 29 live particles. In Roblox Studio:
 
 ![The aura built from the sentence](../references/aura-from-words.png)
+
+## What the first judge round taught
+
+Three rounds of a fresh judge on 17 auras: what failed was flat ring billboards that looked like crescents and spilled onto neighbours, stock sparkle stars and sunburst rays, and characters with several small effects instead of one large signature shape. Give each one big shape that says who it is (a flame shell, tentacles, a merging sphere, a cloud ribbon), then quiet layers around it.
 
 ## Wiring
 

@@ -18,7 +18,7 @@ local tatsumaki = Words.compose(
 )
 local got = kinds(tatsumaki)
 assert(got.spiral, "coils make spiral beams")
-assert(got["orbit:shard"], "orbiting rocks circle")
+assert(got["orbit:rock"], "orbiting rocks circle")
 assert(#tatsumaki.heard == 3, "three shapes heard: " .. table.concat(tatsumaki.heard, "; "))
 
 local function rate(sentence)
@@ -41,5 +41,8 @@ for name, entry in Words.shapes do
     assert(#recipe.layers > 0 or recipe.beams or recipe.orbit, name .. " makes something")
 end
 assert(#Words.compose("nothing anyone can name", 4).layers > 0, "an unreadable sentence still glows")
-assert(#Words.compose("fire and lightning", 1).layers < #Words.compose("fire and lightning", 4).layers, "low levels are lighter")
+assert(
+    #Words.compose("fire and lightning", 1).layers < #Words.compose("fire and lightning", 4).layers,
+    "low levels are lighter"
+)
 print("aura words: ok")
