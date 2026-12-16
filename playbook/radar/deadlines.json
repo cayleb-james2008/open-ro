@@ -5,6 +5,16 @@
   "url": "https://devforum.roblox.com/t/experiments-break-down-results-by-player-segments/5033807"
  },
  {
+  "date": "2026-12-07",
+  "claim": "On December 7, Roblox starts rolling out fixes so Consistent Gameplay avatars have uniform mass, collision, and HipHeight.",
+  "url": "https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403"
+ },
+ {
+  "date": "2026-12-14",
+  "claim": "Starting December 14, 2026, players in enrolled Roblox places can join friends directly in reserved servers and those joins count toward intentional co-play.",
+  "url": "https://devforum.roblox.com/t/beta-let-players-join-friends-in-reserved-servers/5025081"
+ },
+ {
   "date": "2027-01-12",
   "claim": "On January 12, 2027, Workspace.RejectCharacterDeletions Phase 3 will enable the setting with no option to disable it.",
   "url": "https://devforum.roblox.com/t/weekly-recap-december-7-december-11-2026/5027988"
