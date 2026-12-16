@@ -283,3 +283,31 @@ def test_only_loudness_lets_the_loop_continue(loop):
     m["gates"].append(audio)
     checked(loop)
     assert f.assess_game(m, "test", e)["stage"] == "art"
+
+def test_committing_the_checked_files_keeps_the_result(loop):
+    m, repo, e = loop
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "start"], check=True)
+    assert checked(loop)["ok"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "the checked files"], check=True)
+    gate = f.assess_game(m, "test", e)["gate"]
+    assert gate["ok"] and not gate["stale"]
+
+
+def test_a_stale_report_is_shown_as_stale(tmp_path, loop, capsys):
+    m, repo, e = loop
+    assert checked(loop)["ok"]
+    (repo / "src/a.luau").write_text("return 2")
+    assert f.gate_text(f.assess_game(m, "test", e)["gate"]).startswith("stale")
+
+def test_the_open_audio_problem_says_how_many_files(loop):
+    m, repo, e = loop
+    e["build"] = "true"
+    m["gates"].append({"id": "audio_suite", "scope": "game", "blocking": True, "command": [
+        "python3", "-c", """print('{"ok": false, "total_files": 41, "passing_files": 6, "loudness_only": true, """
+        """"errors": ["a.wav: true peak 0.00 dBTP", "b.wav: LUFS -30"]}')""", "--json"]})
+    checked(loop)
+    reason = f.assess_game(m, "test", e)["reason"]
+    assert "35 of 41 sounds" in reason and "\n" not in reason, reason

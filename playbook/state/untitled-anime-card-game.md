@@ -39,7 +39,7 @@ updated: 2026-12-15
 - Audience: ages 16+ only. Kids & Select needs 100 highly engaged players; Creator Hub showed 2 on 15 Dec (publishing fee paid, refundable).
 - Funnel (Creator Hub, 7 days to 15 Dec; mixes versions, mostly before the v68 first-fight fix): 55 joined, 44 rolled, 28 filled a squad, 17 fought, 17 won, 9 beat the W1 boss, 1 rebirthed, 1 came back. Measure a post-v77 window before changing the loop (`scripts/roblox_analytics.py untitled-anime-card-game`; the key needs universe.analytics:read).
 - Player panel (Sonnet, phone and desktop, 10 turns) next patch list: shorten the path to the first fight and label the three showcase cards as examples; daily quests need a progress count and a Go button; fights give the player nothing to do; too many store offers in the first minutes; the free Forever Pack claim sometimes took a second tap (check before changing).
-- Audio: five sounds are quieter than the factory target (ability_arcane, card_flip, contact_heavy, pack_open, ui_click); fixing them needs a re-upload.
+- Audio: only 6 of 41 files are within the factory's levels (23 clip past -1 dBTP, 15 too quiet, 3 too loud). Corrected copies that pass 37 of 41 are in `~/Work/scratch/or-loop-d838/card-masters/` (card_flip, contact_heavy, pack_open and ui_click need better source sounds); replacing them means re-uploading audio.
 - Assets: `assets.lock.json` now ties every uploaded id to its file; after an upload run `python3 tools/asset_lock.py ~/Work/scratch/golive/asset_map.json`.
 
 ## Run log

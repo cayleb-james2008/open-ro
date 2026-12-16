@@ -550,13 +550,15 @@ def gate_status(manifest, key, game, report):
                 break
             if applies and blocking and (row.get("status") != "pass" or row.get("exit_code") != 0):
                 failed.append(name)
-                notes.append(str(row.get("tail") or name)[:300])
-                loud_only.append(name in QUALITY_ONLY and isinstance(row.get("summary"), dict)
-                                 and row["summary"].get("loudness_only") is True)
+                summary = row.get("summary") if isinstance(row.get("summary"), dict) else {}
+                note = str(row.get("tail") or name)[:300]
+                if name in QUALITY_ONLY and {"total_files", "passing_files"} <= summary.keys():
+                    note = (f"{summary['total_files'] - summary['passing_files']} of {summary['total_files']} sounds "
+                            f"are too loud, too quiet or clip, e.g. {note.splitlines()[0]}")
+                notes.append(note)
+                loud_only.append(name in QUALITY_ONLY and summary.get("loudness_only") is True)
     try:
-        invalid |= (not repo.is_dir() or not isinstance(report.get("git"), dict)
-                    or report["git"].get("head") != git_info(repo)["head"]
-                    or report.get("source_sha256") != source_id(repo, game, manifest))
+        invalid |= (not repo.is_dir() or report.get("source_sha256") != source_id(repo, game, manifest))
     except (ValueError, OSError):
         invalid = True
     return {"at": report.get("at"), "ok": not invalid and report.get("ok") is True and not failed,
@@ -1026,6 +1028,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def gate_text(gate: dict | None) -> str:
+    if gate is None:
+        return "never run"
+    state = "stale" if gate["stale"] else "PASS" if gate["ok"] else "FAIL"
+    return (state + (" full" if gate.get("full") else "") + f" at {gate.get('at')}"
+            + (f" failing: {', '.join(gate['failed'])}" if gate.get("failed") else ""))
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     manifest = load_manifest()
     games = load_games()
@@ -1042,10 +1052,6 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 0
     for row in rows:
         gate = row.get("gate")
-        gate_text = "never run" if gate is None else (
-            f"{'PASS' if gate['ok'] else 'FAIL'}"
-            + (" full" if gate.get("full") else "") + f" at {gate.get('at')}"
-            + (f" failing: {', '.join(gate['failed'])}" if gate.get("failed") else ""))
         pub = row.get("publish")
         pub_text = "none" if not pub else f"v{pub.get('version')} at {pub.get('at')} ({str(pub.get('commit', ''))[:7]})"
         print(f"{row['game']}: next={row['stage']}")
@@ -1053,7 +1059,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"  state: {'ok' if row['state_exists'] else 'missing'} {row.get('state') or '(no state field in games.json)'}")
         if row.get("preset") is not None:
             print(f"  preset: {'ok' if row['preset_exists'] else 'missing'} {row['preset']}")
-        print(f"  gate: {gate_text}")
+        print(f"  gate: {gate_text(gate)}")
         print(f"  publish: {pub_text}")
         print(f"  reason: {row['reason']}")
         if row["metrics_error"]:
