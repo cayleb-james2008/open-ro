@@ -28,5 +28,10 @@
   "date": "2027-01-21",
   "claim": "Starting January 21, 2027, MarketplaceService:GetProductInfoAsync will stop populating ProductId for assets and game passes.",
   "url": "https://devforum.roblox.com/t/weekly-recap-december-7-december-11-2026/5027988"
+ },
+ {
+  "date": "2027-03-01",
+  "claim": "Roblox requires all Advertising Integrations to use the Viewability Tracking API by March 1, 2027, which Roblox uses to calculate the revenue share.",
+  "url": "https://devforum.roblox.com/t/weekly-recap-november-30-december-4-2026/5016804"
  }
 ]
