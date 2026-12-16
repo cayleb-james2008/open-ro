@@ -62,7 +62,8 @@
         "launch-loop"
       ],
       "scripts": [
-        "goal_report.py"
+        "goal_report.py",
+        "roblox_charts.py"
       ],
       "gates": [],
       "evidence": [
@@ -82,7 +83,8 @@
       "purpose": "Create a new game checkout from playbook/templates/new-game (Rojo + Lune specs + stylua/selene + verify.sh + feature map + starter economy sim and name gate + audio + asset lock) and register it in playbook/games.json; or register an existing checkout.",
       "workflows": [
         "playbook/workflows/00-factory-loop.md",
-        "playbook/radar/tooling.md"
+        "playbook/radar/tooling.md",
+        "playbook/workflows/45-launch-today.md"
       ],
       "skills": [
         "studio-pipeline"
@@ -90,7 +92,8 @@
       "scripts": [
         "factory.py",
         "game_run.py",
-        "roblox_new_experience.py"
+        "roblox_new_experience.py",
+        "discord_new_game.py"
       ],
       "gates": [
         "escaped_defect",
@@ -357,7 +360,10 @@
         "live_diff.py",
         "gameplay_video.py",
         "goal_report.py",
-        "creator_hub_key.py"
+        "creator_hub_key.py",
+        "roblox_products.py",
+        "roblox_listing.py",
+        "roblox_web.py"
       ],
       "gates": [
         "release_parity",

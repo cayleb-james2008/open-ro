@@ -10,6 +10,10 @@ proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gat
 
 Prices and price changes need the owner's yes ([standing rules](../rules/standing-rules.md)). Server owns every grant.
 
+## Create and price them
+Keep the store in `products.json` beside the game: `{"universeId": N, "passes": [{"key", "name", "price", "description", "image"}], "products": [...]}`.
+`python3 scripts/roblox_products.py plan products.json` shows the difference from Roblox; `apply --yes` (after the owner approves names and prices) creates and updates them, keeps ids in `products.ids.json`, and with `--luau src/shared/ProductIds.luau` writes the module the game requires. It never deletes. Open Cloud endpoints and scopes: [passes](https://create.roblox.com/docs/cloud/reference/features/game-passes), [products](https://create.roblox.com/docs/cloud/reference/features/developer-products) (`game-pass` and `developer-product` read/write).
+
 ## Developer products and receipts
 - Set `MarketplaceService.ProcessReceipt` once, in one server script, for every product ([reference](https://create.roblox.com/docs/reference/engine/classes/MarketplaceService#ProcessReceipt)).
 - Make it idempotent: keep granted `PurchaseId`s in the player's saved profile; grant and record together; return `PurchaseGranted` only after that save has succeeded (ProfileStore: `Profile.LastSavedData`). Otherwise `NotProcessedYet`.

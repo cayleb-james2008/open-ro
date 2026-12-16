@@ -34,7 +34,7 @@ python3 scripts/roblox_analytics.py <game>    # measure
 - Always pass `--models` to the panel: the free default taps small phone buttons too low and reports working ones as dead.
 - **Visual work** (owner, 14 Dec: compare it to the bar before turning it in): run `workflows/44-taste-gate.md` against the game's `docs/ART_BIBLE.md`. No game has one yet; writing it is the first taste job. Characters (owner, 14 Dec): a spec per character before sourcing or building, a reviewer names each from a game-distance render, and he approves a lineup before it ships.
 - **A loop is done** only after you play it with real input (walk, press E, click). Steal passed every gate with teleports and a Mine prompt that never showed.
-- **No tool yet:** creating passes or products (workflow 37 by hand), making audio (`audio_suite_audit.py` only checks it). Analytics needs `universe.analytics:read` on the key (his yes).
+- **Passes and products:** `scripts/roblox_products.py` ([37](workflows/37-monetization.md)). **No tool yet:** making audio (`audio_suite_audit.py` only checks it). The analytics key reads Untitled Anime Card Game only (checked 16 Dec); `roblox_analytics_key.py` makes one for another game.
 - **Helpers:** Sonnet 5.5 through claude agent, Muse Ember 1.1 free, or DeepSeek V4.1 Flash 1214 through OpenCode Go. Never the paid Anthropic API.
 - Numbers (speed, score, retention) follow `rules/delusional-goals.md`.
 - A workflow's skills are loaded for real (Skill tool, or read the SKILL.md), and every hand-off names them.
@@ -45,6 +45,7 @@ Files are in `workflows/`. `python3 scripts/factory.py route "a need"` searches 
 | Need | File |
 |---|---|
 | Factory loop, new game | `00-factory-loop.md` |
+| A new game from idea to public in one day; today's charts and how crowded an idea is | `45-launch-today.md` |
 | Bug, new mechanic, matching a screen, lag, a hard choice | `pstack` skill, plus the row below that fits |
 | Core loop / economy | `38-core-loop-design.md`, `01-economy-and-balance.md` |
 | Saves, remotes, exploits / money | `36-server-authority-and-saves.md`, `37-monetization.md` |

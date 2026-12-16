@@ -10,6 +10,17 @@ proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gat
 
 Ships with the first build, not after launch.
 
+Module: [`../modules/analytics/`](../modules/analytics/). Copy `Analytics.luau` and your own `AnalyticsList.luau` (start from the example) into server code:
+```lua
+local analytics = Analytics.new(AnalyticsList, { service = game:GetService("AnalyticsService"), live = not RunService:IsStudio() })
+analytics:arrived(player, player:GetJoinData())          -- where they came from: code, link, friend, teleport, direct
+analytics:onboard(player, "first_action", profile.steps) -- once ever
+analytics:step(player, "shop", sessionId, "prompted", { productKey })
+analytics:source(player, "Coins", 100, profile.coins, "IAP", "coins100")
+analytics:sink(player, "Coins", 40, profile.coins, "Shop", "sword")
+```
+It refuses lists Roblox would truncate (10 funnels, 10 currencies, 100 custom events), drops and counts sends over 120 + 20 per player a minute, and never errors into the game. Check: `lune run test_analytics.luau`.
+
 ## Events ([funnels](https://create.roblox.com/docs/production/analytics/funnel-events), [economy](https://create.roblox.com/docs/production/analytics/economy-events))
 - Onboarding: `AnalyticsService:LogOnboardingFunnelStepEvent` at joined, first action, first reward, first upgrade, second loop, first rebirth.
 - Shop and other paths: `LogFunnelStepEvent`.

@@ -47,6 +47,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Weekly update and live ops](playbook/workflows/04-weekly-update-and-liveops.md) - Release and announcement authority: ../rules/standing-rules.md and the selected game preset.
 - [Ads](playbook/workflows/05-ads.md) - Spend cap is 1,000 Robux unless the owner says otherwise.
 - [Discord](playbook/workflows/06-discord.md) - Prepare announcements and server changes independently.
+- [Launch today: idea to public in one run](playbook/workflows/45-launch-today.md) - charts, repo and place, server, store, game page, the person-only steps, measuring.
 - [Scout, measure, kill or grow](playbook/workflows/07-launch-loop.md) - Follow skills/openro-quality/launch-loop/SKILL.md.
 - [Ask your game a question](playbook/workflows/08-ask-your-game.md) - Take the user's plain question ("why do people quit at level 3?") and answer it from the funnel numbers in...
 - [Gameplay video for Home and the game page](playbook/workflows/09-gameplay-video.md) - Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced...

@@ -53,6 +53,9 @@ Every gate report is written to `~/Work/scratch/factory/gates/<game>/latest.json
 
 `roblox_analytics.py` reads Roblox's official Analytics Query API. It uses a read-only key if there is one: `python3 scripts/roblox_analytics_key.py "<experience name>"` makes it in the signed-in browser, writes it straight to `~/.config/openro-cloud/secrets/analytics_key` and never prints it (delete the file to make a new one with more experiences). Otherwise the game's Open Cloud key is used, which needs **universe-analytics > universe.analytics:read**. Roblox's API counts funnels differently from the Creator Hub page, so compare only windows from the same source. An account can only grant analytics for experiences it can manage (Chrono_H3X: Untitled, not Anime Pixel X, which belongs to the ResonanceGames group). A Creator Hub reading can be recorded by hand with `measure` (fields: game, version, source `Creator Hub`, start, end, funnel as `[[step, players], ...]`, optional earned_robux, note). Say in `note` when a window mixes versions, and never record modeled players here.
 
+## Launching the same day
+[45 Launch today](45-launch-today.md) is the whole run from idea to public, with the tool for each step.
+
 ## Start a new game
 
 1. `python3 scripts/factory.py scaffold ~/Desktop/Open-Ro/games/<slug> --name "<Game Name>" --register` creates the repo from [playbook/templates/new-game/](../templates/new-game/), replaces the name placeholders, starts git, registers it in [games.json](../games.json), copies the state note and runs the gate stack on the fresh repo. A scaffold that does not pass the gates is not done.
