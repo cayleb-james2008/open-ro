@@ -9,6 +9,8 @@ The model picks one input per turn; persona_playtest.py performs it in Play Solo
 Live sessions run one after another on the shared Studio seat; debriefs run in parallel.
 panel.json in the run folder is the receipt: "complete" only when every requested player really played and gave
 feedback; "fixes" are game changes, "failures" are problems with the run itself. Exit code 1 when not complete.
+Running an unfinished run again with the same --out plays only the players still missing. Output also goes to
+panel.log in the run folder, so a closed terminal or pipe does not stop the run.
 The idea of many personas plus a report writer comes from MiroFish; no code is taken from it.
 """
 
@@ -25,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -130,6 +133,59 @@ def pick_model(pool, ask=ask_model):
             return model, failed
         failed.append(model)
     raise SystemExit(f"no model in the pool can read the probe screen: {failed}")
+
+
+def loopback_models(models) -> list:
+    """The models served by this machine, going by the baseURL of OpenCode's providers (nothing else is read).
+    lmstudio and ollama are local without being listed. A provider set up any other way cannot be told apart."""
+    local = {"lmstudio", "ollama"}
+    folder = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
+    text_or = r'("(?:\\.|[^"\\])*")|'  # keep strings, so the // in a URL is not taken for a comment
+    for name in ("config.json", "opencode.json", "opencode.jsonc"):
+        try:
+            text = (folder / name).read_text(encoding="utf-8")
+            for pattern in (r"//[^\n]*|/\*.*?\*/", r",(?=\s*[}\]])"):
+                text = re.sub(text_or + pattern, lambda m: m[1] or "", text, flags=re.S)
+            for provider, settings in json.loads(text).get("provider", {}).items():
+                url = str((settings.get("options") or {}).get("baseURL") or "")
+                host = urllib.parse.urlparse(url).hostname or ""
+                if host in ("localhost", "::1", "0.0.0.0") or host.startswith("127."):
+                    local.add(provider)
+                elif host:
+                    local.discard(provider)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return [model for model in models if model.split("/")[0] in local]
+
+
+def factory_built(key: str, game: dict, place: Path) -> bool:
+    """The factory's build record names this very file, and the inputs are still the ones it was built from."""
+    import factory
+
+    record = factory.receipt(factory.HOME / "builds" / f"{key}.json")
+    try:
+        return (record.get("sha256") == sha256(place) and record.get("source_sha256")
+                == factory.source_id(factory.game_dir(game), game, factory.load_manifest()))
+    except (OSError, ValueError):
+        return False
+
+
+def earlier_result(run: Path, name: str, build: str, model: str, turns: int) -> Path | None:
+    """This player's finished session in an unfinished earlier run of the same build, model and turn limit."""
+    for folder in sorted(run.glob("previous-*"), reverse=True):  # newest first
+        try:
+            receipt = json.loads((folder / "panel.json").read_text())
+            if receipt.get("complete") is True:
+                return None  # a finished run asked for again is a fresh replay
+            r = json.loads((folder / name / "result.json").read_text())
+            # A receipt from before max_turns: a player who stayed played exactly the limit.
+            limit = receipt.get("max_turns", r["turns"] if r["outcome"] == "stayed" else turns)
+            if (r["build_sha256"] == build and r["model"] == model and r["run_id"] == receipt["run_id"]
+                    and r["outcome"] in ("left", "stayed") and r["log"] and not r["dry_run"] and limit == turns):
+                return folder / name
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return None
 
 
 def load_persona(path: Path) -> dict:
@@ -620,6 +676,7 @@ def build_report(run: Path, model: str, ask=ask_model) -> Path:
         "schema": 1, "run_id": old.get("run_id"), "game": old.get("game"), "build_sha256": build, "complete": False, "requested": requested,
         "completed": [], "model": old.get("model"), "fixes": [], "failures": failures,
         "exit_codes": old.get("exit_codes", {}), "outputs": dict.fromkeys(OUTPUTS),
+        **({"max_turns": old["max_turns"]} if "max_turns" in old else {}),
     }
     if not results:
         retire(run, "REPORT.md", "results.json", "panel.png")
@@ -702,7 +759,7 @@ def run_panel(args) -> None:
             raise SystemExit("this panel output folder is in use")
         if run.is_symlink() or run.exists() and not run.is_dir():
             raise SystemExit("choose a dedicated panel output directory")
-        if run.exists() and any(not p.name.startswith("previous-") for p in run.iterdir()):
+        if run.exists() and any(not p.name.startswith("previous-") and p.name != "panel.log" for p in run.iterdir()):
             # Never glob and retire unrelated reports or a game's original place.
             try:
                 prior = json.loads((run / "panel.json").read_text())
@@ -722,6 +779,8 @@ def run_panel(args) -> None:
 
 
 def run_locked(args, run):
+    import factory
+
     game = json.loads(GAMES.read_text()).get(args.game, {})
     panel = game.get("panel", {})
     place = Path(args.place).expanduser() if args.place else Path(game.get("dir", "")).expanduser() / game.get("out", "")
@@ -738,8 +797,14 @@ def run_locked(args, run):
     if game.get("dir"):
         head = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=Path(game["dir"]).expanduser(),
                               capture_output=True, text=True).stdout.strip()
-        if head and place.stat().st_mtime < int(head) and not args.old_build:
+        if (head and place.stat().st_mtime < int(head) and not args.old_build
+                and not factory_built(args.game, game, place)):
             raise SystemExit(f"{place} is older than the game's last commit; build again, or pass --old-build")
+    models = args.models.split(",") if args.models else MODELS
+    # proposed(claude, 2026-12-15): seat 2's box has no loopback, so such a model passes the probe, then fails.
+    if game.get("seat") == 2 and (local := loopback_models(models)):
+        raise SystemExit(f"{', '.join(local)}: this model runs on this machine and Studio seat 2 has no loopback "
+                         "network, so its players could not reach it. Name another with --models.")
     run.mkdir(parents=True, exist_ok=True)
     if any((run / f.stem).exists() or (run / f.stem).is_symlink() for f in files):
         raise SystemExit("use a fresh panel folder; player folders must not already exist")
@@ -750,9 +815,10 @@ def run_locked(args, run):
         "schema": 1, "run_id": os.urandom(16).hex(), "game": args.game, "build_sha256": sha256(copy), "complete": False,
         "requested": [f.stem for f in files], "completed": [], "model": None, "fixes": [],
         "failures": [{"persona": None, "stage": "run", "why": "the run did not finish"}], "exit_codes": {},
-        "outputs": {**dict.fromkeys(OUTPUTS), "place": copy.name},
+        "outputs": {**dict.fromkeys(OUTPUTS), "place": copy.name}, "max_turns": args.turns,
     }
     write_json(run / "panel.json", receipt)
+    factory.keep_output(run / "panel.log")
 
     def stop(why: str):
         receipt["failures"] = [{"persona": None, "stage": "run", "why": why}]
@@ -760,7 +826,7 @@ def run_locked(args, run):
         raise SystemExit(why)
 
     try:
-        model, failed = pick_model(args.models.split(",") if args.models else MODELS)
+        model, failed = pick_model(models)
     except SystemExit as error:
         stop(str(error))
     receipt["model"] = model
@@ -770,12 +836,20 @@ def run_locked(args, run):
     # Studio seat 2 is the second Roblox account; a game is played on the account it belongs to.
     seat = ["--seat", "2"] if game.get("seat") == 2 else []
     for f in files:
+        if done := earlier_result(run, f.stem, receipt["build_sha256"], model, args.turns):
+            done.rename(run / f.stem)
+            result = json.loads((run / f.stem / "result.json").read_text())
+            write_json(run / f.stem / "result.json", {**result, "run_id": receipt["run_id"]})
+            receipt["exit_codes"][f.stem] = 0
+            write_json(run / "panel.json", receipt)
+            print(f"{f.stem}: already played this build with this model, result reused", flush=True)
+            continue
         # one seat job per player, so a publish can get in between players
-        code = subprocess.run([
+        code = factory.relay([
             sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--limit", "1800", *seat, "--",
             sys.executable, str(Path(__file__).resolve()), "session", str(copy), str(f), str(run / f.stem),
             model, goal, str(args.turns),
-        ], env={**os.environ, "OPENRO_PANEL_RUN": receipt["run_id"]}).returncode
+        ], env={**os.environ, "OPENRO_PANEL_RUN": receipt["run_id"]})
         if code == studio_seat.SIGNED_OUT:
             stop("Studio is signed out: sign it in (workflow 03 item 33, studio_seat.py --signin), "
                  "then run the panel again")

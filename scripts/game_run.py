@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import factory
 import roblox_cloud
 import studio_seat
 
@@ -35,10 +36,10 @@ STUDIO_TIMEOUT = 9 * 3600
 def shell(command: str, repo: Path, timeout: int = 3600) -> None:
     print(f"== {command}", flush=True)
     try:
-        result = subprocess.run(command, shell=True, cwd=repo, timeout=timeout)
+        code = factory.relay(command, timeout, shell=True, cwd=repo)
     except subprocess.TimeoutExpired:
         sys.exit(f"STOPPED, nothing published. Timed out: {command}")
-    if result.returncode:
+    if code:
         sys.exit(f"STOPPED, nothing published. Failed: {command}")
 
 
@@ -63,7 +64,6 @@ def run(args: argparse.Namespace, game: dict) -> None:
     repo = Path(game["dir"]).expanduser()
     studio = game.get("studio", [])
     sources = game.get("sources", [".", ":!verify", ":!build"])
-    log_file = HOME / "game-runs.jsonl"
     commit = git(repo, "rev-parse", "HEAD").stdout.strip()
     if args.publish:
         require_saved(repo, sources)
@@ -80,10 +80,16 @@ def run(args: argparse.Namespace, game: dict) -> None:
             sys.exit(f"STOPPED, nothing published: no Roblox publish key at {key_path} (the file holds only the key).")
         if not game.get("placeId"):
             sys.exit("STOPPED, nothing published: no Roblox place for this game yet.")
-        rows = log_file.read_text().splitlines() if log_file.is_file() else []
-        last = [r for r in map(json.loads, rows) if r["game"] == args.game]
+        rows, damaged = factory.publish_rows(args.game)
+        # proposed(claude, 2026-12-15): while nobody knows what is live, another upload could bury it.
+        if damaged or rows and (type(rows[-1].get("version")) is not int or rows[-1]["version"] < 1):
+            why = "a damaged line in the release log may hide a newer publish" if damaged else \
+                "the outcome of the last publish is unknown"
+            sys.exit(f"STOPPED, nothing published: {why} ({factory.publish_log()}). Check Creator Hub > Version "
+                     f"History, then: python3 scripts/factory.py record-publish {args.game} --version N --commit SHA")
+        live = next((str(row["commit"]) for row in reversed(rows) if row.get("commit")), None)
         # proposed(claude, 2026-12-14): never put an older or side version over what is live.
-        if last and git(repo, "merge-base", "--is-ancestor", last[-1]["commit"], "HEAD").returncode:
+        if live and git(repo, "merge-base", "--is-ancestor", live, "HEAD").returncode:
             sys.exit("STOPPED, nothing published: this copy is missing changes that are already live.")
 
     for command in game["checks"]:
@@ -120,18 +126,10 @@ def run(args: argparse.Namespace, game: dict) -> None:
         sys.exit("STOPPED, nothing published: the game changed during the run. Run it again.")
 
     def record(version: int | None) -> bool:  # version None: Roblox may or may not have it
-        row = json.dumps({"at": time.strftime("%FT%T%z"), "game": args.game,
-                          "version": version, "commit": commit, "sha256": digest})
-        try:
-            with open(log_file, "a") as log:
-                log.write(row + "\n")
-            return True
-        except OSError as error:
-            print(f"NOT LOGGED ({error}). Add this line to {log_file} before the next publish: {row}", file=sys.stderr)
-            return False
+        return factory.append_publish(args.game, version, commit, digest)
 
     try:
-        open(log_file, "a").close()  # find out now, not after Roblox has the file
+        factory.open_publish_log().close()  # find out now, not after Roblox has the file
     except OSError as error:
         sys.exit(f"STOPPED, nothing published: the run log cannot be written ({error}).")
     url = f"{API}/universes/v1/{game['universeId']}/places/{game['placeId']}/versions?versionType=Published"
@@ -185,6 +183,7 @@ def main() -> None:
     if args.game not in games:
         sys.exit(f"Unknown game. Known: {', '.join(games)}")
     HOME.mkdir(parents=True, exist_ok=True)
+    factory.keep_output(HOME / f"game-run-{args.game}.log")
     with open(HOME / f"game-run-{args.game}.lock", "w") as one:  # one run per game at a time
         fcntl.flock(one, fcntl.LOCK_EX)
         run(args, games[args.game])

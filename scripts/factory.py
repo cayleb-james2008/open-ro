@@ -6,6 +6,7 @@
     factory.py route "a need"         find the workflow/skill/stage that owns a need
     factory.py build <game>           produce a local candidate and proof folder
     factory.py measure <game> FILE    record live aggregate observations
+    factory.py record-publish <game> --version N --commit SHA   log a release published some other way
     factory.py sweep [--full]         check active games in parallel, no Studio or publish
     factory.py status [game] [--all]          evidence-driven state of one game or all games
     factory.py gate [game] [--full]   run the deterministic gate stack (no game = pack)
@@ -16,6 +17,7 @@
 
 The stage map lives in playbook/factory.json; games live in playbook/games.json.
 Gate evidence is written under ~/Work/scratch/factory/gates/ (override FACTORY_HOME).
+Releases are logged in ~/.local/share/openro/game-runs.jsonl (override GAME_RUN_HOME).
 Exit codes: 0 pass, 1 fail/blocked, 2 usage or missing input.
 """
 
@@ -44,7 +46,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "playbook" / "factory.json"
 GAMES_PATH = Path(os.environ.get("FACTORY_GAMES", str(ROOT / "playbook" / "games.json")))
 HOME = Path(os.environ.get("FACTORY_HOME", "~/Work/scratch/factory")).expanduser()
-RUN_HOME = Path(os.environ.get("GAME_RUN_HOME", "~/Work/scratch")).expanduser()
+RUN_HOME = Path(os.environ.get("GAME_RUN_HOME", "~/Work/scratch")).expanduser()  # locks; the log was here before
+DATA_HOME = Path(os.environ.get("GAME_RUN_HOME", "~/.local/share/openro")).expanduser()  # the release log
 GATE_TIMEOUT = 300
 # proposed(claude, 2026-12-15): loudness is fixed by re-uploading audio, so it must not stop build and playtesting.
 QUALITY_ONLY = {"audio_suite"}
@@ -95,6 +98,74 @@ def game_key(value: str, games: dict) -> str:
         if slug == key or slug in game.get("aliases", []):
             return key
     die(f"unknown game {value!r}; active: {', '.join(active_games(games))}")
+
+
+# A long run stays alive when whoever was reading it goes away (a closed `| tail`): player_panel.py and
+# game_run.py also write what they print to a log file, and ignore a dead pipe.
+def show(stream, text: str) -> None:
+    try:
+        stream.write(text)
+        stream.flush()
+    except OSError:
+        # Point the dead pipe at nowhere, so later writes and the flush at exit succeed.
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, stream.fileno())
+        os.close(null)
+
+
+class Tee:
+    def __init__(self, stream, log):
+        self.stream, self.log = stream, log
+
+    def write(self, text: str) -> int:
+        self.log.write(text)
+        self.log.flush()
+        show(self.stream, text)
+        return len(text)
+
+    def flush(self) -> None:
+        show(self.stream, "")
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def keep_output(path) -> None:
+    """From here on, stdout and stderr also append to `path`."""
+    log = open(path, "a", encoding="utf-8", errors="replace")
+    sys.stdout, sys.stderr = Tee(sys.stdout, log), Tee(sys.stderr, log)
+
+
+def relay(command, timeout: float | None = None, **kwargs) -> int:
+    """subprocess.run(...).returncode for a child whose output matters. After keep_output() it writes into the log, never
+    into a pipe that can die under it, and what it wrote is shown here as it arrives."""
+    if not isinstance(sys.stdout, Tee):
+        return subprocess.run(command, timeout=timeout, **kwargs).returncode
+    end = None if timeout is None else time.monotonic() + timeout
+    with open(sys.stdout.log.name, "rb") as tail:
+        tail.seek(0, os.SEEK_END)
+        child = subprocess.Popen(command, stdout=sys.stdout.log, stderr=subprocess.STDOUT, **kwargs)
+        try:
+            while True:
+                try:
+                    child.wait(0.2)
+                except subprocess.TimeoutExpired:
+                    pass
+                show(sys.stdout.stream, tail.read().decode("utf-8", errors="replace"))
+                if child.returncode is not None:
+                    return child.returncode
+                if end is not None and time.monotonic() > end:
+                    raise subprocess.TimeoutExpired(command, timeout)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
+def game_at(universe: int, place: int) -> str | None:
+    """The registered game published to this place."""
+    return next((key for key, game in load_games().items()
+                 if game.get("universeId") == universe and game.get("placeId", place) == place), None)
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -379,6 +450,15 @@ def execute_gate(job, cwd: Path = ROOT, timeout: int = GATE_TIMEOUT) -> dict:
     return entry
 
 
+def agrees_with_full(full: dict | None, quick: dict) -> bool:
+    """A quick run over the same inputs, where every gate it ran came out as it did in the full run."""
+    if (quick["full"] or not full or full.get("full") is not True or full.get("checksum") != checksum(full)
+            or full.get("source_sha256") != quick["source_sha256"]):
+        return False
+    seen = {row.get("id"): row.get("status") for row in full.get("gates", [])}
+    return all(seen.get(row["id"]) == row["status"] for row in quick["gates"])
+
+
 def run_gate_set(manifest: dict, *, scope: str, key: str, repo_dir: Path | None,
                  full_checks: list[str] | None = None, write: bool = True, game: dict | None = None) -> dict:
     start = time.monotonic()
@@ -412,7 +492,8 @@ def run_gate_set(manifest: dict, *, scope: str, key: str, repo_dir: Path | None,
         report["checksum"] = checksum(report)
         text = json.dumps(report, indent=2) + "\n"
         atomic_write(path, text)
-        atomic_write(folder / "latest.json", text)
+        if not agrees_with_full(read_latest_gate(key), report):  # else `next` would ask for --full again
+            atomic_write(folder / "latest.json", text)
     return report
 
 
@@ -461,13 +542,41 @@ def read_latest_gate(key: str) -> dict | None:
         return None
 
 
+def publish_log() -> Path:
+    return DATA_HOME / "game-runs.jsonl"
+
+
+def open_publish_log():
+    """Open before anything is sent: a release that cannot be logged must not start."""
+    publish_log().parent.mkdir(parents=True, exist_ok=True)
+    return publish_log().open("a+b")
+
+
+def append_publish(game: str, version: int | None, commit: str | None, sha256: str | None) -> bool:
+    """Every publish path records through here. version None: Roblox may or may not have it."""
+    row = json.dumps({"at": time.strftime("%FT%T%z"), "game": game, "version": version,
+                      "commit": commit, "sha256": sha256})
+    try:
+        with open_publish_log() as log:
+            start = b""
+            if log.tell():
+                log.seek(-1, os.SEEK_END)
+                start = b"" if log.read(1) == b"\n" else b"\n"  # a cut-off write must not swallow this row
+            log.write(start + row.encode() + b"\n")
+        return True
+    except OSError as error:
+        print(f"NOT LOGGED ({error}). Add this line to {publish_log()} before the next publish: {row}",
+              file=sys.stderr)
+        return False
+
+
 def publish_rows(game: str) -> tuple[list, bool]:
     """This game's rows in the publish log, and whether a damaged line may hide a newer one."""
-    log = RUN_HOME / "game-runs.jsonl"
-    if not log.is_file():
-        return [], False
     rows, damaged = [], False
-    for line in log.read_bytes().decode("utf-8", errors="replace").splitlines():
+    # The old place first: what is there is older than anything in the durable log.
+    logs = dict.fromkeys((RUN_HOME / "game-runs.jsonl", publish_log()))
+    for line in (line for log in logs if log.is_file()
+                 for line in log.read_bytes().decode("utf-8", errors="replace").splitlines()):
         if not line.strip():
             continue
         try:
@@ -572,7 +681,7 @@ def player_evidence(folder: Path, key: str, sha: str, game: dict) -> dict:
     from verify_captures import check_capture, VIEWPORTS
 
     result = {"folder": str(folder), "panels": 0, "fixes": [], "blocking": [], "missing": []}
-    runs, fixes = set(), {}
+    runs, fixes, screens = set(), {}, []
     for num in (1, 2):
         panel = folder / f"panel-{num}"
         r = receipt(panel / "panel.json")
@@ -589,6 +698,7 @@ def player_evidence(folder: Path, key: str, sha: str, game: dict) -> dict:
                         for f in ("REPORT.md", "results.json", "panel.png", "place.rbxlx"))
                 and sums["place.rbxlx"] == sha):
             runs.add(r["run_id"])
+            screens += [panel / name / "frames" / "step_000.png" for name in wanted]
             result["panels"] = len(runs)
             for fix in r["fixes"]:  # both runs played this build, so a finding from either one stands
                 fix = fix if isinstance(fix, dict) else {"fix": fix}
@@ -605,6 +715,10 @@ def player_evidence(folder: Path, key: str, sha: str, game: dict) -> dict:
     hashes = set()
     for kind in ("desktop", "mobile"):
         path = folder / f"{kind}.png"
+        if not path.exists():  # a player's first screen is this build at that device's size
+            first = next((s for s in screens if check_capture(s, VIEWPORTS[kind])["ok"]), None)
+            if first:
+                shutil.copyfile(first, path)
         if check_capture(path, VIEWPORTS[kind])["ok"]:
             hashes.add(digest(path))
         else:
@@ -656,7 +770,8 @@ def next_after_checks(key, game, gate, published, evidence):
         return "verify", f"Collect or repair {', '.join(proof['missing'])} in {folder} (workflows 03 and 33)."
     if not (game.get("studio") and game.get("placeId") and game.get("universeId")):
         return "plan", "Confirm the Studio playtest command and Roblox destination before preparing a release."
-    return "release", "Inspect captures, content and release checklist (35). Confirm authority before publishing."
+    return "release", ("Inspect captures, content and release checklist (35). Confirm authority before publishing: "
+                       f"python3 scripts/game_run.py {key} --publish")
 
 
 def assess_game(manifest: dict, key: str, entry: dict) -> dict:
@@ -695,7 +810,8 @@ def assess_game(manifest: dict, key: str, entry: dict) -> dict:
         where = str(spath.relative_to(ROOT)) if spath else "playbook/state/<game>.md"
         stage, reason = "plan", f"no state note at {where} — write it from playbook/state/GAME-TEMPLATE.md (workflow 01)"
     elif published and (type(version) is not int or version <= 0):
-        stage, reason = "release", "Publish outcome unknown. Reconcile Creator Hub Version History before any retry."
+        stage, reason = "release", ("Publish outcome unknown. Reconcile Creator Hub Version History before any retry, "
+                                    f"then: python3 scripts/factory.py record-publish {key} --version N --commit SHA")
         if published.get("damaged"):
             reason = "Publish outcome unknown: a damaged line in game-runs.jsonl. " + reason.split(". ", 1)[1]
     elif gate is None or evidence["gate"]["stale"]:
@@ -1053,7 +1169,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     for row in rows:
         gate = row.get("gate")
         pub = row.get("publish")
-        pub_text = "none" if not pub else f"v{pub.get('version')} at {pub.get('at')} ({str(pub.get('commit', ''))[:7]})"
+        pub_text = "none" if not pub else f"v{pub.get('version')} at {pub.get('at')} ({(pub.get('commit') or '')[:7] or 'commit unknown'})"
         print(f"{row['game']}: next={row['stage']}")
         print(f"  dir: {'ok' if row['dir_exists'] else 'MISSING'} {row['dir']}")
         print(f"  state: {'ok' if row['state_exists'] else 'missing'} {row.get('state') or '(no state field in games.json)'}")
@@ -1088,6 +1204,24 @@ def cmd_measure(args):
         print(json.dumps(report, indent=2))
     else:
         print_observation(key, report)
+    return 0
+
+
+def cmd_record_publish(args):
+    games = load_games()
+    key = game_key(args.game, games)
+    repo = game_dir(games[key])
+    found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{args.commit}^{{commit}}"],
+                           capture_output=True, text=True).stdout.strip()
+    if args.version < 1 or not found:
+        die(f"expected a positive version and a commit of {repo}")
+    newest = max((row["version"] for row in publish_rows(key)[0] if type(row.get("version")) is int), default=0)
+    # proposed(claude, 2026-12-15): an older release recorded after a newer one would hide what is live.
+    if args.version < newest:
+        die(f"version {newest} of {key} is already logged, so {args.version} is not what is live")
+    if not append_publish(key, args.version, found, None):
+        return 1
+    print(f"{key}: logged version {args.version} (commit {found[:7]}) in {publish_log()}")
     return 0
 
 
@@ -1269,6 +1403,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("file", type=Path)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_measure)
+
+    p = sub.add_parser("record-publish", help="log a release that was published some other way")
+    p.add_argument("game")
+    p.add_argument("--version", type=int, required=True, help="Creator Hub > Version History")
+    p.add_argument("--commit", required=True, help="the commit of the game that version was built from")
+    p.set_defaults(func=cmd_record_publish)
 
     p = sub.add_parser("build", help="build locally without starting Studio or uploading")
     p.add_argument("game")

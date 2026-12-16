@@ -15,10 +15,14 @@ failed. Exit 75: Roblox's rate limit (all threads share a key); try again shortl
 
 A script that calls SavePlaceAsync changes what players get, at once (measured 14 Dec 2026), so outside the
 test game it needs --live. A plain `publish` is only saved; players get it with --live.
+What goes live on a game in playbook/games.json is written to the release log factory.py reads.
 """
 import argparse
+import hashlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 import urllib.error
@@ -34,6 +38,14 @@ SMOKE = Path(__file__).resolve().parent / "templates/engine_smoke.luau"
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None  # a redirect would carry the key to another host
+
+
+class Failed(SystemExit):
+    """Roblox gave no success. A status of 500 or more means it may have acted anyway."""
+
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
 
 
 def base():
@@ -70,7 +82,7 @@ def call(universe, method, path, body=None, content_type="application/json", tri
                 time.sleep(float(os.environ.get("ROBLOX_CLOUD_POLL", "3")) * attempt)
                 continue
             detail = error.read(600).decode(errors="replace").replace(key, "<key>")
-            sys.exit(f"roblox_cloud: {method} {path} -> {error.code} {detail}")
+            raise Failed(f"roblox_cloud: {method} {path} -> {error.code} {detail}", error.code)
 
 
 def upload(universe, place, file, live, tries=1):
@@ -80,6 +92,50 @@ def upload(universe, place, file, live, tries=1):
                file.read_bytes(), content_type, tries=tries)
     print(f"{kind} version {out['versionNumber']} of place {place}", flush=True)
     return out["versionNumber"]
+
+
+def built_from(file, repo):
+    """The commit of the checkout holding this place, if the game's repo knows that commit."""
+    head = subprocess.run(["git", "-C", str(file.resolve().parent), "rev-parse", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    known = head and not subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{head}^{{commit}}"],
+                                        capture_output=True).returncode
+    return head if known else None
+
+
+def log_release(key, version, commit=None, digest=None):
+    import factory
+
+    if version is None:
+        print(f"roblox_cloud: which version of {key} is live is unknown. Check Creator Hub > Version History, then: "
+              f"python3 scripts/factory.py record-publish {key} --version N --commit SHA", file=sys.stderr)
+    return factory.append_publish(key, version, commit, digest)
+
+
+def publish_live(universe, place, file):
+    import factory
+
+    key = factory.game_at(universe, place)
+    if not key:
+        upload(universe, place, file, True)
+        return 0
+    digest = hashlib.sha256(file.read_bytes()).hexdigest()
+    key_file(universe).read_text()  # a missing key stops here, with nothing sent and nothing to log
+    commit = built_from(file, factory.game_dir(factory.load_games()[key]))
+    factory.open_publish_log().close()  # so does a release log that cannot be written
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # a `timeout` mid-upload is still logged
+    try:
+        version = upload(universe, place, file, True)
+    except Failed as error:
+        if error.status >= 500:
+            log_release(key, None, commit, digest)
+        raise
+    except SystemExit:  # rate limited or a refused address: Roblox took nothing
+        raise
+    except BaseException:  # anything else after sending: it may be live
+        log_release(key, None, commit, digest)
+        raise
+    return 0 if log_release(key, version, commit, digest) else 1
 
 
 def test(file, specs, timeout):
@@ -95,10 +151,12 @@ def test(file, specs, timeout):
     return 1 if failed else 0
 
 
-def run(universe, place, script, version, timeout):
+def run(universe, place, script, version, timeout, accepted=None):
     at = f"/versions/{version}" if version else ""
     task = call(universe, "POST", f"/cloud/v2/universes/{universe}/places/{place}{at}/luau-execution-session-tasks",
                 json.dumps({"script": script, "timeout": f"{timeout}s"}).encode())
+    if accepted:
+        accepted()
     deadline = time.monotonic() + timeout + 120  # queueing comes before the script's own limit
     while task.get("state") not in ("COMPLETE", "FAILED", "CANCELLED"):
         if time.monotonic() > deadline:
@@ -131,13 +189,22 @@ def main():
     if args.specs:
         ap.error("only test takes more than one file")
     if args.action == "publish":
-        upload(args.universe, args.place, args.file, args.live)
+        if args.live:
+            return publish_live(args.universe, args.place, args.file)
+        upload(args.universe, args.place, args.file, False)
         return 0
     script = args.file.read_text()
     # proposed(claude, 2026-12-14): a cloud save is live at once, so a real game needs --live said out loud.
     if "SavePlaceAsync" in script and args.universe != TEST_GAME[0] and not args.live:
         sys.exit("roblox_cloud: this script saves the place, which players get at once. Add --live if that is meant.")
-    return run(args.universe, args.place, script, args.version, args.timeout)
+    saved = None
+    if "SavePlaceAsync" in script and args.live:
+        import factory
+
+        # The script's save names no version, so the log says so from the moment Roblox takes the script.
+        if key := factory.game_at(args.universe, args.place):
+            saved = lambda: log_release(key, None)  # noqa: E731
+    return run(args.universe, args.place, script, args.version, args.timeout, saved)
 
 
 if __name__ == "__main__":

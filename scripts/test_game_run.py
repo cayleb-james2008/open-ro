@@ -339,6 +339,42 @@ class GameRun(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(Roblox.types, ["application/octet-stream"])
 
+    def test_a_damaged_log_line_stops_with_a_message(self):
+        (self.tmp / "game-runs.jsonl").write_text('{"game":"g","ver')
+        r = self.run_game("--publish")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("STOPPED, nothing published", r.stderr)
+        self.assertIn("damaged", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(Roblox.posts, [])
+
+    def test_an_unknown_last_publish_has_to_be_reconciled_first(self):
+        (self.tmp / "game-runs.jsonl").write_text(
+            json.dumps({"game": "g", "version": None, "commit": self.head()}) + "\n")
+        r = self.run_game("--publish")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("record-publish g --version", r.stderr)
+        self.assertEqual(Roblox.posts, [])
+
+    def test_a_closed_terminal_does_not_stop_the_release(self):
+        (self.tmp / "games.json").write_text(json.dumps({"g": {
+            "dir": str(self.repo), "checks": ["sleep 1; echo checked; echo warned >&2"],
+            "build": "cp src.luau build/out.rbxlx", "out": "build/out.rbxlx", "studio": ["echo playing"],
+            "universeId": 1, "placeId": 2}}))
+        (self.tmp / "key").write_text("secret-key")
+        env = dict(os.environ, GAME_RUN_GAMES=str(self.tmp / "games.json"), GAME_RUN_KEY=str(self.tmp / "key"),
+                   GAME_RUN_API=self.url, GAME_RUN_HOME=str(self.tmp), STUDIO_SEAT_BUSY="false")
+        child = subprocess.Popen([sys.executable, str(SCRIPT), "g", "--publish"], env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child.stdout.close()
+        child.stderr.close()
+        self.assertEqual(child.wait(60), 0)
+        self.assertEqual(len(Roblox.posts), 1)
+        log = (self.tmp / "game-run-g.log").read_text()
+        for text in ("checked", "warned", "playing", "PUBLISHED g version 7"):
+            self.assertIn(text, log)
+        self.assertNotIn("secret-key", log)
+
     def test_missing_key_says_what_to_do(self):
         r = self.run_game("--publish", key="")
         self.assertNotEqual(r.returncode, 0)

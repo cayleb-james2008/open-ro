@@ -51,6 +51,7 @@ def test_duplicate_registry_rejected(tmp_path):
 def loop(tmp_path, monkeypatch):
     monkeypatch.setattr(f, "HOME", tmp_path / "cache")
     monkeypatch.setattr(f, "RUN_HOME", tmp_path)
+    monkeypatch.setattr(f, "DATA_HOME", tmp_path / "data", raising=False)
     game = tmp_path / "game"
     (game / "src").mkdir(parents=True)
     (game / "src/a.luau").write_text("return 1")
@@ -321,3 +322,103 @@ def test_windows_from_different_sources_are_never_compared(tmp_path):
         path.write_text(json.dumps({**base, "source": source, "start": start, "end": end}))
         report = fm.record(tmp_path / "home", "g", path, f.atomic_write)
     assert report["comparison"] is None, "Roblox counts these two differently"
+
+
+# --- run 2 review, 15 Dec 2026 ---
+
+def real_game(tmp_path):
+    """A registered throwaway game with one commit, and a HOME with nothing in it."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.txt").write_text("a")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *command], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    games = tmp_path / "games.json"
+    games.write_text(json.dumps({"g": {"dir": str(repo)}}))
+    env = {k: v for k, v in os.environ.items() if k not in ("GAME_RUN_HOME", "FACTORY_HOME")}
+    env.update(HOME=str(tmp_path), FACTORY_GAMES=str(games))
+    return head, env
+
+
+def run_factory(env, *args):
+    return subprocess.run([sys.executable, str(Path(f.__file__)), *args], env=env,
+                          capture_output=True, text=True, timeout=90)
+
+
+def test_the_release_log_is_durable_and_still_reads_the_old_place(tmp_path):
+    head, env = real_game(tmp_path)
+    old = tmp_path / "Work/scratch/game-runs.jsonl"
+    old.parent.mkdir(parents=True)
+    old.write_text(json.dumps({"game": "g", "version": 3, "commit": head}) + "\n")
+    assert json.loads(run_factory(env, "status", "g", "--json").stdout)["publish"]["version"] == 3
+    r = run_factory(env, "record-publish", "g", "--version", "5", "--commit", head[:7])
+    assert r.returncode == 0, r.stderr
+    log = tmp_path / ".local/share/openro/game-runs.jsonl"
+    row = json.loads(log.read_text())
+    assert (row["game"], row["version"], row["commit"]) == ("g", 5, head)
+    assert json.loads(run_factory(env, "status", "g", "--json").stdout)["publish"]["version"] == 5
+    for bad in (("--version", "4", "--commit", head),  # older than what is logged
+                ("--version", "0", "--commit", head),
+                ("--version", "6", "--commit", "deadbeef")):  # not a commit of this game
+        r = run_factory(env, "record-publish", "g", *bad)
+        assert r.returncode and "Traceback" not in r.stderr, bad
+    assert len(log.read_text().splitlines()) == 1
+    log.write_text(log.read_text() + '{"game":"g","ver')  # a write that was cut off
+    assert run_factory(env, "record-publish", "g", "--version", "6", "--commit", head).returncode == 0
+    assert json.loads(run_factory(env, "status", "g", "--json").stdout)["publish"]["version"] == 6
+
+
+def test_a_quick_gate_keeps_the_full_result(loop):
+    m, repo, e = loop
+    assert checked(loop)["ok"]
+    quick = f.run_gate_set(m, scope="game", key="test", repo_dir=repo, game=e)
+    assert quick["ok"] and Path(quick["evidence"]).is_file()
+    assert f.read_latest_gate("test")["full"] is True
+    assert f.assess_game(m, "test", e)["gate"]["full"]
+    (repo / "src/a.luau").write_text("return 2")  # other inputs: the full result says nothing about them
+    f.run_gate_set(m, scope="game", key="test", repo_dir=repo, game=e)
+    assert f.read_latest_gate("test")["full"] is False
+
+
+def test_a_quick_gate_that_disagrees_replaces_the_full_result(loop, tmp_path):
+    m, repo, e = loop
+    flag = tmp_path / "tool-broke"
+    m["gates"][0]["command"][2] = (f"import pathlib; print('{{\"ok\": false}}' if pathlib.Path({str(flag)!r}).exists() "
+                                   "else '{\"ok\": true}')")
+    assert checked(loop)["ok"]
+    flag.write_text("")
+    f.run_gate_set(m, scope="game", key="test", repo_dir=repo, game=e)
+    assert not f.assess_game(m, "test", e)["gate"]["ok"]
+
+
+def screen(path, size):
+    from PIL import Image
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.radial_gradient("L").resize(size).convert("RGB").save(path)
+
+
+def test_the_panels_first_frames_become_the_proof_captures(tmp_path):
+    folder, sha = proof_folder(tmp_path, [])
+    screen(folder / "panel-1/07-casual-mobile/frames/step_000.png", (844, 390))
+    screen(folder / "panel-2/07-casual-mobile/frames/step_000.png", (1920, 1080))
+    proof = f.player_evidence(folder, "test", sha, {})
+    assert "desktop.png" not in proof["missing"] and "mobile.png" not in proof["missing"]
+    assert f.digest(folder / "mobile.png") == f.digest(folder / "panel-1/07-casual-mobile/frames/step_000.png")
+    (folder / "desktop.png").write_bytes(b"mine")
+    f.player_evidence(folder, "test", sha, {})
+    assert (folder / "desktop.png").read_bytes() == b"mine", "a capture someone put there is kept"
+
+
+def test_the_release_stage_says_what_to_run(loop, monkeypatch):
+    m, repo, e = loop
+    e.update(studio=["true"], placeId=2, universeId=1)
+    (repo / "build").mkdir()
+    (repo / "build/game.rbxlx").write_text("<roblox/>")
+    (f.HOME / "builds").mkdir(parents=True)
+    (f.HOME / "builds/test.json").write_text(json.dumps(
+        {"game": "test", "source_sha256": "s", "sha256": f.digest(repo / "build/game.rbxlx")}))
+    monkeypatch.setattr(f, "player_evidence", lambda *a: {"missing": [], "blocking": []})
+    stage, reason = f.next_after_checks("test", e, {"source_sha256": "s"}, None, {})
+    assert stage == "release" and "python3 scripts/game_run.py test --publish" in reason

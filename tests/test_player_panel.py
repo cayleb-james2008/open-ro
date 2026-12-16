@@ -287,15 +287,19 @@ print(json.dumps(r))
 '''
 
 
-def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run", place=None, games="{}"):
+def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run", place=None, games="{}", extra=(),
+        closed=False):
     root = tmp_path / "root"
     if not root.exists():
         (root / "scripts").mkdir(parents=True)
         (root / "bin").mkdir()
         (tmp_path / "logs").mkdir()
-        shutil.copy(REPO / "scripts" / "player_panel.py", root / "scripts")
+        for name in ("player_panel.py", "factory.py", "factory_metrics.py", "validate_pack.py"):
+            if (REPO / "scripts" / name).is_file():
+                shutil.copy(REPO / "scripts" / name, root / "scripts")
         shutil.copytree(REPO / "playbook" / "personas", root / "playbook" / "personas")
         (root / "playbook" / "games.json").write_text(games)
+        (root / "playbook" / "factory.json").write_text('{"gates": []}')
         (root / "scripts" / "studio_seat.py").write_text(FAKE_SEAT)
         (root / "scripts" / "persona_playtest.py").write_text(FAKE_STUDIO)
         for name, text in (("opencode", FAKE_OPENCODE), ("Xvfb", "#!/bin/sh\nexit 0\n")):
@@ -305,10 +309,16 @@ def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run",
     env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path),
            "FAKE_LOGS": str(tmp_path / "logs"), "FAKE_MODE": mode, "FAKE_DIE": die,
            "PYTHONPATH": os.pathsep.join(p for p in sys.path if p and str(REPO) not in p)}
-    done = subprocess.run([sys.executable, str(root / "scripts" / "player_panel.py"), "run", "mygame",
-                           "--place", place or str(tmp_path / "game.rbxlx"), "--out", str(tmp_path / out),
-                           "--personas", personas, "--turns", turns],
-                          env=env, capture_output=True, text=True, timeout=60)
+    command = [sys.executable, str(root / "scripts" / "player_panel.py"), "run", "mygame",
+               "--place", place or str(tmp_path / "game.rbxlx"), "--out", str(tmp_path / out),
+               "--personas", personas, "--turns", turns, *extra]
+    if closed:  # whoever was reading (`| tail`) is gone
+        child = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child.stdout.close()
+        child.stderr.close()
+        done = subprocess.CompletedProcess(command, child.wait(60), "", "")
+    else:
+        done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
     receipt = tmp_path / out / "panel.json"
     return done, json.loads(receipt.read_text()) if receipt.is_file() else None
 
@@ -490,3 +500,128 @@ def test_cli_players_use_the_account_the_game_is_on(tmp_path, games, flag):
     assert done.returncode == 0, done.stderr
     jobs = (tmp_path / "logs" / "seat.txt").read_text().splitlines()
     assert len(jobs) == 2 and all((flag in job) if flag else ("--seat" not in job) for job in jobs)
+
+
+def jobs(tmp_path):
+    """The players Studio was started for since the last call."""
+    log = tmp_path / "logs" / "seat.txt"
+    text = log.read_text() if log.is_file() else ""
+    log.unlink(missing_ok=True)
+    return len(text.splitlines())
+
+
+def test_a_rerun_plays_only_the_players_still_missing(tmp_path):
+    done, first = cli(tmp_path, die="07")
+    assert done.returncode == 1 and jobs(tmp_path) == 2
+    done, r = cli(tmp_path, mode="model_error")  # a rerun that never reaches Studio loses nothing
+    assert done.returncode != 0 and jobs(tmp_path) == 0
+    done, r = cli(tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert jobs(tmp_path) == 1, "the finished player was played again"
+    assert r["complete"] and len(r["completed"]) == 2 and r["run_id"] != first["run_id"]
+    assert (tmp_path / "run" / r["requested"][0] / "frames" / "step_000.png").is_file()
+    done, r = cli(tmp_path)  # a finished run asked for again is a fresh replay
+    assert done.returncode == 0 and jobs(tmp_path) == 2
+
+
+@pytest.mark.parametrize("change", ["build", "model", "turns"])
+def test_a_rerun_never_reuses_a_result_that_no_longer_applies(tmp_path, change):
+    assert cli(tmp_path, die="07")[0].returncode == 1 and jobs(tmp_path) == 2
+    kwargs = {}
+    if change == "build":
+        (tmp_path / "game.rbxlx").write_text("<roblox><!-- new --></roblox>")
+    elif change == "model":
+        kwargs["extra"] = ("--models", "other/model")
+    else:
+        kwargs["turns"] = "3"
+    done, r = cli(tmp_path, **kwargs)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert jobs(tmp_path) == 2 and r["complete"]
+
+
+def test_a_closed_pipe_does_not_throw_away_the_run(tmp_path):
+    done, r = cli(tmp_path, closed=True)
+    assert done.returncode == 0
+    assert r["complete"] and (tmp_path / "run" / "REPORT.md").is_file()
+    log = (tmp_path / "run" / "panel.log").read_text()
+    assert "players use" in log and "07-casual-mobile: done" in log and "REPORT.md" in log
+
+
+def test_a_session_that_prints_survives_a_closed_pipe(tmp_path):
+    """The players run as their own processes: they must not inherit the dead pipe."""
+    assert cli(tmp_path)[0].returncode == 0
+    fake = tmp_path / "root" / "scripts" / "studio_seat.py"
+    fake.write_text(FAKE_SEAT.replace("    sys.exit(subprocess.run",
+                                      "    print('seat job starting', flush=True)\n    sys.exit(subprocess.run"))
+    done, r = cli(tmp_path, closed=True)
+    assert done.returncode == 0 and r["complete"], r
+    assert "seat job starting" in (tmp_path / "run" / "panel.log").read_text()
+
+
+def built_game(tmp_path):
+    """A game whose factory build record matches, then a commit newer than the built place."""
+    import factory
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "a.luau").write_text("return 1")
+    (repo / "build").mkdir()
+    place = repo / "build" / "out.rbxlx"
+    place.write_text("<roblox/>")
+    os.utime(place, (1, 1))
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for command in (["init", "-q"], ["add", "src"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *command], check=True)
+    entry = {"dir": str(repo), "out": "build/out.rbxlx"}
+    record = tmp_path / "Work/scratch/factory/builds/mygame.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"game": "mygame", "sha256": hashlib.sha256(b"<roblox/>").hexdigest(),
+                                  "source_sha256": factory.source_id(repo, entry, {"gates": []})}))
+    return repo, git, place, json.dumps({"mygame": entry})
+
+
+def test_the_factorys_current_build_is_not_too_old_after_a_docs_commit(tmp_path):
+    repo, git, place, games = built_game(tmp_path)
+    (repo / "README.md").write_text("docs")
+    for command in (["add", "README.md"], ["commit", "-qm", "docs"]):
+        subprocess.run([*git, *command], check=True)
+    done, r = cli(tmp_path, personas="07", place=str(place), games=games)
+    assert done.returncode == 0, done.stderr
+
+
+def test_an_old_build_record_does_not_excuse_a_code_commit(tmp_path):
+    repo, git, place, games = built_game(tmp_path)
+    (repo / "src" / "a.luau").write_text("return 2")
+    subprocess.run([*git, "commit", "-qam", "code"], check=True)
+    done, r = cli(tmp_path, personas="07", place=str(place), games=games)
+    assert done.returncode != 0 and "older than" in done.stderr
+
+
+LOCAL_PROVIDERS = """{
+  // a model server on this machine, and one that is not
+  "provider": {"boxed-out": {"options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "not-printed"}},
+               "faraway": {"options": {"baseURL": "https://example.com/v1"}},},
+}
+"""
+
+
+@pytest.mark.parametrize("model,seat,refused", [("boxed-out/m", 2, True), ("lmstudio/m", 2, True),
+                                                ("faraway/m", 2, False), ("boxed-out/m", 1, False)])
+def test_seat_two_cannot_reach_a_model_on_this_machine(tmp_path, model, seat, refused):
+    config = tmp_path / ".config" / "opencode"
+    config.mkdir(parents=True)
+    (config / "opencode.jsonc").write_text(LOCAL_PROVIDERS)
+    done, r = cli(tmp_path, personas="07", games=json.dumps({"mygame": {"seat": seat}}), extra=("--models", model))
+    assert "not-printed" not in done.stdout + done.stderr
+    if refused:
+        assert done.returncode != 0 and "seat 2 has no loopback" in done.stderr and model in done.stderr
+        assert jobs(tmp_path) == 0
+    else:
+        assert done.returncode == 0, done.stderr
+
+
+def test_a_rerun_after_missing_feedback_only_asks_again(tmp_path):
+    assert cli(tmp_path, mode="no_debrief")[0].returncode == 1 and jobs(tmp_path) == 2
+    done, r = cli(tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert jobs(tmp_path) == 0 and r["complete"]

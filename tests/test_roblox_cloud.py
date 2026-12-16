@@ -29,6 +29,8 @@ class Roblox(BaseHTTPRequestHandler):
             self.reply(403, {"message": f"bad key {self.headers['x-api-key']}"})
         elif "/places/2/" in self.path:
             self.reply(307, {}, Location="http://127.0.0.1:1/steal")
+        elif "/places/3/" in self.path:
+            self.reply(502, {"message": "bad gateway"})
         elif self.path.startswith("/universes/v1/"):
             self.reply(200, {"versionNumber": 7})
         else:
@@ -54,7 +56,8 @@ class RobloxCloudTest(unittest.TestCase):
         (cls.dir / "place.rbxlx").write_text("<roblox/>")
         (cls.dir / "s.luau").write_text("return 42")
         cls.env = dict(os.environ, ROBLOX_CLOUD_KEY_FILE=str(cls.dir / "key"), ROBLOX_CLOUD_POLL="0.01",
-                       ROBLOX_CLOUD_BASE=f"http://127.0.0.1:{cls.server.server_port}")
+                       ROBLOX_CLOUD_BASE=f"http://127.0.0.1:{cls.server.server_port}",
+                       GAME_RUN_HOME=str(cls.dir / "runs"))
 
     @classmethod
     def tearDownClass(cls):
@@ -103,6 +106,45 @@ class RobloxCloudTest(unittest.TestCase):
         self.assertIn("versionType=Saved", Roblox.seen[-1][0])
         self.cloud("publish", str(self.dir / "place.rbxlx"), "--live")
         self.assertIn("versionType=Published", Roblox.seen[-1][0])
+
+    def test_a_live_publish_of_a_known_game_is_logged(self):
+        root = Path(tempfile.mkdtemp())
+        repo = root / "game"
+        (repo / "build").mkdir(parents=True)
+        (repo / "build/out.rbxlx").write_text("<roblox/>")
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+        for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+            subprocess.run([*git, *command], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        games = {"mine": {"dir": str(repo), "universeId": 50, "placeId": 60},
+                 "down": {"dir": str(repo), "universeId": 51, "placeId": 3}}
+        (root / "games.json").write_text(json.dumps(games))
+        env = {"FACTORY_GAMES": str(root / "games.json"), "GAME_RUN_HOME": str(root / "runs")}
+        place = str(repo / "build/out.rbxlx")
+
+        def rows():
+            log = root / "runs/game-runs.jsonl"
+            return [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+
+        def publish(universe, at, *flags):
+            return self.cloud("publish", place, "--universe", universe, "--place", at, *flags, **env)
+
+        publish("50", "60")  # only saved
+        publish("50", "61", "--live")  # another place of that universe has versions of its own
+        publish("99", "60", "--live")  # not a game we know
+        games["refused"] = {"dir": str(repo), "universeId": 52, "placeId": 1}
+        (root / "games.json").write_text(json.dumps(games))
+        self.assertNotEqual(publish("52", "1", "--live").returncode, 0)  # a 403 changed nothing
+        self.assertEqual(rows(), [])
+        self.assertEqual(publish("50", "60", "--live").returncode, 0)
+        self.assertEqual([(r["game"], r["version"], r["commit"]) for r in rows()], [("mine", 7, head)])
+        self.assertNotEqual(publish("51", "3", "--live").returncode, 0)  # no clear answer: it may be live
+        self.assertEqual([(r["game"], r["version"]) for r in rows()][1:], [("down", None)])
+        (root / "save.luau").write_text("game:GetService('AssetService'):SavePlaceAsync()")
+        out = self.cloud("run", str(root / "save.luau"), "--universe", "50", "--place", "60", "--live", **env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual([(r["game"], r["version"]) for r in rows()][2:], [("mine", None)])
+        self.assertIn("record-publish mine", out.stderr)
 
     def test_run_prints_logs_and_returns(self):
         out = self.cloud("run", str(self.dir / "s.luau"))
