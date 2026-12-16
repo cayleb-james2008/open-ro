@@ -8,4 +8,5 @@ numpy>=1.26
 pillow>=10.0
 scipy>=1.11        # anime_art_forge icon contour / headshot steps
 pytest>=8.0
+pytest-xdist>=3.6  # python3 -m pytest -q scripts tests -n auto (MIT; 4x faster, 15 Dec 2026)
 playwright>=1.40   # flow_omni_video.py only (attaches to his Chrome over CDP; no browser download needed)
