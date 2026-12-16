@@ -78,6 +78,12 @@ A sentence is split at punctuation, `with`, `while`, `as` and `and`. A colour wi
 | "A calm silver flame with a violet rim, stardust drifting up." | flame (silver, slow), violet accent, glints |
 | "Dark red tentacles writhe behind him, one red eye glowing." | tails (dark red), eyes (red) |
 
+## Proof: a new character from one sentence (16 Dec)
+
+The sentence "A green telekinetic glow coils around her, broken rocks orbit her and rings pulse out from her hands.", nothing else, on a stand-in figure with no aura of its own. Heard: light (green), debris (grey-brown), rings (green); 29 live particles. In Roblox Studio:
+
+![The aura built from the sentence](../references/aura-from-words.png)
+
 ## Wiring
 
 ```lua
