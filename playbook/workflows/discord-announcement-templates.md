@@ -34,3 +34,6 @@ Templates (fill in only facts you were given):
 - Bad news (rollback, delay, reset): plain, no spin: what happened, what is kept, the fix, the date, sorry.
 - Rare pull: "🎉 Congrats <player> on the first <card>!"
 - Check-in: "React if you read, so we know who's still with us"
+## Posting check
+
+When publishing through a Discord browser tab kept in the background, a dialog may not appear in the page until the tab renders a frame. After every click, capture a screenshot and confirm the expected dialog or confirmation is actually on screen before you read the page or click again. Do not treat an unchanged page as a failed click until you have seen the rendered result.
