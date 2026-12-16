@@ -10,6 +10,8 @@ a truncated file, a blank frame, a placeholder size and the wrong viewport.
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -124,6 +126,14 @@ def test_missing_file_fails() -> None:
     result = vc.check_capture(Path("/nonexistent/shot.png"), DESKTOP)
     assert not result["ok"]
     assert any("does not exist" in p for p in result["problems"])
+
+
+def test_the_viewport_must_be_named() -> None:
+    with tempfile.TemporaryDirectory(prefix="vc-test-") as td:
+        tiny = _gradient(Path(td) / "tiny.png", (64, 64))
+        script = str(Path(__file__).with_name("verify_captures.py"))
+        done = subprocess.run([sys.executable, script, "check", str(tiny)], capture_output=True, text=True)
+        assert done.returncode != 0 and "--viewport" in done.stderr, done.stdout + done.stderr
 
 
 if __name__ == "__main__":

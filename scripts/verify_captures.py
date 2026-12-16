@@ -8,7 +8,7 @@ placeholder capture cannot pass as a desktop/mobile screenshot.
 
     python3 scripts/verify_captures.py check shot.png --viewport desktop
     python3 scripts/verify_captures.py check phone.png --viewport mobile
-    python3 scripts/verify_captures.py check captures/*.png --json
+    python3 scripts/verify_captures.py check captures/*_844x390.png --viewport mobile --json
 
 Viewports: desktop is 1920x1080. mobile is 844x390 (Roblox phone landscape) or
 844x448 (taller phone). Pass --viewport NAME, or --width/--height for an exact
@@ -153,6 +153,8 @@ def main() -> int:
         if args.width is None or args.height is None:
             parser.error("--width and --height go together")
         allowed = ((args.width, args.height),)
+    if allowed is None:
+        parser.error("say which screen this is: --viewport desktop|mobile, or --width and --height")
 
     results = [check_capture(Path(p), allowed) for p in args.captures]
     if args.json:
