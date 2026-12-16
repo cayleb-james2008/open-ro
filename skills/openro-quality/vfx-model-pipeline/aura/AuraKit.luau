@@ -208,14 +208,18 @@ local function places(rig)
         return made[key]
     end
     -- In the root's space the figure looks toward -Z.
-    local function onCard(at)
+    local function onCard(at, layer)
         local behind = 0.45
-        if at == "body" then
+        if at == "body" and layer.sheet == "slash" then
+            local side = Vector3.new(0.3, tall * 0.7, 0.2)
+            return volume("slashL", side, Vector3.new(-size.X / 2 - 1, 0, 0)),
+                volume("slashR", side, Vector3.new(size.X / 2 + 1, 0, 0))
+        elseif at == "body" then
             return volume("body", Vector3.new(size.X + 1, tall, 0.2), Vector3.new(0, 0, behind))
         elseif at == "limbs" then
             local edge = Vector3.new(0.4, tall * 0.9, 0.2)
-            return volume("edgeL", edge, Vector3.new(-size.X / 2 - 0.2, 0, behind)),
-                volume("edgeR", edge, Vector3.new(size.X / 2 + 0.2, 0, behind))
+            return volume("edgeL", edge, Vector3.new(-size.X / 2 - 0.6, 0, behind)),
+                volume("edgeR", edge, Vector3.new(size.X / 2 + 0.6, 0, behind))
         elseif at == "righthand" or at == "lefthand" then
             local side = if at == "righthand" then 1 else -1
             return volume(at, Vector3.new(0.6, tall, 0.2), Vector3.new(side * (size.X / 2 + 0.2), 0, behind))
@@ -237,7 +241,7 @@ local function places(rig)
             if at == "eyes" then
                 return -- the picture has its own
             end
-            local placed = { onCard(at) }
+            local placed = { onCard(at, layer) }
             if #placed > 0 then
                 return table.unpack(placed)
             end
@@ -263,9 +267,13 @@ local function places(rig)
         elseif at == "back" then
             if layer.sheet == "kiflame" or layer.sheet == "flame" then
                 -- The flame's foot sits at the figure's feet whatever its size.
-                -- Behind a card they rise past its top.
-                local lift = if rig.card then 0.6 else 0
-                return spot("back" .. layer.size, Vector3.new(0, -half + sizeOf(layer) * 0.42 + lift, 0.3))
+                local foot = -half + sizeOf(layer) * 0.42
+                if rig.card then
+                    -- Two licks, one higher, so the fire stands past the card's top.
+                    return spot("back" .. layer.size, Vector3.new(0, foot + 0.3, 0.3)),
+                        spot("backhigh" .. layer.size, Vector3.new(0, foot + 2, 0.45))
+                end
+                return spot("back" .. layer.size, Vector3.new(0, foot, 0.3))
             end
             return spot("back", Vector3.new(0, 0.2, 0.4))
         elseif at == "arc" then
@@ -273,7 +281,7 @@ local function places(rig)
             if not made.arc then
                 made.arc = {}
                 local homes = {}
-                local reach = math.min(3, size.X * 0.85)
+                local reach = if rig.card then size.X / 2 + 0.4 else math.min(3, size.X * 0.85)
                 for index = 1, 9 do
                     local t = (index - 1) / 8
                     local up = size.Y * 0.02 + math.sin(math.pi * t) * (half + if rig.card then 0.7 else 0.2)
@@ -335,7 +343,7 @@ function BEAMS.spiral(rig, spec)
     local size = rig.size
     local spin = block(Vector3.new(0.2, 0.2, 0.2), rig.base)
     table.insert(rig.parts, spin)
-    local r = math.min(2.2, math.max(size.X, size.Z) * 0.7)
+    local r = if rig.card then size.X / 2 + 0.9 else math.min(2.2, math.max(size.X, size.Z) * 0.7)
     local colors = palette(spec.c)
     for side = -1, if spec.one then -1 else 1, 2 do
         local shift = spec.shift or 0
@@ -348,7 +356,7 @@ function BEAMS.spiral(rig, spec)
             wrap = spec.texture == "flow" and 4 or nil,
             flow = spec.flow,
             width = spec.width or 0.8,
-            width1 = (spec.width or 0.8) * 0.5,
+            width1 = spec.width1 or (spec.width or 0.8) * 0.5,
             glow = spec.glow,
             curve0 = side * r * 1.5,
             curve1 = -side * r * 1.5,
@@ -357,7 +365,12 @@ function BEAMS.spiral(rig, spec)
     end
     local speed = spec.turn or 1.6
     table.insert(rig.motion, function(now)
-        spin.CFrame = rig.base * CFrame.Angles(0, now * speed, 0)
+        if rig.card then
+            local sway = if Kit.still then 0 else math.sin(now * speed) * 0.35
+            spin.CFrame = rig.base * CFrame.new(0, 0, 0.9) * CFrame.Angles(0, 0, sway)
+        else
+            spin.CFrame = rig.base * CFrame.Angles(0, now * speed, 0)
+        end
     end)
 end
 
@@ -452,8 +465,8 @@ function BEAMS.zaps(rig, spec)
                     from = Vector3.new(any(-0.4, 0.4) * size.X, size.Y / 2 - 0.3, 0.35)
                     to = from + Vector3.new(any(-0.8, 0.8), any(0.6, 1.3), 0)
                 else
-                    from = Vector3.new(side * size.X * 0.42, any(-0.42, 0.42) * size.Y, 0.35)
-                    to = from + Vector3.new(side * any(0.8, 1.5), any(-1, 1), 0)
+                    from = Vector3.new(side * size.X * 0.48, any(-0.42, 0.42) * size.Y, 0.35)
+                    to = from + Vector3.new(side * any(1.2, 2), any(-1.2, 1.2), 0)
                 end
                 bolt.a.Position, bolt.b.Position = from, to
             elseif spec.from == "hand" then

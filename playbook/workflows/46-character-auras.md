@@ -98,7 +98,9 @@ A fresh judge compared each aura with the card and a show frame. What failed:
 - several small effects instead of one large signature shape;
 - a thin single beam arched or looped round a figure (it reads as a wire hoop): use a thick band, two ribbons, or a chain of puffs;
 - smoke wide enough to drift onto the next stand, and floor rings wider than the pedestal;
-- an eye glow placed from the bounding box, which floats above the head on tall hair: put it on the `Head`.
+- an eye glow placed from the bounding box, which floats above the head on tall hair: put it on the `Head`;
+- smoke made of round puffs read as black balls: roll soft discs, black over a coloured rim, with a few swirls;
+- water as a smooth ribbon read as a sword slash: add curled foam and spray.
 
 Give each one big shape that says who it is (a flame shell, tentacles, a merging sphere, a cloud band), then quiet layers around it. A second definition of the same motif silently replaces the first: have the spec fail on it.
 
