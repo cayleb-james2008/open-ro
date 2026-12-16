@@ -112,7 +112,7 @@ local function fade(layer)
     return curve({ { 0, 1 }, { 0.14, clear }, { 0.7, clear }, { 1, 1 } })
 end
 
-local function emitterFor(layer, parent, color, rate)
+local function emitterFor(layer, parent, color, rate, card)
     local asset
     if layer.sheet then
         asset = image(layer.sheet, layer.layer or "body")
@@ -142,6 +142,9 @@ local function emitterFor(layer, parent, color, rate)
     item.Acceleration = Vector3.new(0, layer.lift or 0, 0)
     -- A stand's card is right behind the figure: "behind" must not go behind that too.
     item.ZOffset = if layer.at == "back" then math.max(layer.z or 0, -1.1) else layer.z or 0
+    if card and layer.at ~= "front" then
+        item.ZOffset = math.min(item.ZOffset, 0)
+    end
     item.Transparency = fade(layer)
     local licking = layer.sheet == "flame" and layer.at == "rise"
     item.Size = curve({
@@ -205,14 +208,42 @@ local function places(rig)
         return made[key]
     end
     -- In the root's space the figure looks toward -Z.
+    local function onCard(at)
+        local behind = 0.45
+        if at == "body" then
+            return volume("body", Vector3.new(size.X + 1, tall, 0.2), Vector3.new(0, 0, behind))
+        elseif at == "limbs" then
+            local edge = Vector3.new(0.4, tall * 0.9, 0.2)
+            return volume("edgeL", edge, Vector3.new(-size.X / 2 - 0.2, 0, behind)),
+                volume("edgeR", edge, Vector3.new(size.X / 2 + 0.2, 0, behind))
+        elseif at == "righthand" or at == "lefthand" then
+            local side = if at == "righthand" then 1 else -1
+            return volume(at, Vector3.new(0.6, tall, 0.2), Vector3.new(side * (size.X / 2 + 0.2), 0, behind))
+        elseif at == "rise" then
+            return volume("rise", Vector3.new(size.X + 1.2, 0.4, 0.2), Vector3.new(0, -half + 0.4, behind))
+        elseif at == "fall" then
+            return volume("fall", Vector3.new(size.X + 1.6, 0.4, 0.2), Vector3.new(0, half + 1.2, behind))
+        elseif at == "righthand-point" or at == "lefthand-point" then
+            local side = if at == "righthand-point" then 1 else -1
+            return spot(at, Vector3.new(side * (size.X / 2 + 0.3), -size.Y * 0.15, 0))
+        elseif at == "glow" then
+            return spot("glow", Vector3.new(0, 0, behind + 0.2))
+        end
+        return nil
+    end
     return function(layer)
         local at = layer.at
+        if rig.card then
+            if at == "eyes" then
+                return -- the picture has its own
+            end
+            local placed = { onCard(at) }
+            if #placed > 0 then
+                return table.unpack(placed)
+            end
+        end
         if at == "body" then
             return volume("body", Vector3.new(math.min(size.X * 1.1, 3.6), tall, size.Z * 1.5), Vector3.zero)
-        elseif at == "limbs" and rig.card then
-            local edge = Vector3.new(size.X * 0.2, tall * 0.85, size.Z)
-            return volume("edgeL", edge, Vector3.new(-size.X / 2, 0, 0)),
-                volume("edgeR", edge, Vector3.new(size.X / 2, 0, 0))
         elseif at == "limbs" then
             return volume("limbs", Vector3.new(size.X * 0.9, tall * 0.85, size.Z), Vector3.zero)
         elseif at == "righthand" or at == "lefthand" then
@@ -232,7 +263,9 @@ local function places(rig)
         elseif at == "back" then
             if layer.sheet == "kiflame" or layer.sheet == "flame" then
                 -- The flame's foot sits at the figure's feet whatever its size.
-                return spot("back" .. layer.size, Vector3.new(0, -half + sizeOf(layer) * 0.42, 0.3))
+                -- Behind a card they rise past its top.
+                local lift = if rig.card then 0.6 else 0
+                return spot("back" .. layer.size, Vector3.new(0, -half + sizeOf(layer) * 0.42 + lift, 0.3))
             end
             return spot("back", Vector3.new(0, 0.2, 0.4))
         elseif at == "arc" then
@@ -243,7 +276,7 @@ local function places(rig)
                 local reach = math.min(3, size.X * 0.85)
                 for index = 1, 9 do
                     local t = (index - 1) / 8
-                    local up = size.Y * 0.02 + math.sin(math.pi * t) * (half + 0.2)
+                    local up = size.Y * 0.02 + math.sin(math.pi * t) * (half + if rig.card then 0.7 else 0.2)
                     homes[index] = Vector3.new((t - 0.5) * 2 * reach, up, 0.8)
                     made.arc[index] = point(root, homes[index], "Vfx_arc")
                 end
@@ -262,9 +295,6 @@ local function places(rig)
         elseif at == "head" then
             return spot("head", Vector3.new(0, half + 0.5, 0))
         elseif at == "eyes" then
-            if rig.card then
-                return -- the picture has its own
-            end
             -- The real face where the figure has one: its box also holds tall hair and raised arms.
             return spot("eyes", rig.face or Vector3.new(0, half - 0.75, -size.Z / 2 - 0.2))
         elseif at == "righthand-point" or at == "lefthand-point" then
@@ -406,9 +436,7 @@ function BEAMS.zaps(rig, spec)
     end
     local nextAt = 0
     local function onBody()
-        -- A card's bolts run down its edges, not across the picture.
-        local across = if rig.card then any(0.36, 0.56) * (if math.random() < 0.5 then -1 else 1) else any(-0.5, 0.5)
-        return Vector3.new(across * size.X, any(-0.35, 0.5) * size.Y, any(-0.6, 0.6) * size.Z)
+        return Vector3.new(any(-0.5, 0.5) * size.X, any(-0.35, 0.5) * size.Y, any(-0.6, 0.6) * size.Z)
     end
     local hand = Vector3.new(size.X * 0.55, -size.Y * 0.05, -size.Z / 2 - 0.3)
     table.insert(rig.motion, function(now)
@@ -417,7 +445,18 @@ function BEAMS.zaps(rig, spec)
         end
         nextAt = now + (if Kit.still then 0.5 else 0.08)
         for index, bolt in bolts do
-            if spec.from == "hand" then
+            if rig.card and spec.from ~= "hand" then
+                local side = if math.random() < 0.5 then -1 else 1
+                local from, to
+                if index % 4 == 0 then
+                    from = Vector3.new(any(-0.4, 0.4) * size.X, size.Y / 2 - 0.3, 0.35)
+                    to = from + Vector3.new(any(-0.8, 0.8), any(0.6, 1.3), 0)
+                else
+                    from = Vector3.new(side * size.X * 0.42, any(-0.42, 0.42) * size.Y, 0.35)
+                    to = from + Vector3.new(side * any(0.8, 1.5), any(-1, 1), 0)
+                end
+                bolt.a.Position, bolt.b.Position = from, to
+            elseif spec.from == "hand" then
                 bolt.a.Position = hand
                 local angle = any(0, math.pi * 2)
                 local out = any(1.2, size.Y * 0.8)
@@ -436,8 +475,9 @@ function BEAMS.zaps(rig, spec)
             if bolt.inner then
                 bolt.inner.Enabled = on
             end
-            bolt.outer.CurveSize0 = any(-1.4, 1.4)
-            bolt.outer.CurveSize1 = any(-1.4, 1.4)
+            local bend = if rig.card then 0.4 else 1.4
+            bolt.outer.CurveSize0 = any(-bend, bend)
+            bolt.outer.CurveSize1 = any(-bend, bend)
             if bolt.inner then
                 bolt.inner.CurveSize0, bolt.inner.CurveSize1 = bolt.outer.CurveSize0, bolt.outer.CurveSize1
             end
@@ -551,9 +591,16 @@ function BEAMS.merge(rig, spec)
     end
     local hands = Vector3.new(size.X * 0.7, -size.Y * 0.05, -size.Z / 2 - 0.4)
     local middle = Vector3.new(0, -size.Y * 0.02, -size.Z / 2 - 0.9)
-    local red = sphere("VfxMergeRed", colorOf(rig.recipe, spec.b or "b"), hands, 0.8)
-    local blue = sphere("VfxMergeBlue", colorOf(rig.recipe, spec.a or "a"), hands * Vector3.new(-1, 1, 1), 0.8)
-    local purple = sphere("VfxMergePurple", colorOf(rig.recipe, spec.c or { 165, 70, 255 }), middle, 1.8)
+    local small, big = 0.8, 1.8
+    if rig.card then
+        -- Beside the card, joining low on it, a third of its width.
+        hands = Vector3.new(size.X / 2 + 0.4, -size.Y * 0.28, -0.3)
+        middle = Vector3.new(0, -size.Y * 0.28, -size.Z / 2 - 0.4)
+        small, big = 0.5, size.X / 3
+    end
+    local red = sphere("VfxMergeRed", colorOf(rig.recipe, spec.b or "b"), hands, small)
+    local blue = sphere("VfxMergeBlue", colorOf(rig.recipe, spec.a or "a"), hands * Vector3.new(-1, 1, 1), small)
+    local purple = sphere("VfxMergePurple", colorOf(rig.recipe, spec.c or { 165, 70, 255 }), middle, big)
     local function show(ball, on)
         for _, item in ball.parts do
             item.Enabled = on
@@ -633,6 +680,10 @@ local function orbit(rig, spec, rate)
     local radius = spec.radius or 2.6
     local colors = palette(spec.c)
     local orb = spec.orb or 0.8
+    local sides = rig.card and (spec.tex == "sphere" or spec.tex == "orb")
+    if sides then
+        orb *= 0.6
+    end
     local balls, pulls = {}, {}
     for index = 1, count do
         local color = colorOf(rig.recipe, colors[(index - 1) % #colors + 1])
@@ -641,6 +692,14 @@ local function orbit(rig, spec, rate)
         if spec.behind then
             local arc = math.rad(-115 + 230 * (index - 0.5) / count)
             at = Vector3.new(math.sin(arc) * radius, math.cos(arc) * radius * 0.85, 0.9)
+            if rig.card then
+                arc = math.rad(-130 + 260 * (index - 0.5) / count)
+                at = Vector3.new(
+                    math.sin(arc) * (rig.size.X / 2 + orb * 0.6),
+                    math.cos(arc) * (rig.size.Y / 2 + orb * 0.3),
+                    0.5
+                )
+            end
         end
         local holder = point(ring, at, "VfxOrb")
         local layer = {
@@ -743,7 +802,23 @@ local function orbit(rig, spec, rate)
                 pull.from.Position = pull.to.Position + offset
             end
         end
-        if spec.behind then
+        if sides then
+            -- Left and right of the card, bobbing, never across it.
+            ring.CFrame = rig.base
+            for index, holder in balls do
+                local side = if index % 2 == 1 then -1 else 1
+                local bob = if Kit.still then 0 else math.sin(now * speed + index * math.pi)
+                holder.Position = Vector3.new(side * (rig.size.X / 2 + orb * 0.6 + 0.3), bob * rig.size.Y * 0.28, -0.2)
+            end
+        elseif rig.card and not spec.behind then
+            -- An upright ring behind the card.
+            ring.CFrame = rig.base
+            for index, holder in balls do
+                local angle = turn + index / count * math.pi * 2
+                holder.Position =
+                    Vector3.new(math.cos(angle) * (rig.size.X / 2 + 0.7), math.sin(angle) * (rig.size.Y / 2 + 0.3), 0.5)
+            end
+        elseif spec.behind then
             -- A slow turn of the arc behind the back.
             ring.CFrame = rig.base
                 * CFrame.new(0, math.sin(now * 1.3) * 0.25, 0)
@@ -776,7 +851,7 @@ function Kit.build(recipe, frame, size, figure)
             spots = { where({ at = "righthand-point" }), where({ at = "lefthand-point" }) }
         end
         for _, spot in spots do
-            local item = emitterFor(layer, spot, colorOf(recipe, layer.c), layer.rate * rate / #spots)
+            local item = emitterFor(layer, spot, colorOf(recipe, layer.c), layer.rate * rate / #spots, rig.card)
             if item then
                 table.insert(rig.emitters, item)
                 live += layer.rate / #spots * rate * layer.life

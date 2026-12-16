@@ -87,7 +87,7 @@ The sentence "A green telekinetic glow coils around her, broken rocks orbit her 
 
 ## Card pictures and the flat card aura
 
-A character that stands as its card picture (no model yet) passes `{ card = true }` to `Kit.build`: no eye glows, and limb lightning runs down the card's edges instead of across the art. The same motif drawn flat round a card (a pull or evolve screen) has to reach past the card: fire stands behind its lower corners and rises above it, rings and glows are wider than the card, spheres are lit orbs rather than flat discs. A shape the card's size sits hidden behind it.
+A character that stands as its card picture (no model yet) passes `{ card = true }` to `Kit.build`: everything sits behind and around the picture. No eye glows; lightning arcs out from its sides; spheres hang beside it and merges happen low and small; flames rise past its top; circling shapes stand in a ring behind it. Effects built for a body and left on a card were failed by the judge for burying the art. The same motif drawn flat round a card (a pull or evolve screen) has to reach past the card: fire stands behind its lower corners and rises above it, rings and glows are wider than the card, spheres are lit orbs rather than flat discs. A shape the card's size sits hidden behind it.
 
 ## What the judge rounds taught
 

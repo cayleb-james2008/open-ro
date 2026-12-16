@@ -257,7 +257,6 @@ shape("debris", "rocks rock stones stone rubble debris pebbles boulders", { 120,
     return {
         L("rise", "rock", c, 1.8, 1.2, 0.5, { speed = 1.8, lift = -1, spread = 35, turn = 90, glow = 0 }),
         L("feet", "*puff", lighter(c, 0.3), 1, 1, 2.6, { clear = 0.6, glow = 0 }),
-        L("feet", "*crack", c, 0.6, 1.2, 5.5, { glow = 0 }),
     },
         nil,
         circling and { n = 10, radius = 2.6, speed = 2.1, c = c, tex = "rock", orb = 0.55, lift = -0.4 } or nil
