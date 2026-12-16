@@ -54,6 +54,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Live-play reference scout: isolated Sober capture & moment slicing](playbook/workflows/34-live-play-reference-scout.md) - isolated headless Sway + `grim` -> `capped ffmpeg` + `XTest` competitor scout via `scripts/live_play_scout.py`.
 - [Achievements](playbook/workflows/31-achievements.md) - data-driven list, saved progress, rewards, free badges; modules in `playbook/modules/achievements/`.
 - [Events: update events and automatic admin events](playbook/workflows/32-events.md) - same start in every server from server time, owner trigger, true odds; modules in `playbook/modules/events/`.
+- [Radar: stay current with nobody in the loop](playbook/workflows/43-radar.md) - daily `scripts/radar.py` files checked web findings into [radar notes](playbook/radar/README.md).
 - [Map build: plan, gray-box, then dress](playbook/workflows/25-map-build.md) - grid plan and walk test before art, one recipe per piece, hide the edge.
 - [Game feel gate: could a stranger follow the game?](playbook/workflows/26-game-feel-gate.md) - blind before-and-after check of every tap, plus first screen, big moments, collectibles and prices.
 - [Source intake: what he sends gets built](playbook/workflows/27-source-intake.md) - save, extract, ledger per game, build, player panel, report with pictures.

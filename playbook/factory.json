@@ -52,7 +52,8 @@
         "playbook/workflows/01-economy-and-balance.md",
         "playbook/workflows/38-core-loop-design.md",
         "playbook/workflows/39-analytics-and-onboarding.md",
-        "playbook/workflows/42-policy-moderation-localization.md"
+        "playbook/workflows/42-policy-moderation-localization.md",
+        "playbook/radar/platform.md"
       ],
       "skills": [
         "trending-simulator-systems",
@@ -80,7 +81,8 @@
       "title": "Scaffold — start or register the game repo that passes the gates",
       "purpose": "Create a new game checkout from playbook/templates/new-game (Rojo + Lune specs + stylua/selene + verify.sh + feature map + starter economy sim and name gate + audio + asset lock) and register it in playbook/games.json; or register an existing checkout.",
       "workflows": [
-        "playbook/workflows/00-factory-loop.md"
+        "playbook/workflows/00-factory-loop.md",
+        "playbook/radar/tooling.md"
       ],
       "skills": [
         "studio-pipeline"
@@ -120,7 +122,8 @@
         "playbook/workflows/37-monetization.md",
         "playbook/workflows/39-analytics-and-onboarding.md",
         "playbook/workflows/40-mobile-ui-and-performance.md",
-        "playbook/workflows/42-policy-moderation-localization.md"
+        "playbook/workflows/42-policy-moderation-localization.md",
+        "playbook/radar/scripting.md"
       ],
       "skills": [
         "studio-pipeline",
@@ -163,7 +166,8 @@
         "playbook/workflows/25-map-build.md",
         "playbook/workflows/13-ui-taste-and-presets.md",
         "playbook/workflows/18-forgegui-ropilot-methods.md",
-        "playbook/workflows/16-community-methods.md"
+        "playbook/workflows/16-community-methods.md",
+        "playbook/radar/art.md"
       ],
       "skills": [
         "anime-art-forge",
@@ -263,7 +267,8 @@
         "playbook/workflows/26-game-feel-gate.md",
         "playbook/workflows/33-comparable-bar-loop.md",
         "playbook/workflows/36-server-authority-and-saves.md",
-        "playbook/workflows/40-mobile-ui-and-performance.md"
+        "playbook/workflows/40-mobile-ui-and-performance.md",
+        "playbook/radar/testing.md"
       ],
       "skills": [
         "player-panel",
@@ -329,7 +334,8 @@
         "playbook/workflows/35-release.md",
         "playbook/workflows/37-monetization.md",
         "playbook/workflows/41-live-ops-safety.md",
-        "playbook/workflows/42-policy-moderation-localization.md"
+        "playbook/workflows/42-policy-moderation-localization.md",
+        "playbook/radar/platform.md"
       ],
       "skills": [
         "launch-loop",
@@ -377,7 +383,8 @@
         "playbook/workflows/23-update-run.md",
         "playbook/workflows/discord-announcement-templates.md",
         "playbook/workflows/39-analytics-and-onboarding.md",
-        "playbook/workflows/41-live-ops-safety.md"
+        "playbook/workflows/41-live-ops-safety.md",
+        "playbook/radar/growth.md"
       ],
       "skills": [
         "launch-loop",
@@ -423,7 +430,11 @@
       "workflows": [
         "playbook/workflows/17-own-edge-loop.md",
         "playbook/workflows/23-update-run.md",
-        "playbook/workflows/00-factory-loop.md"
+        "playbook/workflows/00-factory-loop.md",
+        "playbook/workflows/43-radar.md",
+        "playbook/radar/ai.md",
+        "playbook/radar/backlog.md",
+        "playbook/radar/README.md"
       ],
       "skills": [
         "game-update-run",
@@ -432,7 +443,8 @@
       "scripts": [
         "workflow_improve.py",
         "goal_report.py",
-        "art_runlog.py"
+        "art_runlog.py",
+        "radar.py"
       ],
       "gates": [
         "validate_pack",
@@ -445,7 +457,8 @@
       ],
       "done": "the next run starts further ahead: state updated, and a check or workflow line exists that did not before",
       "commands": [
-        "python3 scripts/workflow_improve.py --dry-run"
+        "python3 scripts/workflow_improve.py --dry-run",
+        "python3 scripts/radar.py status"
       ]
     }
   ],
