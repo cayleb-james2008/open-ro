@@ -25,7 +25,7 @@ def _populate_rich_game(root: Path) -> None:
     (root / "scripts" / "check_names.py").write_text("# copy hygiene\n", encoding="utf-8")
     (root / "tools" / "stage_studio_assets.py").write_text("# staging\n", encoding="utf-8")
     (root / "tools" / "game_studio_capture.py").write_text(
-        "# stylua selene LAYOUT_AUDIT anim_filmstrip_check map_quality_audit gameplay_video capture_filmstrip\n",
+        'STEPS = "stylua selene LAYOUT_AUDIT anim_filmstrip_check map_quality_audit gameplay_video capture_filmstrip"\n',
         encoding="utf-8",
     )
     (root / "game" / "src" / "Server" / "WorldBuilder.luau").write_text(
@@ -37,7 +37,7 @@ def _populate_rich_game(root: Path) -> None:
     )
     spec_checks = "\n".join(f"assert(true, 'check {i}')" for i in range(12))
     (root / "game" / "tests" / "core.spec.luau").write_text(
-        f"local mod = require('Shared')\n-- Weather SnowCap Motor6D VoxelCharAnimator Dice Multiplier SoundManager mute Volume\n{spec_checks}\n",
+        f"local mod = require('Shared')\nlocal covers = 'Weather SnowCap Motor6D VoxelCharAnimator Dice Multiplier SoundManager mute Volume'\n{spec_checks}\n",
         encoding="utf-8",
     )
     (root / "art" / "audio" / "bgm_house_jazz.ogg").write_bytes(b"OggS")
@@ -102,3 +102,18 @@ def test_scaffold_generates_luau_meta_spec(tmp_path: Path, capsys) -> None:
     assert "character_animation_rig_present" in txt
     assert "dice_cascade_math_valid" in txt
     assert "viewport_budget_or_destroy_guard" in txt
+
+
+def test_comments_and_empty_files_earn_nothing(tmp_path: Path, capsys) -> None:
+    for folder in ("tests", "scripts", "ads"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "tests" / "core.spec.luau").write_text(
+        "-- require(x) Weather SnowCap Dice Motor6D SoundManager stylua\n--[[ assert(1) check(2) ]]\n" * 12)
+    (tmp_path / "tests" / "empty.spec.luau").write_text("")
+    (tmp_path / "scripts" / "sim_economy.py").write_text("")
+    (tmp_path / "scripts" / "tool.py").write_text("x = 1  # LAYOUT_AUDIT capture_filmstrip gameplay_video\n")
+    for i in range(1, 7):
+        (tmp_path / "ads" / f"ad0{i}.png").write_bytes(b"")
+    tsma.main(["audit", "--game-root", str(tmp_path), "--json"])
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["score"] == 0, (rep["score"], [layer["passed_checks"] for layer in rep["layers"]])

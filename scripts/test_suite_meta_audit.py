@@ -41,18 +41,29 @@ def _iter_files(root: Path, suffixes: tuple[str, ...] | None = None) -> list[Pat
     for p in root.rglob("*"):
         if any(part in EXCLUDED_DIRS for part in p.relative_to(root).parts):
             continue
-        if not p.is_file():
+        if not p.is_file() or not p.stat().st_size:  # an empty file proves nothing
             continue
         if suffixes is None or p.suffix.lower() in suffixes:
             out.append(p)
     return sorted(out)
 
 
+# Strings are matched too, so a comment marker inside one is left alone.
+_LUAU_COMMENT = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|--\[(=*)\[.*?\]\2\]|--[^\n]*', re.S)
+_HASH_COMMENT = re.compile(r'("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|(?<!\S)#[^\n]*')
+
+
+def _code(path: Path, text: str) -> str:
+    """The file without its comments: a comment that names a check is not the check."""
+    pattern = _LUAU_COMMENT if path.suffix.lower() in (".luau", ".lua") else _HASH_COMMENT
+    return pattern.sub(lambda m: m.group(1) or "", text)
+
+
 def _read_concat(paths: list[Path], max_bytes_per_file: int = 250_000) -> str:
     chunks: list[str] = []
     for p in paths:
         try:
-            chunks.append(p.read_text(encoding="utf-8", errors="replace")[:max_bytes_per_file])
+            chunks.append(_code(p, p.read_text(encoding="utf-8", errors="replace")[:max_bytes_per_file]))
         except OSError:
             continue
     return "\n".join(chunks)
@@ -127,7 +138,7 @@ def audit_game_repo(game_root: Path, *, min_score: int = DEFAULT_MIN_SCORE) -> d
     )
 
     # Layer 2 (15 pts): Real-module Server/Client Specs & Edge Fakes
-    has_luau_specs = len(test_luau) >= 1
+    has_luau_specs = bool(test_text.strip())
     assert_count = len(re.findall(r"\b(?:assert[A-Za-z0-9_]*|expect|check|ok)\s*\(", test_text))
     has_real_module_tests = bool(re.search(r"\brequire\s*\(", test_text)) and assert_count >= 10
     has_static_lint = any(re.search(r"stylua|selene|verify\.sh|\.loop/verify", rp, re.I) for rp in rel_paths) or bool(
