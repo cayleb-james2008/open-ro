@@ -24,6 +24,7 @@ class Roblox(http.server.BaseHTTPRequestHandler):
     refuse = False
     empty = False
     nulls = False
+    refuse_keys: set = set()
 
     def reply(self, status, body):
         data = json.dumps(body).encode()
@@ -42,7 +43,7 @@ class Roblox(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Roblox.seen.append(("POST", self.path, body, self.headers.get("x-api-key")))
-        if Roblox.refuse:
+        if Roblox.refuse or self.headers.get("x-api-key") in Roblox.refuse_keys:
             return self.reply(403, {"errors": [{"code": 0, "message": "Scope not authorized."}]})
         if self.path.endswith("/dimension-values"):
             if body["dimensions"] == ["FunnelName"]:
@@ -65,6 +66,7 @@ class Roblox(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def pull(tmp_path):
     Roblox.seen, Roblox.refuse, Roblox.empty, Roblox.nulls = [], False, False, False
+    Roblox.refuse_keys = set()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Roblox)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     games = tmp_path / "games.json"
@@ -75,8 +77,12 @@ def pull(tmp_path):
            "GAME_RUN_HOME": str(tmp_path), "ROBLOX_CLOUD_KEY_FILE": str(key),
            "ROBLOX_CLOUD_BASE": f"http://127.0.0.1:{server.server_port}", "ROBLOX_CLOUD_POLL": "0"}
 
-    def run(*args):
-        done = subprocess.run([sys.executable, str(SCRIPT), *args], env=env, capture_output=True,
+    def run(*args, home=None):
+        given = dict(env)
+        if home:  # find the key itself, as outside tests
+            del given["ROBLOX_CLOUD_KEY_FILE"]
+            given["HOME"] = str(home)
+        done = subprocess.run([sys.executable, str(SCRIPT), *args], env=given, capture_output=True,
                               text=True, timeout=60)
         assert KEY not in done.stdout + done.stderr
         return done
@@ -161,3 +167,17 @@ def test_a_later_publish_roblox_never_confirmed_ends_the_window(pull, tmp_path):
     done = pull("g", "--end", "2026-12-14", "--version", "9", "--json")
     report = json.loads(done.stdout)
     assert (report["start"], report["end"]) == ("2026-12-09", "2026-12-10"), done.stderr
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_the_read_only_key_is_used_first_and_the_games_key_if_refused(pull, tmp_path, refused):
+    config = tmp_path / "home/.config/openro-cloud/secrets"
+    config.mkdir(parents=True)
+    (config / "analytics_key").write_text("read-only-fake\n")
+    (config / "opencloud_api_key").write_text(KEY + "\n")
+    Roblox.refuse_keys = {"read-only-fake"} if refused else set()
+    done = pull("g", "--end", "2026-12-14", "--version", "64", "--json", home=tmp_path / "home")
+    assert done.returncode == 0, done.stderr
+    assert "read-only-fake" not in done.stdout + done.stderr
+    used = [key for *_, key in Roblox.seen]
+    assert used[0] == "read-only-fake" and (KEY in used) == refused

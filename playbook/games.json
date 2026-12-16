@@ -53,7 +53,7 @@
     "studio": [
       "python3 tools/studio_verify.py --launch --playtest --teardown"
     ],
-    "build": "python3 tools/build_release.py ~/Work/scratch/golive/asset_map.json",
+    "build": "python3 tools/build_release.py asset_map.json",
     "out": "build/UntitledAnimeCardGame.Release.rbxlx",
     "universeId": 10771116814,
     "placeId": 112916648108736,
@@ -61,11 +61,14 @@
       "src",
       "tools",
       "*.project.json",
+      "asset_map.json",
+      "assets.lock.json",
       "assets"
     ],
     "active": true,
     "asset_lock": "assets.lock.json",
-    "asset_map": "~/Work/scratch/golive/asset_map.json"
+    "asset_map": "asset_map.json",
+    "seat": 2
   },
   "seal-an-anime": {
     "panel": {
@@ -162,7 +165,11 @@
         "08"
       ],
       "goal": "A new multiplayer forging game you found on your home page."
-    }
+    },
+    "seat": 2,
+    "groupId": 346985076,
+    "universeId": 10788635152,
+    "placeId": 100891239222041
   },
   "untitled-anime-tower-defense": {
     "state": "playbook/state/untitled-anime-tower-defense.md",

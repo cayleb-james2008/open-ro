@@ -767,10 +767,12 @@ def run_locked(args, run):
     write_json(run / "panel.json", receipt)
     print(f"players use {model}" + (f"; could not see: {', '.join(failed)}" if failed else ""), flush=True)
     goal = panel.get("goal", "A new game from your home page. You know nothing else about it.")
+    # Studio seat 2 is the second Roblox account; a game is played on the account it belongs to.
+    seat = ["--seat", "2"] if game.get("seat") == 2 else []
     for f in files:
         # one seat job per player, so a publish can get in between players
         code = subprocess.run([
-            sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--limit", "1800", "--",
+            sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--limit", "1800", *seat, "--",
             sys.executable, str(Path(__file__).resolve()), "session", str(copy), str(f), str(run / f.stem),
             model, goal, str(args.turns),
         ], env={**os.environ, "OPENRO_PANEL_RUN": receipt["run_id"]}).returncode

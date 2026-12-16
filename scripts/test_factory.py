@@ -311,3 +311,13 @@ def test_the_open_audio_problem_says_how_many_files(loop):
     checked(loop)
     reason = f.assess_game(m, "test", e)["reason"]
     assert "35 of 41 sounds" in reason and "\n" not in reason, reason
+
+def test_windows_from_different_sources_are_never_compared(tmp_path):
+    import factory_metrics as fm
+    base = {"game": "g", "version": 3, "funnel": [["join", 9], ["roll", 5]]}
+    for source, start, end in (("Creator Hub", "2026-01-01", "2026-01-02"),
+                               ("Open Cloud Analytics", "2026-01-03", "2026-01-04")):
+        path = tmp_path / "obs.json"
+        path.write_text(json.dumps({**base, "source": source, "start": start, "end": end}))
+        report = fm.record(tmp_path / "home", "g", path, f.atomic_write)
+    assert report["comparison"] is None, "Roblox counts these two differently"

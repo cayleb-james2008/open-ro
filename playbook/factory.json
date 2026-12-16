@@ -84,7 +84,8 @@
       ],
       "scripts": [
         "factory.py",
-        "game_run.py"
+        "game_run.py",
+        "roblox_new_experience.py"
       ],
       "gates": [
         "escaped_defect",
@@ -222,7 +223,8 @@
         "vfx_flipbook.py",
         "vfx_flipbook_forge.py",
         "video_to_r6.py",
-        "voxel_forge_blender.py"
+        "voxel_forge_blender.py",
+        "roblox_audio_upload.py"
       ],
       "gates": [
         "audio_suite",
@@ -327,7 +329,8 @@
         "release_parity.py",
         "live_diff.py",
         "gameplay_video.py",
-        "goal_report.py"
+        "goal_report.py",
+        "creator_hub_key.py"
       ],
       "gates": [
         "release_parity",
@@ -381,7 +384,8 @@
         "live_play_scout.py",
         "goal_report.py",
         "factory_metrics.py",
-        "roblox_analytics.py"
+        "roblox_analytics.py",
+        "roblox_analytics_key.py"
       ],
       "gates": [],
       "evidence": [

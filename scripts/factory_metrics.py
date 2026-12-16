@@ -114,6 +114,7 @@ def latest(home: Path, key: str, version=None, current=None):
         return dt.date.fromisoformat(r["end"]) - dt.date.fromisoformat(r["start"])
 
     previous = next((r for r in rows if r["end"] < current["start"] and duration(r) == duration(current)
+                     and r["source"] == current["source"]  # the two count funnels differently
                      and [a for a, _ in r["funnel"]] == [a for a, _ in current["funnel"]]), None)
     return summarize(current, previous)
 

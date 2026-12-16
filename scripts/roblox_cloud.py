@@ -52,9 +52,9 @@ def key_file(universe):
     return CONFIG / "secrets" / names.get(str(universe), "opencloud_api_key")
 
 
-def call(universe, method, path, body=None, content_type="application/json", tries=1):
+def call(universe, method, path, body=None, content_type="application/json", tries=1, key_path=None):
     # A key has no spaces in it; a wrapped file would otherwise be printed by http.client's header error.
-    key = "".join(key_file(universe).read_text().split())
+    key = "".join((key_path or key_file(universe)).read_text().split())
     request = urllib.request.Request(base() + path, data=body, method=method, headers={"x-api-key": key})
     if body is not None:
         request.add_header("Content-Type", content_type)

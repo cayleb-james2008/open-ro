@@ -3,8 +3,9 @@
 
     roblox_analytics.py <game> [--days 7] [--end YYYY-MM-DD] [--version N] [--funnel NAME] [--json]
 
-Needs the game's Open Cloud key to have universe-analytics > universe.analytics:read for that
-experience (Creator Hub > API keys). roblox_cloud.py loads the key and never prints it.
+Uses ~/.config/openro-cloud/secrets/analytics_key when present (roblox_analytics_key.py makes it, read
+only), else the game's key; either needs universe-analytics > universe.analytics:read for the experience.
+roblox_cloud.py loads keys and never prints them.
 The observation is stored for `factory.py status/next`. D1 retention and first-play bounce are shown
 as Roblox returns them and are not stored: Roblox does not document their unit.
 Exit 1: Roblox refused or there is nothing to measure; nothing is recorded.
@@ -27,15 +28,26 @@ CONTEXT = ("ForwardD1Retention", "RFYDuration0To60")
 POLL_LIMIT_SEC = 180
 
 
+def call(universe: int, method: str, path: str, body: bytes | None = None) -> dict:
+    """With the read-only analytics key if there is one, else (or if Roblox refuses it) the game's key."""
+    analytics = roblox_cloud.CONFIG / "secrets" / "analytics_key"
+    if "ROBLOX_CLOUD_KEY_FILE" not in os.environ and analytics.is_file():
+        try:
+            return roblox_cloud.call(universe, method, path, body, key_path=analytics)
+        except SystemExit as error:
+            if not re.search(r"-> 40[13] ", str(error)):
+                raise
+    return roblox_cloud.call(universe, method, path, body)
+
+
 def query(universe: int, path: str, body: dict) -> list:
-    out = roblox_cloud.call(universe, "POST", f"/analytics-query-api/v1/universes/{universe}/{path}",
-                            json.dumps(body).encode())
+    out = call(universe, "POST", f"/analytics-query-api/v1/universes/{universe}/{path}", json.dumps(body).encode())
     deadline = time.monotonic() + POLL_LIMIT_SEC
     while not out.get("done"):
         if time.monotonic() > deadline:
             raise ValueError(f"Roblox is still computing {path} after {POLL_LIMIT_SEC}s; run it again")
         time.sleep(float(os.environ.get("ROBLOX_CLOUD_POLL", "3")))
-        out = roblox_cloud.call(universe, "GET", f"/analytics-query-api/{out['path']}")
+        out = call(universe, "GET", f"/analytics-query-api/{out['path']}")
     if out.get("error"):
         raise ValueError(f"{path}: {out['error'].get('message')}")
     return out["response"]["values"]

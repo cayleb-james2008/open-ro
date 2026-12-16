@@ -5,10 +5,12 @@ game_run.py <game> [--publish]      games and their commands: playbook/games.jso
 """
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -23,12 +25,17 @@ import studio_seat
 GAMES = Path(os.environ.get("GAME_RUN_GAMES", Path(__file__).parents[1] / "playbook" / "games.json"))
 API = os.environ.get("GAME_RUN_API", "https://apis.roblox.com")
 HOME = Path(os.environ.get("GAME_RUN_HOME", "~/Work/scratch")).expanduser()  # run log and Studio lock
+SEAT = Path(os.environ.get("GAME_RUN_SEAT", Path(__file__).with_name("studio_seat.py")))
 
 
-def shell(command: str, repo: Path) -> None:
+# The seat waits up to 6 h and ends a job after 2 h; only a hung wrapper is cut here.
+STUDIO_TIMEOUT = 9 * 3600
+
+
+def shell(command: str, repo: Path, timeout: int = 3600) -> None:
     print(f"== {command}", flush=True)
     try:
-        result = subprocess.run(command, shell=True, cwd=repo, timeout=3600)
+        result = subprocess.run(command, shell=True, cwd=repo, timeout=timeout)
     except subprocess.TimeoutExpired:
         sys.exit(f"STOPPED, nothing published. Timed out: {command}")
     if result.returncode:
@@ -81,10 +88,17 @@ def run(args: argparse.Namespace, game: dict) -> None:
 
     for command in game["checks"]:
         shell(command, repo)
+    # A game is tested on the Roblox account it belongs to. Seat 2 is the second one, walled off in its own box,
+    # so it neither waits for nor blocks the first; the release itself goes through Open Cloud.
+    second = game.get("seat") == 2
+    if second:
+        studio = [shlex.join([sys.executable, str(SEAT), "--seat", "2", "--wait", "21600", "--limit", "7200", "--", "sh", "-c", c])
+                  for c in studio]
     try:
-        with studio_seat.held(args.publish, wait=6 * 3600, root=HOME):  # one headless Studio; a publish goes first
+        with contextlib.nullcontext() if second else studio_seat.held(args.publish, wait=6 * 3600, root=HOME):
             for command in studio:
-                shell(command, repo)
+                # A capture suite takes about 50 minutes; a seat-2 job may also queue for hours first.
+                shell(command, repo, STUDIO_TIMEOUT)
             place = repo / game["out"]
             place.parent.mkdir(parents=True, exist_ok=True)
             place.unlink(missing_ok=True)  # never publish a leftover build

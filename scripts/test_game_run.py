@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("game_run.py")
 
@@ -317,6 +318,21 @@ class GameRun(unittest.TestCase):
         self.assertIn("nothing published", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
         self.assertEqual(Roblox.posts, [])
+
+    def test_a_game_on_the_second_account_is_tested_there_without_waiting_for_the_first(self):
+        seat = self.tmp / "seat.py"
+        seat.write_text("import subprocess, sys\n"
+                        "open(sys.argv[0] + '.log', 'a').write(' '.join(sys.argv[1:sys.argv.index('--')]) + '\\n')\n"
+                        "sys.exit(subprocess.run(sys.argv[sys.argv.index('--') + 1:]).returncode)\n")
+        with mock.patch.dict(os.environ, {"GAME_RUN_SEAT": str(seat)}), open(self.tmp / "studio-seat.lock", "a") as busy:
+            fcntl.flock(busy, fcntl.LOCK_EX)  # seat 1 is taken; that must not matter
+            r = self.run_game("--publish", short_wait=True, seat=2, studio=["mkdir -p build && echo played > build/played.txt"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        jobs = (self.tmp / "seat.py.log").read_text()
+        self.assertIn("--seat 2", jobs)
+        self.assertIn("--limit 7200", jobs)  # the seat ends a long job safely; game_run must not kill it first
+        self.assertEqual((self.repo / "build/played.txt").read_text(), "played\n")
+        self.assertEqual(len(Roblox.posts), 1)
 
     def test_binary_place_is_sent_as_binary(self):
         r = self.run_game("--publish", build="cp src.luau build/out.rbxl", out="build/out.rbxl")

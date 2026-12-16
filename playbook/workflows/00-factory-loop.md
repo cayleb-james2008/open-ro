@@ -49,7 +49,9 @@ Every gate report is written to `~/Work/scratch/factory/gates/<game>/latest.json
 
 ## Measure, then pick the next patch
 
-`roblox_analytics.py` reads Roblox's official Analytics Query API with the game's Open Cloud key. The key needs one extra permission per experience, added in Creator Hub > API keys: **universe-analytics > universe.analytics:read**. Until then it says so and records nothing. A Creator Hub reading can be recorded by hand with `measure` (fields: game, version, source `Creator Hub`, start, end, funnel as `[[step, players], ...]`, optional earned_robux, note). Say in `note` when a window mixes versions, and never record modeled players here.
+**The game's Roblox place.** `python3 scripts/roblox_new_experience.py "<name>" --group <id> --key <slug>_key` creates a private game under the group (or reuses the one with that name), makes a key that can only upload to it, and prints the `universeId`/`placeId` for `games.json`. Publishing to it stays private until someone makes the game public.
+
+`roblox_analytics.py` reads Roblox's official Analytics Query API. It uses a read-only key if there is one: `python3 scripts/roblox_analytics_key.py "<experience name>"` makes it in the signed-in browser, writes it straight to `~/.config/openro-cloud/secrets/analytics_key` and never prints it (delete the file to make a new one with more experiences). Otherwise the game's Open Cloud key is used, which needs **universe-analytics > universe.analytics:read**. Roblox's API counts funnels differently from the Creator Hub page, so compare only windows from the same source. An account can only grant analytics for experiences it can manage (Chrono_H3X: Untitled, not Anime Pixel X, which belongs to the ResonanceGames group). A Creator Hub reading can be recorded by hand with `measure` (fields: game, version, source `Creator Hub`, start, end, funnel as `[[step, players], ...]`, optional earned_robux, note). Say in `note` when a window mixes versions, and never record modeled players here.
 
 ## Start a new game
 

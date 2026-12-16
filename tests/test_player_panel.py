@@ -215,7 +215,7 @@ def test_a_start_that_fails_half_way_closes_its_window_before_the_screen(tmp_pat
 REPO = Path(__file__).parents[1]
 
 FAKE_SEAT = '''
-import subprocess, sys
+import os, subprocess, sys
 SIGNED_OUT = 76
 JOB_MARK = "FAKE_JOB"
 def vinegar_instances(): return []
@@ -223,6 +223,9 @@ def holds_another_studio(pids): return False
 def close_studio(instances=None): pass
 def opened_by_a_job(pids, mark): return False
 if __name__ == "__main__":
+    if os.environ.get("FAKE_LOGS"):
+        with open(os.path.join(os.environ["FAKE_LOGS"], "seat.txt"), "a") as log:
+            log.write(" ".join(sys.argv[1:sys.argv.index("--")]) + "\\n")
     sys.exit(subprocess.run(sys.argv[sys.argv.index("--") + 1:]).returncode)
 '''
 
@@ -284,7 +287,7 @@ print(json.dumps(r))
 '''
 
 
-def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run", place=None):
+def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run", place=None, games="{}"):
     root = tmp_path / "root"
     if not root.exists():
         (root / "scripts").mkdir(parents=True)
@@ -292,7 +295,7 @@ def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run",
         (tmp_path / "logs").mkdir()
         shutil.copy(REPO / "scripts" / "player_panel.py", root / "scripts")
         shutil.copytree(REPO / "playbook" / "personas", root / "playbook" / "personas")
-        (root / "playbook" / "games.json").write_text("{}")
+        (root / "playbook" / "games.json").write_text(games)
         (root / "scripts" / "studio_seat.py").write_text(FAKE_SEAT)
         (root / "scripts" / "persona_playtest.py").write_text(FAKE_STUDIO)
         for name, text in (("opencode", FAKE_OPENCODE), ("Xvfb", "#!/bin/sh\nexit 0\n")):
@@ -480,3 +483,10 @@ def test_each_fix_carries_its_severity(tmp_path):
     pp.build_report(tmp_path / "run", "m", ask=ask)
     receipt = json.loads((tmp_path / "run" / "panel.json").read_text())
     assert [f["severity"] for f in receipt["fixes"]] == ["polish", "major", "major"]
+
+@pytest.mark.parametrize("games,flag", [('{"mygame": {"seat": 2}}', "--seat 2"), ("{}", None)])
+def test_cli_players_use_the_account_the_game_is_on(tmp_path, games, flag):
+    done, _ = cli(tmp_path, games=games)
+    assert done.returncode == 0, done.stderr
+    jobs = (tmp_path / "logs" / "seat.txt").read_text().splitlines()
+    assert len(jobs) == 2 and all((flag in job) if flag else ("--seat" not in job) for job in jobs)
