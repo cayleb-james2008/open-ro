@@ -1,14 +1,14 @@
 ---
 type: preset
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Untitled Anime Card Game production preset
 
 Active game (owner, 15 Dec). No new money into its ads for now (owner, 15 Dec: "Not any more than we already have for untitled anime card game").
 
-Target: `~/Work/projects/untitled-anime-card-game-v2` and its own delegated worktrees only. Read `~/Work/projects/open-ro/playbook/PLAYBOOK.md`, `state/untitled-anime-card-game.md`, `workflows/02-art-pipeline.md`, `workflows/03-qa-and-playtest.md`, `workflows/04-weekly-update-and-liveops.md`, and `workflows/10-update-cadence.md` before their respective work. Load the skills named there. Give this preset and the task's skills to every delegated worker; use independent workers dynamically where useful, check their evidence, and keep assets and changes in this game's own checkout or worktree.
+Target: `~/Work/projects/untitled-anime-card-game-v2` and its own delegated worktrees only; keep assets and changes there. Studio seat 2 (`Chrono_H3X`). Give this preset and the task's skills to every delegated worker and check their evidence. Visual work runs [44 Taste check](../workflows/44-taste-gate.md).
 
 owner(2026-12-09): "NO FAKE ANIME IPS INCLUDED GENERIC BS FROM CHATGPT IMAGE GEN IS NOT ACCEPTABLE, REFERENCES FROM PINTEREST ARE ALWAYSA REQWWUIRED"; clarified: every generated visual, including UI, icons and thumbnails. Find a relevant Pinterest pin, inspect and save its actual image inside this project, record the pin URL and image, and attach it to every generation. A URL without an attached image is not a reference. For characters, the reference must depict the specific real character requested; no invented or generic substitute. Inspect results at full size against the character reference; reject incorrect likeness or anatomy.
 
@@ -17,6 +17,10 @@ owner(2026-12-09): the original Untitled Anime Card Game cards were made with th
 For each character card, inspect and attach exactly one curated Pinterest fanart image depicting that same character; use ChatGPT image generation in edit mode with `--ref-image` and `--character-art`, following the attached image's likeness, pose, brushwork, palette and lighting. Do not stack a second style image or replace the character with a generic invention. Finish as a full-resolution illustrated 740x1024 portrait; do not use `pixel_sprite`, 185x256 pixel downsampling, limited-palette quantization or Legends' 4x3 hero kits for this game. Inspect the result at full size against the source for likeness, canonical details and anatomy; record the Pinterest pin, exact output hash and review before approval. No baked card text, borders or watermarks. Keep existing art unchanged until a reviewed replacement is ready, and archive rather than delete it. Do not add a card, hero or other content until its real art exists and passes review.
 
 Use in-universe epithets or accurate descriptors for public display names; keep existing internal IDs and save keys. Keep outputs, references and review records in this game. Build and test updates against this game's state and cadence. Tested updates to this game have the existing owner approval; ask before spending, price changes and Discord posts. Never treat an untested update as ready to publish.
+
+## Game bar (moved from the standing rules, 16 Dec)
+- Pacing target: dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most, then an Infinite farm. Each update adds about an hour of endgame content.
+- Quality over speed: game should feel premium, no waiting timers, AFK-able with auto modes, no cheap-looking glows or colored panel edge lines.
 
 ## Stretch targets (delusional goals, `rules/delusional-goals.md`)
 

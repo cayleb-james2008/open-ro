@@ -1,7 +1,7 @@
 ---
 type: rule
 status: active
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Cayleb's standing rules (for any agent picking this up)
@@ -51,10 +51,5 @@ updated: 2026-12-15
 ## Naming and public text
 - Follow the target game's naming decisions for public text and keep existing internal IDs stable.
 
-## The anime card game (Untitled Anime Card Game, roblox.com/games/112916648108736)
-- Tested updates publish under the standing yes above.
-- Pacing target: dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most, then an Infinite farm. Each update adds about an hour of endgame content.
-- Quality over speed: game should feel premium, no waiting timers, AFK-able with auto modes, no cheap-looking glows or colored panel edge lines.
-
 ## Discord
-- Open-Ro runs each game's Discord under its own alias (casual teen-run Roblox anime server tone); the developer is a separate human figurehead. See discord-study/ for the voice reference.
+- Open-Ro runs each game's Discord under its own alias (casual teen-run Roblox anime server tone); the developer is a separate human figurehead. (The voice study, `discord-study/`, is not in this repo.)

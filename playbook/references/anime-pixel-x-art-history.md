@@ -1,0 +1,14 @@
+---
+type: note
+status: superseded
+updated: 2026-12-16
+---
+# Anime Pixel X: older art paragraphs from the preset
+
+Superseded as method by the current route in [02 Art pipeline](../workflows/02-art-pipeline.md) (14 to 15 Dec). Kept for the owner's words. Do not start new work from this.
+
+owner(2026-12-11): "Make it the default" (ART-014): ACL character animation is frame by frame from his 4x4 reference sheet with the `pixel-keyframe` skill, not Omni clips. Make new and remade hero, goon and boss kits with the pixel-art default in `workflows/02-art-pipeline.md` (the image model draws every pose, 8 to 12 per action at 24 fps with holds, effects drawn over the body frames, one palette, one ground row and one scale per kit), style-locked to this cast. Cast anchor: `art/m2_kit4x3/the_honored_one/kit_4x3_raw.png`; portrait anchor: `assets/images/cards/the_honored_one.png`; shared cast palette: `~/Work/handoff/acl/m3-style-lock/palette_12hero.json`. Follow `~/Work/handoff/acl/m3-style-lock/STYLE-LOCK.md`: approximately 112 to 120 logical pixels tall on a 128x128 canvas (bosses on 192x192; owner(2026-12-11): "definitely like 2x the amount of pixels and generation effort. this is way too pixelated by default"; the old kits were about 64), 1px dark ink, binary alpha, no dithering, character/weapon animation kept separate from aimable VFX and the relic. Preserve the approved likeness and palette of the existing 12-hero lineup at `~/Work/handoff/acl/m3-style-lock/m3_cast_lineup_12.png`. The relevant Pinterest character reference sets identity and pose; the style anchor sets rendering. Follow the documented state for review, hashes and approval. Do not use Untitled Anime Card Game's 740x1024 card production as this game's hero-kit pipeline. Do not add a card, hero or other content until its real art exists and passes review.
+
+owner(2026-12-09): existing pixel characters can be sharper and more distinct; explore better image-to-SVG or other methods if they actually improve the result. Compare candidates against the Pinterest reference and existing kit at native game size and full size. Preserve each recognizable real character, clean pixel boundaries, separate limbs and weapons, animation consistency, and Roblox-compatible raster output. Vector tracing is an experiment, not proof of better art; never replace existing art until a reviewed candidate demonstrates an improvement. Do not install software or spend to test a candidate without the applicable approval.
+
+owner(2026-12-10), on the Killua reference-backed experiment: "that looks more like a minifigure and less like our pixelated character". Reject that candidate. Preserve the established 2D sprite's proportions, silhouette and visible pixel structure; do not accept smooth toy-like or minifigure rendering as an improvement. Judge the processed animation at native game size against the existing in-game kit and the actual Pinterest character reference before changing assets.
