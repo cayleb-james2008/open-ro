@@ -36,7 +36,7 @@ def start(tmp_path: Path, args=ARGS, tools=("sway", "Xwayland", "Xvfb"), **env) 
     done = subprocess.run(
         [sys.executable, str(SHIM), *args], capture_output=True, text=True, timeout=30,
         env={"PATH": f"{SHIM.parent}:{bin_dir}", "HOME": str(tmp_path), "DISPLAY": ":0",
-             "WAYLAND_DISPLAY": "wayland-1", "XDG_RUNTIME_DIR": "/run/user/1", "STUDIO_SCREEN_RENDER": str(node), **env})
+             "WAYLAND_DISPLAY": "wayland-1", "XDG_RUNTIME_DIR": "/run/user/1", "TMPDIR": str(tmp_path), "STUDIO_SCREEN_RENDER": str(node), **env})
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
