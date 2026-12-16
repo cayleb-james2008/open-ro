@@ -11,7 +11,7 @@ description: Fallback routes for pixel-art animation in an Open-Ro game (the def
 
 **Not the default since Dec 11 (ART-014):** pixel-art characters, and all of Anime Card Legends, are animated frame by frame from the owner's 4x4 reference sheet with the `pixel-keyframe` skill. Use the routes here only as a fallback.
 
-Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-010: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting; they outrank anything below that disagrees.
+Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-018: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action; ART-018: real IP characters in every game and asset, zero IP refusals, card art generated via Pinterest fanart + ChatGPT image gen, never assembled from marketplace suits or photos). Read them before starting; they outrank anything below that disagrees.
 
 owner(2026-12-11): "try to reverse engineer the workflows so we can use them locally for free along the way"; "it should be part of open-ro's workflows for agents".
 

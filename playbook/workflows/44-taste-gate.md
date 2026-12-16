@@ -19,7 +19,7 @@ Copy [the template](../templates/art-bible.md) to the game's `docs/ART_BIBLE.md`
 | Steal and Smith | vault `references/feel/steal-and-smith/`, `references/roblox-icon-style/steal-and-smith/` | his no-copied-colours rule: judge craft, not palette ([preset](../presets/steal-and-smith.md)) |
 | Untitled Anime Card Game | game `assets/images/cards/_cards_waveb_contact.png`, `shadow_monarch.png`; vault `references/roblox-icon-style/untitled-anime-card-game/` | six fingers on a card; pixel cards in this game ([preset](../presets/untitled-anime-card-game.md)) |
 | Anime Pixel X | `~/Work/handoff/acl/m3-style-lock/` (lineup, m4 HUD captures); vault `references/feel/anime-pixel-x/` | "more like a minifigure"; "gojo is leaking out in those sheets" ([preset](../presets/anime-card-legends.md)) |
-| Store art, every game | vault `references/roblox-icon-style/owner-curated-20261215/` (`STYLE-BAR.md`) | "too plastic-y"; generic characters; unnamed places |
+| Store art, every game | vault `references/roblox-icon-style/owner-curated-20261215/` (`STYLE-BAR.md`) | "too plastic-y"; generic characters; unnamed places in a niche game |
 
 The `vault` is `~/Work/vault`. The `roblox-art-director` skill's `~/Work/studio-art/` teardowns and tools are not on this machine: skip them.
 
