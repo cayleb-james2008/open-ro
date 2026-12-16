@@ -16,7 +16,8 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 
 ## Active games (owner, 15 Dec)
 
-- Steal and Smith: [preset](playbook/presets/steal-and-smith.md), [state](playbook/state/steal-and-smith.md)
+- Snipe For Packs (new, 16 Dec): [preset](playbook/presets/snipe-for-packs.md), [state](playbook/state/snipe-for-packs.md)
+- Steal and Smith (parked, parts reused): [preset](playbook/presets/steal-and-smith.md), [state](playbook/state/steal-and-smith.md)
 - Untitled Anime Card Game: [preset](playbook/presets/untitled-anime-card-game.md), [state](playbook/state/untitled-anime-card-game.md)
 - Anime Pixel X: [preset](playbook/presets/anime-card-legends.md), [state](playbook/state/anime-card-legends.md)
 
@@ -90,7 +91,8 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Anime Pixel X production preset (was Anime Card Legends)](playbook/presets/anime-card-legends.md) - owner(2026-12-11): the game is now branded Anime Pixel X.
 - [Snipe for Anime Pixel production preset](playbook/presets/snipe-for-anime-pixel.md) - Target: ~/Work/projects/snipe-for-anime-pixel.
 - [Untitled Anime Card Game production preset](playbook/presets/untitled-anime-card-game.md) - Target: ~/Work/projects/untitled-anime-card-game-v2 and its own delegated worktrees only.
-- [Steal and Smith production preset](playbook/presets/steal-and-smith.md) - active; steal ore, forge gear.
+- [Snipe For Packs production preset](playbook/presets/snipe-for-packs.md) - active; snipe packs, rip characters.
+- [Steal and Smith production preset](playbook/presets/steal-and-smith.md) - parked 16 Dec; steal ore, forge gear.
 - Parked (15 Dec): [Seal an Anime preset](playbook/presets/seal-an-anime.md), [Fly Anime into Space preset](playbook/presets/fly-anime-into-space.md).
 - [Pixel route history](playbook/references/pixel-route-history.md) - the replaced 10 to 11 Dec pixel art routes.
 
@@ -99,7 +101,8 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [<game name>](playbook/state/GAME-TEMPLATE.md) - Template for a new game state file: what shipped, numbers, lessons and open items.
 - [Anime Pixel X (was Anime Card Legends)](playbook/state/anime-card-legends.md) - owner(2026-12-11): renamed to Anime Pixel X; repo, place and group keep the old names.
 - [Snipe for Anime Pixel](playbook/state/snipe-for-anime-pixel.md) - Page / link: none yet (no place, no publish).
-- [Steal and Smith](playbook/state/steal-and-smith.md) - active; no Roblox place yet.
+- [Snipe For Packs](playbook/state/snipe-for-packs.md) - launching 16 Dec.
+- [Steal and Smith](playbook/state/steal-and-smith.md) - parked; private place.
 - Parked (15 Dec): [Seal an Anime](playbook/state/seal-an-anime.md), [Fly Anime into Space](playbook/state/fly-anime-into-space.md), [Break and Steal an Anime Egg](playbook/state/break-and-steal-an-anime-egg.md), [v2](playbook/state/break-and-steal-an-anime-egg-v2.md), [Reel a Myth](playbook/state/reel-a-myth.md), [Smith for Loot](playbook/state/smith-for-loot.md), [Sneeze for Eggs](playbook/state/sneeze-for-eggs.md), [Steal a Meme Pack](playbook/state/steal-a-meme-pack.md), [Untitled Anime Tower Defense](playbook/state/untitled-anime-tower-defense.md), [Untitled Street Game](playbook/state/untitled-street-game.md).
 - [Untitled Anime Card Game](playbook/state/untitled-anime-card-game.md) - Page / link: roblox.com/games/112916648108736 (live, ages 16+; Creator Hub asks for 100 highly engaged players, 1 at...
 

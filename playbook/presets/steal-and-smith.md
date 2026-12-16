@@ -6,7 +6,7 @@ updated: 2026-12-15
 
 # Steal and Smith production preset
 
-Active game (owner, 15 Dec; he also calls it "steal to smelt"). Target: `~/Work/projects/steal-and-smith`, spec `docs/GAME-SPEC.md`, state [steal-and-smith](../state/steal-and-smith.md). Read [PLAYBOOK.md](../PLAYBOOK.md), this preset, the spec and the state note first, and give all four to every worker.
+Parked 16 Dec: he picked Snipe For Packs as the new game, so this one is harvested for parts, not launched. (Was active on 15 Dec; he also calls it "steal to smelt".) Target: `~/Work/projects/steal-and-smith`, spec `docs/GAME-SPEC.md`, state [steal-and-smith](../state/steal-and-smith.md). Read [PLAYBOOK.md](../PLAYBOOK.md), this preset, the spec and the state note first, and give all four to every worker.
 
 ## What the game is
 A blacksmith loot game with the feel of the "Steal a ___" games. Steal ore past sleeping cave guardians, run it back over the safe line, forge gear in a two-step timing minigame, see the reveal, then place the piece on a stand for coins or equip it. A home conveyor feeds basic ore so nobody waits.

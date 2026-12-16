@@ -157,7 +157,7 @@
       "assets",
       "assets.lock.json"
     ],
-    "active": true,
+    "active": false,
     "aliases": [
       "steal-to-smelt"
     ],

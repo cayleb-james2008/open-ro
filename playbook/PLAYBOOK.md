@@ -11,11 +11,11 @@ Finish, grow and run a Roblox game. Roblox Build makes the first draft; this sta
 Launcher: `Read playbook/PLAYBOOK.md in the open-ro repo and follow it to finish and grow <game name>.`
 
 ## Start here (owner, 16 Dec)
-Work on **Untitled Anime Card Game**, **Anime Pixel X** and the new game, **Steal and Smith** (`"whatever this new game will be"`: confirm with him before starting a different one). Everything else is parked.
+Work on **Untitled Anime Card Game**, **Anime Pixel X** and the new game, **Snipe For Packs** (owner, 16 Dec: picked from three concepts; Steal and Smith is harvested for parts). Everything else is parked.
 
 | Game (`<game>` in commands) | Preset | State | Studio |
 |---|---|---|---|
-| `steal-and-smith` (new, private) | `presets/steal-and-smith.md` | `state/steal-and-smith.md` | seat 2: `Chrono_H3X`, HarmonyGames |
+| `snipe-for-packs` (new, launching) | `presets/snipe-for-packs.md` | `state/snipe-for-packs.md` | seat 2: `Chrono_H3X`, HarmonyGames |
 | `untitled-anime-card-game` (live) | `presets/untitled-anime-card-game.md` | `state/untitled-anime-card-game.md` | seat 2: `Chrono_H3X` |
 | `anime-pixel-x` (live; files say `anime-card-legends`) | `presets/anime-card-legends.md` | `state/anime-card-legends.md` | seat 1: `null_rolls`, ResonanceGames; never publish it to HarmonyGames |
 

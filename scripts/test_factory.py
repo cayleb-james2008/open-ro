@@ -20,7 +20,7 @@ def cli(*args, **env):
 def test_default_portfolio_and_release_map():
     r = cli("status", "--json")
     rows = json.loads(r.stdout)
-    assert {x["game"] for x in rows} == {"steal-and-smith", "anime-pixel-x", "untitled-anime-card-game"}
+    assert {x["game"] for x in rows} == {"snipe-for-packs", "anime-pixel-x", "untitled-anime-card-game"}
     assert len(json.loads(cli("status", "--all", "--json").stdout)) > len(rows)
     a = f.load_games()["anime-pixel-x"]
     assert a["asset_map"] in a["build"] and a["asset_map"] in a["sources"]
