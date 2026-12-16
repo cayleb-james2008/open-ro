@@ -53,6 +53,17 @@ def test_stops_when_signed_out_or_the_new_game_is_not_private(page, why):
         new.ensure(page, "Steal and Smith", GROUP)
 
 
+def test_a_game_that_could_not_be_named_is_still_reported():
+    class Half(Page):
+        def evaluate(self, script, arg):
+            if arg["method"] == "PATCH":
+                return {"status": 500, "data": {"errors": ["busy"]}}
+            return super().evaluate(script, arg)
+
+    with pytest.raises(SystemExit, match=r"game 11 \(place 22\) was created"):
+        new.ensure(Half(), "Steal and Smith", GROUP)
+
+
 def test_maps_the_key_without_dropping_other_games(tmp_path):
     listed = tmp_path / "universes.json"
     listed.write_text(json.dumps({"1": "a"}))

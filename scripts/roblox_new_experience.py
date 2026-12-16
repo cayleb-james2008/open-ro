@@ -59,8 +59,12 @@ def ensure(page, name: str, group: int) -> dict:
         made = ask(page, "POST", f"https://apis.roblox.com/universes/v1/universes/create?groupId={group}",
                    {"templatePlaceId": BASEPLATE})
         universe, place = made["universeId"], made["rootPlaceId"]
-        ask(page, "PATCH", f"https://develop.roblox.com/v2/places/{place}", {"name": name})
-        ask(page, "PATCH", f"https://develop.roblox.com/v2/universes/{universe}/configuration", {"name": name})
+        try:
+            ask(page, "PATCH", f"https://develop.roblox.com/v2/places/{place}", {"name": name})
+            ask(page, "PATCH", f"https://develop.roblox.com/v2/universes/{universe}/configuration", {"name": name})
+        except SystemExit as error:  # it exists now: a second run would not find it by name and would make another
+            raise SystemExit(f"roblox_new_experience: game {universe} (place {place}) was created but not named. "
+                             f"Name it {name!r} on Creator Hub before running this again. {error}")
     info = ask(page, "GET", f"https://develop.roblox.com/v1/universes/{universe}")
     if info.get("privacyType") != "Private" or info.get("creatorTargetId") != group:
         raise SystemExit(f"roblox_new_experience: game {universe} is not private under group {group} "
