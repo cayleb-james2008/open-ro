@@ -311,5 +311,38 @@
       "*.project.json"
     ],
     "active": false
+  },
+  "snipe-for-packs": {
+    "state": "playbook/state/snipe-for-packs.md",
+    "dir": "~/Desktop/Open-Ro/games/creature-heist",
+    "checks": [
+      "bash tools/verify.sh"
+    ],
+    "build": "rojo build default.project.json -o build/creature-heist.rbxlx",
+    "out": "build/creature-heist.rbxlx",
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json"
+    ],
+    "active": true,
+    "aliases": [
+      "sfp",
+      "creature-heist"
+    ],
+    "panel": {
+      "personas": [
+        "01",
+        "07",
+        "08"
+      ],
+      "goal": "A new game on your home page: snipe packs and collect characters."
+    },
+    "seat": 2,
+    "groupId": 346985076,
+    "universeId": 10788778102,
+    "placeId": 134477062755701,
+    "preset": "playbook/presets/snipe-for-packs.md",
+    "discord": "~/Work/scratch/openro-games/snipe-for-packs"
   }
 }
