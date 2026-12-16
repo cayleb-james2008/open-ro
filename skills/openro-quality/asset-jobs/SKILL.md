@@ -31,7 +31,7 @@ owner(2026-12-14): "by far the best models ive seen and it doesnt need a image t
 | `sprite` | `character.json` (shapes on a shared body) | code, with shared idle, attack, hit and death clips ([code-sprites](../code-sprites/SKILL.md)) |
 | `vfx`, `screen` | Luau | Studio only: the coordinator runs it there, captures it, and sends gaps back as a new job |
 
-Characters are full-body marketplace suits first (`playbook/workflows/02-art-pipeline.md`), not a model job.
+Characters are made by us, never third-party marketplace items (owner, 16 Dec; `playbook/workflows/02-art-pipeline.md`).
 
 ## One job per prop, or one for the set
 Judged 14 Dec 2026 on six props against their references: give each detailed prop (shop, statue, tree) its own job, which came out closer on three; keep terrain and simple pieces together, where one job did better on two and was the only one to finish the sixth. Neither matched the reference closely, so look at every render beside its reference.

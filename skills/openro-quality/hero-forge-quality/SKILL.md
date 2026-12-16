@@ -17,7 +17,7 @@ owner(2026-12-14): "by far the best models ive seen and it doesnt need a image t
 
 ## Loop
 1. Save the real reference image (the character or object, from its show for anime games).
-2. Build with the route that fits: `roblox-voxel-forge`, `object-modeling`, `reference-to-roblox-model` or `forma-modeling`. A character starts from a full-body marketplace suit when one exists ([02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md)).
+2. Build with the route that fits: `roblox-voxel-forge`, `object-modeling`, `reference-to-roblox-model` or `forma-modeling`. Characters are built by us, never from third-party marketplace items (owner, 16 Dec) ([02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md)).
 3. Render front, side and back beside the reference; a fresh reviewer who did not build it names what it is and what is wrong.
 4. Fix the design, never the check. After three tries below the bar, stop and report the miss with the pictures.
 5. Put it in the game, capture it at 1920x1080 and 844x390, and run `python3 scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.

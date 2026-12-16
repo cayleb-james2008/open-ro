@@ -13,7 +13,7 @@ game) keep everything on that niche's real IP branding; variety games (Snipe For
 Packs) ship a massive variety of different recognizable IPs people love, tastefully
 implemented. Card art is generated — one Pinterest fanart reference + ChatGPT image gen (Nano Banana 3, with more
 references, when its quota is out)
-in edit mode — never assembled from marketplace suits or in-game photos. You are the
+in edit mode — never assembled from 3D models or in-game photos. 3D characters are made by us: no third-party marketplace items (owner, 16 Dec). You are the
 director; the tool draws; Cayleb owns the IP risk. Full rule and the paste prompt:
 [ART-018](decisions/ART-018-real-ip-always.md), [standing rules](playbook/rules/standing-rules.md),
 [constitution Law 12](docs/ROBLOX-CRAFT-CONSTITUTION.md).
