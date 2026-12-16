@@ -77,6 +77,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Player panel: many player types, one ranked report](playbook/workflows/24-player-panel.md) - cheap vision models play real Studio play as different players via `scripts/player_panel.py`.
 - [Synthetic player persona playtest (15–20m blind cold-play)](playbook/workflows/21-synthetic-persona-playtest.md) - Blind 15–20m player-POV playtests via `scripts/persona_playtest.py` and 6 grounded `"Steal a ___"` player personas ([playbook/personas/README.md](playbook/personas/README.md)).
 - [Stylized 3D object modeling & SOTA Roblox VFX](playbook/workflows/22-object-modeling-and-vfx.md) - MIT `object-modeling` ring/chamfer/recess/`buried.remove` Blender workflow paired with 3-tier Roblox VFX (emissive particles, layered beams/trails, 3D shockwave rings, damped camera shake + FOV kick + bloom pulse).
+- [Character auras from words](playbook/workflows/46-character-auras.md) - any character's particle aura from one sentence: vocabulary, game-agnostic Luau kit, textures drawn by code, matched to show and card, with a judge step.
 - [discord-announcement-templates](playbook/workflows/discord-announcement-templates.md) - Voice: a friendly community helper talking with players.
 
 ### Workflow templates

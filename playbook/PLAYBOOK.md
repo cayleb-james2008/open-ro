@@ -56,6 +56,7 @@ Files are in `workflows/`. `python3 scripts/factory.py route "a need"` searches 
 | Taste check / art (icons, UI, characters, pixel) | `44-taste-gate.md`, `02-art-pipeline.md` |
 | Pixel: fast pin, one grid, from clips | `02b-pixel-fast-path.md`, `29-pixel-art-one-grid.md`, `15-source-clip-pixelate.md` |
 | UI layout / 3D models, VFX, maps | `13-ui-taste-and-presets.md`, `18-forgegui-ropilot-methods.md`; `22-object-modeling-and-vfx.md`, `19-twinplayz-blender-model-method.md`, `25-map-build.md` |
+| Character auras (any character, from words) | `46-character-auras.md` |
 | Animation / movement | `28-video-mocap-animation.md`, `30-movement-feel.md` |
 | Achievements / events | `31-achievements.md`, `32-events.md` |
 | QA / game feel / compare moving moments | `03-qa-and-playtest.md`, `26-game-feel-gate.md`, `33-comparable-bar-loop.md` |

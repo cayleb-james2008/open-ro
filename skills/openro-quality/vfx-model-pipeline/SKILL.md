@@ -11,6 +11,8 @@ What top tools do differently is workflow, not magic: generated textures from re
 
 ## VFX
 
+0. **Character auras:** from one sentence with [`aura/AuraWords.luau` and `aura/AuraKit.luau`](aura/); method and judge step in [workflow 46](../../../playbook/workflows/46-character-auras.md).
+
 1. **Baseline: draw each effect in code as layered white flipbooks.** owner(2026-12-14: "this is a super solid vfx method to take aswell, def should be the baseline default") https://youtu.be/7VQpF5ERE0M
    - `python3 scripts/vfx_flipbook.py build <game>/art/vfx` writes slash, burst, ring and puff, each as `glow`, `rim`, `body`, `core` 4x4 sheets. White on purpose: the game tints them, so one drawing serves every colour. Add new shapes as functions there. `preview <dir> color=#4FC3FF` stacks and tints them for a look.
    - Play them with `FlipbookVfx.luau` (this folder). The sheets are already uploaded (`sheets.json`, `FlipbookVfx.SHEETS`), so no game uploads them again.
