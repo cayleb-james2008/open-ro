@@ -363,7 +363,13 @@ shape(
         if say.halo then
             table.insert(layers, L("head", "*ring", c, 1.2, 1, 2.4, { flat = true, glow = 0.8 }))
         end
-        local beams = coiling and { kind = "spiral", c = c, texture = "wisp", flow = 1.6, width = 1.3 } or nil
+        -- Two sets of coils turning against each other, so it reads as wound round, not two arcs.
+        local beams = coiling
+                and {
+                    { kind = "spiral", c = c, texture = "wisp", flow = 1.6, width = 1.3 },
+                    { kind = "spiral", c = c, texture = "wisp", flow = 2.2, width = 0.8, shift = 0.7, turn = -1.2 },
+                }
+            or nil
         return layers, beams
     end
 )
@@ -631,10 +637,12 @@ function AuraWords.compose(sentence, level)
                 end
             end
             if beam and (level >= 2 or order == 1) then
-                if tempo ~= 1 and beam.flow then
-                    beam.flow *= tempo
+                for _, spec in if beam.kind then { beam } else beam do
+                    if tempo ~= 1 and spec.flow then
+                        spec.flow *= tempo
+                    end
+                    table.insert(beams, spec)
                 end
-                table.insert(beams, beam)
             end
             if orbit and (level >= 2 or order == 1) then
                 orbit.speed *= tempo

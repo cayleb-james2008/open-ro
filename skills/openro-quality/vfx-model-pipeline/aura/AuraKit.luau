@@ -124,6 +124,10 @@ local function emitterFor(layer, parent, color, rate)
     end
     local size, life = sizeOf(layer), layer.life
     local flat = layer.flat or (layer.at == "feet" and FLOOR[layer.sheet or layer.texture]) or false
+    -- Floor shapes keep to the pedestal, clear of the next stand.
+    if flat and layer.at == "feet" then
+        size = math.min(size, 5)
+    end
     local item = Instance.new("ParticleEmitter")
     item.Name = layer.sheet or layer.texture
     item.Texture = asset
@@ -204,7 +208,7 @@ local function places(rig)
     return function(layer)
         local at = layer.at
         if at == "body" then
-            return volume("body", Vector3.new(size.X * 1.1, tall, size.Z * 1.5), Vector3.zero)
+            return volume("body", Vector3.new(math.min(size.X * 1.1, 3.6), tall, size.Z * 1.5), Vector3.zero)
         elseif at == "limbs" then
             return volume("limbs", Vector3.new(size.X * 0.9, tall * 0.85, size.Z), Vector3.zero)
         elseif at == "righthand" or at == "lefthand" then
@@ -212,7 +216,11 @@ local function places(rig)
             local side = if at == "righthand" then 1 else -1
             return volume(at, Vector3.new(size.X * 0.55, tall, size.Z * 1.3), Vector3.new(side * size.X * 0.55, 0, 0))
         elseif at == "rise" then
-            return volume("rise", Vector3.new(size.X * 1.2, 0.4, size.Z * 1.6), Vector3.new(0, -half + 0.4, 0))
+            return volume(
+                "rise",
+                Vector3.new(math.min(size.X * 1.2, 3.2), 0.4, size.Z * 1.6),
+                Vector3.new(0, -half + 0.4, 0)
+            )
         elseif at == "fall" then
             return volume("fall", Vector3.new(size.X * 1.8, 0.4, size.Z * 2), Vector3.new(0, half + 1.6, 0))
         elseif at == "feet" then
@@ -223,12 +231,35 @@ local function places(rig)
                 return spot("back" .. layer.size, Vector3.new(0, -half + sizeOf(layer) * 0.42, 0.3))
             end
             return spot("back", Vector3.new(0, 0.2, 0.4))
+        elseif at == "arc" then
+            -- A band arched behind the shoulders, billowing (Gear 5's cloud robe).
+            if not made.arc then
+                made.arc = {}
+                local homes = {}
+                local reach = math.min(3, size.X * 0.85)
+                for index = 1, 9 do
+                    local t = (index - 1) / 8
+                    local up = size.Y * 0.02 + math.sin(math.pi * t) * (half + 0.2)
+                    homes[index] = Vector3.new((t - 0.5) * 2 * reach, up, 0.8)
+                    made.arc[index] = point(root, homes[index], "Vfx_arc")
+                end
+                table.insert(rig.motion, function(now)
+                    if Kit.still then
+                        return
+                    end
+                    for index, knot in made.arc do
+                        knot.Position = homes[index] + Vector3.new(0, math.sin(now * 2.2 + index * 0.7) * 0.35, 0)
+                    end
+                end)
+            end
+            return table.unpack(made.arc)
         elseif at == "front" then
             return spot("front", Vector3.new(0, 0.6, -size.Z / 2 - 1.1))
         elseif at == "head" then
             return spot("head", Vector3.new(0, half + 0.5, 0))
         elseif at == "eyes" then
-            return spot("eyes", Vector3.new(0, half - 0.75, -size.Z / 2 - 0.2))
+            -- The real face where the figure has one: its box also holds tall hair and raised arms.
+            return spot("eyes", rig.face or Vector3.new(0, half - 0.75, -size.Z / 2 - 0.2))
         elseif at == "righthand-point" or at == "lefthand-point" then
             local side = if at == "righthand-point" then 1 else -1
             return spot(at, Vector3.new(side * size.X * 0.55, -size.Y * 0.05, -size.Z / 2 - 0.3))
@@ -269,7 +300,7 @@ function BEAMS.spiral(rig, spec)
     table.insert(rig.parts, spin)
     local r = math.min(2.2, math.max(size.X, size.Z) * 0.7)
     local colors = palette(spec.c)
-    for side = -1, 1, 2 do
+    for side = -1, if spec.one then -1 else 1, 2 do
         local shift = spec.shift or 0
         local low = point(spin, Vector3.new(side * r, -size.Y / 2 + shift, 0))
         local high = point(spin, Vector3.new(-side * r * 0.6, size.Y / 2 + 0.3 + shift, 0))
@@ -450,34 +481,32 @@ function BEAMS.cuts(rig, spec)
     end)
 end
 
--- A ribbon of steam arched behind the shoulders, waving (a cloud robe).
-function BEAMS.ribbon(rig, spec)
+-- Two thick ribbons of fire behind the figure, crossing from its feet to over its head.
+function BEAMS.pillar(rig, spec)
     local size = rig.size
     local root = rig.root
-    local color = colorOf(rig.recipe, spec.c or "a")
-    local function upward(position, name)
-        local item = point(root, position, name)
-        item.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-        return item
+    local half = size.Y / 2
+    local colors = palette(spec.c)
+    local ribbons = {}
+    for index, side in { -1, 1 } do
+        local low = point(root, Vector3.new(side * 0.8, -half + 0.1, 0.9), "VfxPillarLow")
+        local high = point(root, Vector3.new(-side * 0.8, half + 1.4, 0.9), "VfxPillarHigh")
+        ribbons[index] = beam(root, low, high, colorOf(rig.recipe, colors[index] or colors[1]), {
+            texture = "flow",
+            wrap = 4,
+            flow = spec.flow,
+            width = spec.width or 2,
+            width1 = 0.6,
+            segments = 20,
+            glow = 0.45,
+            fade = curve({ { 0, 0.1 }, { 0.8, 0.1 }, { 1, 1 } }),
+        })
     end
-    local reach = math.min(3, size.X * 0.75)
-    local from = upward(Vector3.new(-reach, 0, 0.6), "VfxRibbonA")
-    local to = upward(Vector3.new(reach, 0, 0.6), "VfxRibbonB")
-    local arches = {
-        beam(
-            root,
-            from,
-            to,
-            color,
-            { width = 1.1, segments = 24, glow = 0.35, texture = "flow", wrap = 3, flow = 0.9 }
-        ),
-        beam(root, from, to, WHITE, { width = 0.4, segments = 24, glow = 0.7, z = 0.2 }),
-    }
-    local rise = size.Y * 0.75
     table.insert(rig.motion, function(now)
-        for index, arch in arches do
-            local wave = if Kit.still then 0 else math.sin(now * 2.2 + index) * 0.5
-            arch.CurveSize0, arch.CurveSize1 = rise + wave, -(rise - wave)
+        local bow = if Kit.still then 2.4 else 2.4 + math.sin(now * 3) * 0.9
+        for index, ribbon in ribbons do
+            local side = if index == 1 then -1 else 1
+            ribbon.CurveSize0, ribbon.CurveSize1 = side * bow, -side * bow
         end
     end)
 end
@@ -552,8 +581,8 @@ function BEAMS.ribs(rig, spec)
                 width = 0.55,
                 width1 = 0.2,
                 segments = 16,
-                curve0 = side * reach * 1.7,
-                curve1 = -side * reach * 1.3,
+                curve0 = side * reach * 1.1,
+                curve1 = -side * reach * 0.8,
                 glow = 0.55,
                 fade = curve({ { 0, 0.3 }, { 0.5, 0.15 }, { 1, 0.45 } }),
             })
@@ -717,11 +746,12 @@ local function orbit(rig, spec, rate)
     return count * 2
 end
 
---[[ `recipe` from AuraConfig.recipe, `frame` the figure's middle facing where it looks, `size`
+--[[ `recipe` from AuraWords.compose (or a game's own table), `frame` the figure's middle facing where it looks, `size`
      its box. Emitter rates follow the device's count; the live total is held in the particle
      budget until destroy(). ]]
-function Kit.build(recipe, frame, size)
+function Kit.build(recipe, frame, size, face)
     local rig = { recipe = recipe, base = frame, size = size, parts = {}, motion = {}, emitters = {} }
+    rig.face = face
     rig.root = block(Vector3.new(0.2, 0.2, 0.2), frame)
     table.insert(rig.parts, rig.root)
     local where = places(rig)

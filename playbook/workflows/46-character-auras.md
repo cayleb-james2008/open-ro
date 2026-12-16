@@ -85,9 +85,20 @@ The sentence "A green telekinetic glow coils around her, broken rocks orbit her 
 
 ![The aura built from the sentence](../references/aura-from-words.png)
 
-## What the first judge round taught
+## What the judge rounds taught
 
-Three rounds of a fresh judge on 17 auras: what failed was flat ring billboards that looked like crescents and spilled onto neighbours, stock sparkle stars and sunburst rays, and characters with several small effects instead of one large signature shape. Give each one big shape that says who it is (a flame shell, tentacles, a merging sphere, a cloud ribbon), then quiet layers around it.
+A fresh judge compared each aura with the card and a show frame. What failed:
+
+- flat ring billboards that looked like crescents and spilled onto neighbours;
+- stock sparkle stars, sunburst rays and teardrop sprites (they read as emoji);
+- several small effects instead of one large signature shape;
+- a thin single beam arched or looped round a figure (it reads as a wire hoop): use a thick band, two ribbons, or a chain of puffs;
+- smoke wide enough to drift onto the next stand, and floor rings wider than the pedestal;
+- an eye glow placed from the bounding box, which floats above the head on tall hair: put it on the `Head`.
+
+Give each one big shape that says who it is (a flame shell, tentacles, a merging sphere, a cloud band), then quiet layers around it. A second definition of the same motif silently replaces the first: have the spec fail on it.
+
+Judge stills miss anything that flashes for a fraction of a second; send the judge consecutive frames for those.
 
 ## Wiring
 
