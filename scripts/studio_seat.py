@@ -21,6 +21,8 @@ on a process in the window: a window the job did not start, such as one the owne
 alone, and so are --reuse jobs. So is a job's window holding a Studio the job did not launch: Vinegar runs
 one copy, so what the owner opens meanwhile starts inside that window. A bare --close from inside a job
 follows the same two rules; from outside any job, or naming an instance, it stops what it says.
+A job that starts its own `Xvfb` gets the same screen drawn by the graphics card (studio_screen/Xvfb), many times
+faster for Studio; STUDIO_SEAT_GPU=0 keeps plain Xvfb.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
 through this file yield to a publish. Exit 75 means the seat never came free.
 """
@@ -39,6 +41,7 @@ POLL_SEC = 0.5
 VINEGAR_DATA = Path.home() / ".var/app/org.vinegarhq.Vinegar/data"
 TOKEN_SAVE_SEC = 35  # Studio's refreshed sign-in reaches disk only when wineserver next saves (every 30s)
 SIGNED_OUT = 76
+SCREEN_SHIM = Path(__file__).resolve().parent / "studio_screen"  # its Xvfb draws a job's screen on the graphics card
 JOB_MARK = "STUDIO_SEAT_JOB"  # in a job's environment, so a window it opened can be told from any other
 EMPTY_SEC = 300  # how long a job's window may sit with no Studio in it before the next job closes it
 
@@ -339,7 +342,8 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
                   "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
             sys.exit(SIGNED_OUT)
         started = time.monotonic()
-        outer = {name: os.environ.get(name) for name in ("STUDIO_SEAT_HELD", JOB_MARK)}
+        outer = {name: os.environ.get(name) for name in ("STUDIO_SEAT_HELD", JOB_MARK, "PATH")}
+        os.environ["PATH"] = f"{SCREEN_SHIM}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
         os.environ["STUDIO_SEAT_HELD"] = "1"  # so this job's own `--close` is not refused
         os.environ[JOB_MARK] = f"{os.getpid()}-{time.time_ns()}"  # windows this job opens carry it
         try:
