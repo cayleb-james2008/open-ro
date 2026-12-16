@@ -51,7 +51,7 @@ def test_duplicate_registry_rejected(tmp_path):
 def test_status_links_to_each_game_to_play_it():
     out = cli("status").stdout
     assert "play: https://www.roblox.com/games/92175045901710" in out
-    assert "play: https://www.roblox.com/games/100891239222041" in out
+    assert "play: https://www.roblox.com/games/134477062755701" in out  # Snipe For Packs
 
 
 def test_status_lists_upcoming_roblox_deadlines(tmp_path):
