@@ -7,8 +7,10 @@ updated: 2026-12-16
 # Anime Pixel X (was Anime Card Legends)
 
 ## Now (16 Dec)
-- Live is version 20 (`145de8d`) on ResonanceGames, place 92175045901710. Anything older below that names a HarmonyGames "LIVE" page or a 2,000 Robux ad plan is superseded (ad cap is 1,000, workflow 05; ask before any spend).
-- Studio seat 1 (`null_rolls`).
+- Live is version 21 (`3278d0a`, main `ff3628c`), ResonanceGames place 92175045901710.
+- Combat numbers are display-scaled x1157 (`Shared/Config/CombatNumbers.luau`); any new damage, HP or power text must use it. Currency is not scaled.
+- Squad power ignores attack speed, crit and order: never promise players that the recommended number wins.
+- Open: clearer defeat at 2-2; fights lack choice and variety; tutorial banner shows to returning players; Journey has no next goal; 5-pull shortfall not explained; stage preview lists a world boss that does not appear; no analytics access, so retention is unmeasured.
 
 ## 2026-12-15 — factory run
 - Live is place version 18 (published 15 Dec, 19:22); `live_diff.py` showed only our changed files differ.
@@ -27,3 +29,4 @@ updated: 2026-12-16
 - 2026-12-14 version 7 (3e81ac3): used 23, 24; added to the playbook: scripts/live_diff.py (prove what is live), scripts/studio_drive.py (check a panel claim), player panel now waits for the screen to redraw
 - 2026-12-15 version 19 (386f118): used factory loop, player panel 4/4 (build 80e003a8), cold review of f75a5c0, capture suite with no failures, live_diff v18 clean; added to the playbook: capture expectations read the current game version; the seat closes leftover build windows
 - 2026-12-16 version 20 (145de8d): used server safety audit, new pass-trial test, Studio phone check of the long toast, full verify; added to the playbook: money and save safety audit; panel reports game script errors
+- 2026-12-16 version 21 (3278d0a): used build-and-verify, 24-player-panel, 35-release; added to the playbook: recommended-power claims are checked against the auto-fight loop with many team mixes, not one sample team
