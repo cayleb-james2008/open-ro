@@ -565,7 +565,22 @@ def _ask_judge(model: str, image: Path, prompt: str, opencode_bin: str) -> dict[
         return extract_json(done.stdout)
 
 
-def run_cold_judge(sheet_path: Path, model: str, min_score: float, *, skip_palette: bool = False) -> dict[str, Any]:
+STILL_RULE = (
+    "REFERENCE and OURS are single still pictures: nothing moves, so motion is not scored and is never a gap. "
+    "Score `map_sightline_depth` whenever either picture shows a 3D world; set it to null only when neither does "
+    "(a flat menu or card screen).\n"
+)
+
+
+def judge_rubric(*, skip_palette: bool, still: bool) -> str:
+    rubric = RUBRIC_PROMPT_UNIQUE_THEME if skip_palette else RUBRIC_PROMPT
+    if still:  # a judge asked to score motion on two pictures answers 0, so no still could ever pass
+        rubric = STILL_RULE + rubric.replace('"motion_feel": <0-10 float>, ', "").replace("Grade `motion_feel`, ", "Grade ")
+    return rubric
+
+
+def run_cold_judge(sheet_path: Path, model: str, min_score: float, *, skip_palette: bool = False,
+                   still: bool = False) -> dict[str, Any]:
     """Run an isolated cold vision judge with a can-see probe and strict fail-closed rubric validation."""
     opencode_bin = os.environ.get("BAR_CHECK_OPENCODE", "opencode")
     # 1. Vision probe so a blind/stub model cannot auto-pass
@@ -592,9 +607,10 @@ def run_cold_judge(sheet_path: Path, model: str, min_score: float, *, skip_palet
         }
 
     # 2. Structured rubric judgment on comparison sheet
-    rubric = RUBRIC_PROMPT_UNIQUE_THEME if skip_palette else RUBRIC_PROMPT
-    ans = _ask_judge(model, sheet_path, rubric, opencode_bin)
+    ans = _ask_judge(model, sheet_path, judge_rubric(skip_palette=skip_palette, still=still), opencode_bin)
     required_keys = ("look_palette", "motion_feel", "ui_layout_readability", "map_sightline_depth", "overall_bar_parity")
+    if still:
+        required_keys = tuple(k for k in required_keys if k != "motion_feel")
     if not isinstance(ans, dict) or not isinstance(ans.get("scores"), dict):
         return {
             "status": "malformed_response",
@@ -607,6 +623,8 @@ def run_cold_judge(sheet_path: Path, model: str, min_score: float, *, skip_palet
         }
     scores: dict[str, float] = {}
     for k in required_keys:
+        if still and k == "map_sightline_depth" and k in ans["scores"] and ans["scores"][k] is None:
+            continue  # no 3D world in either picture
         try:
             scores[k] = round(float(ans["scores"][k]), 2)
         except (KeyError, TypeError, ValueError):
@@ -785,7 +803,8 @@ def evaluate(
     sheet(ref_frames, ours_frames, delta_curves, flow_curves, dims, found_gaps, out_sheet)
 
     if grade_model and "cold_judge_rubric" in active_dims:
-        cold = run_cold_judge(out_sheet.resolve(), grade_model, min_score, skip_palette=eff_skip_palette)
+        cold = run_cold_judge(out_sheet.resolve(), grade_model, min_score, skip_palette=eff_skip_palette,
+                              still=len(ref_frames) == 1 and len(ours_frames) == 1)
     else:
         cold = {
             "status": "skipped",

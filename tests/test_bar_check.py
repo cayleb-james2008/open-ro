@@ -178,6 +178,59 @@ class BarCheckV2Tests(unittest.TestCase):
         self.assertTrue(report["dimensions"]["cold_judge_rubric"]["passed"])
         self.assertTrue(report["production_bar_certified"])
 
+    def still_judge(self, scores):
+        """A judge that answers like a real one: it cannot score motion on two single pictures."""
+        prompt_log = self.tmp / "still_prompt.txt"
+        fake = self.tmp / "fake_still.py"
+        fake.write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "prompt = sys.argv[-1]\n"
+            "if 'BAR' in prompt: print('{\"bar\": 7394}')\n"
+            "else:\n"
+            f"    open({str(prompt_log)!r}, 'w').write(prompt)\n"
+            f"    print({json.dumps({'scores': scores, 'player_noticeable_gaps': [], 'verdict': 'PASS'})!r})\n"
+        )
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        still, same = self.tmp / "desktop.png", self.tmp / "reference.png"
+        Image.open(self.ref / "000.png").save(still)
+        same.write_bytes(still.read_bytes() + b"")
+        _, report, _ = self.run_check(same, still, extra_args=["--grade", "fake/model"],
+                                      env_extra={"BAR_CHECK_OPENCODE": str(fake)})
+        return report, prompt_log.read_text()
+
+    def test_a_still_is_not_failed_for_having_no_motion(self):
+        report, prompt = self.still_judge({"look_palette": 9.0, "motion_feel": 0.0, "ui_layout_readability": 9.0,
+                                           "map_sightline_depth": 8.5, "overall_bar_parity": 9.0})
+        self.assertTrue(report["production_bar_certified"], report)
+        self.assertNotIn("motion_feel", report["dimensions"]["cold_judge_rubric"]["scores"])
+        self.assertNotIn('"motion_feel": <0-10', prompt)
+
+    def test_a_still_with_no_3d_world_has_no_map_score_but_every_other_bar_holds(self):
+        report, _ = self.still_judge({"look_palette": 9.0, "ui_layout_readability": 9.0,
+                                      "map_sightline_depth": None, "overall_bar_parity": 9.0})
+        self.assertTrue(report["production_bar_certified"], report)
+        report, _ = self.still_judge({"look_palette": 9.0, "ui_layout_readability": None,
+                                      "map_sightline_depth": None, "overall_bar_parity": 9.0})
+        self.assertFalse(report["production_bar_certified"], "only the map may be absent")
+
+    def test_a_still_with_a_low_map_score_still_fails(self):
+        report, _ = self.still_judge({"look_palette": 9.0, "ui_layout_readability": 9.0,
+                                      "map_sightline_depth": 0.0, "overall_bar_parity": 9.0})
+        self.assertFalse(report["production_bar_certified"])
+
+    def test_video_still_needs_a_motion_and_a_map_score(self):
+        ours = make_clip(self.tmp / "video", [20 + 10 * i for i in range(20)])
+        for missing in ("motion_feel", "map_sightline_depth"):
+            scores = {k: 9.0 for k in ("look_palette", "motion_feel", "ui_layout_readability",
+                                       "map_sightline_depth", "overall_bar_parity")}
+            scores[missing] = None
+            fake = make_fake_opencode(self.tmp, '{"bar": 7394}', json.dumps(
+                {"scores": scores, "player_noticeable_gaps": [], "verdict": "PASS"}))
+            _, report, _ = self.run_check(self.ref, ours, extra_args=["--grade", "fake/model"],
+                                          env_extra={"BAR_CHECK_OPENCODE": str(fake)})
+            self.assertFalse(report["production_bar_certified"], missing)
+
     def test_cold_judge_probe_failure_blocks_pass(self):
         ours = make_clip(self.tmp / "same6", [20 + 10 * i for i in range(20)])
         fake = make_fake_opencode(self.tmp, '{"bar": 1111}', '{"verdict": "PASS"}')
