@@ -7,7 +7,7 @@ updated: 2026-12-16
 # Stylized 3D Object Modeling & High-Craft Roblox VFX
 
 Skills: `object-modeling`, `roblox-voxel-forge`, `vfx-model-pipeline`, `game-feel-juice`, `world-craft-bar`, `roblox-craft-bar`.
-Tools: `scripts/voxel_forge_blender.py`, `scripts/game_ready.py`, `scripts/roblox_mesh_export.py`, `scripts/blender_scene_grader.py`, `scripts/map_quality_audit.py`, `scripts/anim_filmstrip_check.py`.
+Tools: `scripts/voxel_forge_blender.py`, `scripts/game_ready.py`, `scripts/roblox_mesh_export.py`, `scripts/official_rig.py`, `scripts/blender_scene_grader.py`, `scripts/map_quality_audit.py`, `scripts/anim_filmstrip_check.py`.
 
 owner(2026-12-13): *"if we can create models at the quality i was seeing in his video, im 100% sure we can get that quality with our games: https://youtu.be/wohB9WahBe0 ... https://github.com/arthur-pedro/blender-object-bundle ... Mind you getting better at vfx and such is gonna need research/i figured the discord server that was disected and added to the vault would have info on everything needed for high quality roblox game dev."*
 
@@ -38,6 +38,7 @@ owner(2026-12-16): *"Also check this video out and see if the tool has anything 
 2. Export with `scripts/roblox_mesh_export.py`: 1 Blender unit is 1 stud, Blender front (-Y) is Roblox front, FBX_SCALE_UNITS with baked axes, textures embedded so one Open Cloud upload carries mesh and texture (MifBlender measured this in Studio; check the first upload of a new asset kind).
 3. Colour brightness floor: `luminance()` under 0.08 mean linear reads near black in Roblox. Lighten the art, not the lighting.
 4. Its MCP server is not installed: it adds cloud upload and credential modules, and our Blender tooling already covers the work.
+5. Characters are rendered, fitted and exported on Roblox's own blocky base (`scripts/official_rig.py`), never a hand-built body (owner, 2026-12-16: *"im sure you can find the actual roblox character base model online instead of trying to hand craft it"*).
 
 ---
 
