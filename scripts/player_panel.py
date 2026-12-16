@@ -385,6 +385,9 @@ def start_play(place: Path, out: Path, phone: bool) -> None:
         wait_state(place, since, "Edit", 90)
         time.sleep(3)
         resize_studio(session["display"], *guess)  # before Play, so the game starts at the player's size
+        # A first-run pop-up ("Lighting Technology Migration") or a plugin widget can swallow F5 (seen 2026-12-15).
+        studio.cmd_act(out, tap="escape", wait=0.5)
+        studio.cmd_act(out, click=(0.5, 0.5), wait=0.5)
         studio.cmd_act(out, tap="f5", wait=2.0)
         if not wait_state(place, since, "PlayClient", 60):
             raise RuntimeError("Play Solo did not start")

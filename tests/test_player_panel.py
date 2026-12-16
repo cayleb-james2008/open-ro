@@ -108,13 +108,15 @@ def test_play_starts_with_studio_sized_for_the_player(tmp_path, monkeypatch, pho
     states = iter([False, True, True])  # Play has not started, then Edit is reached, then Play runs
     monkeypatch.setattr(pp, "wait_state", lambda *_: next(states))
     monkeypatch.setattr(pp.time, "sleep", lambda s: None)
-    monkeypatch.setattr(pp.studio, "cmd_act", lambda out, **kw: did.append(kw["tap"]))
+    monkeypatch.setattr(pp.studio, "cmd_act", lambda out, **kw: did.append(kw.get("tap") or ("click", kw.get("click"))))
     monkeypatch.setattr(pp, "resize_studio", lambda display, *size, **kw: did.append(size))
     monkeypatch.setattr(pp.studio, "_capture_x11_frame", lambda display, png, box: Path(png).write_bytes(b""))
     monkeypatch.setattr(pp.studio, "_detect_viewport_box",
                         lambda png: [1, 174, 1 + view[0] + pp.BORDER, 174 + view[1] + pp.BORDER])
     pp.start_play(tmp_path / "game.rbxlx", tmp_path, phone)
-    assert did == [(view[0] + pp.CHROME[0], view[1] + pp.CHROME[1]), "f5"], "sized before Play is started"
+    # A first-run pop-up or plugin widget can hold the keyboard: close it and focus the 3D view before F5.
+    size = (view[0] + pp.CHROME[0], view[1] + pp.CHROME[1])
+    assert did == [size, "escape", ("click", (0.5, 0.5)), "f5"], "sized, pop-ups closed, then Play"
     box = json.loads((tmp_path / "session.json").read_text())["viewport_box"]
     assert (box[2] - box[0], box[3] - box[1]) == view
 
