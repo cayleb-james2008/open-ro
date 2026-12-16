@@ -1,0 +1,10 @@
+# One turn of a game's icon rotation (playbook/workflows/47-art-testing.md). Shipped disabled.
+# The instance is the game's folder under ~/Desktop/Open-Ro/games. Override ASSET_KEY with a drop-in if needed.
+[Unit]
+Description=Open-Ro icon rotation for %i
+
+[Service]
+Type=oneshot
+Environment=ASSET_KEY=opencloud_api_key_chrono
+ExecStart=/usr/bin/python3 %h/Desktop/Open-Ro/open-ro/scripts/roblox_art_test.py rotate %h/Desktop/Open-Ro/games/%i/listing.json --yes --asset-key ${ASSET_KEY}
+TimeoutStartSec=15min

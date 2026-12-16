@@ -64,6 +64,7 @@ Files are in `workflows/`. `python3 scripts/factory.py route "a need"` searches 
 | Game basically done | `03b-polish-loop.md` with `03b-polish-loop-checklist.md` |
 | Update run / release / packaging | `23-update-run.md`, `35-release.md`, `11-release-packaging.md` |
 | Weekly live ops, cadence | `04-weekly-update-and-liveops.md`, `10-update-cadence.md` |
+| Which icon or thumbnail works best (test on real players) | `47-art-testing.md` |
 | Ads / video / shorts / Discord | `05-ads.md`, `09-gameplay-video.md`, `12-short-form-and-attribution.md`, `06-discord.md`, `discord-announcement-templates.md` |
 | Launch and measure / ask the game | `07-launch-loop.md`, `08-ask-your-game.md` |
 | Sources he sends / live-play scout / own edge | `27-source-intake.md`, `34-live-play-reference-scout.md`, `17-own-edge-loop.md` |

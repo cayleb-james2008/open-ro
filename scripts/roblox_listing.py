@@ -35,7 +35,8 @@ def load(file: Path) -> dict:
     data = json.loads(file.read_text())
     if not isinstance(data.get("universeId"), int) or data["universeId"] <= 0:
         raise SystemExit(f"roblox_listing: {file} needs a universeId")
-    unknown = set(data) - set(FIELDS) - {"universeId", "placeId"}
+    # iconTest and homeThumbnails are roblox_art_test.py's candidates; plan and apply leave them alone.
+    unknown = set(data) - set(FIELDS) - {"universeId", "placeId", "iconTest", "homeThumbnails"}
     if unknown:
         raise SystemExit(f"roblox_listing: unknown field(s) {', '.join(sorted(unknown))}")
     images = ([data["icon"]] if data.get("icon") else []) + [t["file"] for t in data.get("thumbnails", [])]

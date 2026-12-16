@@ -48,6 +48,7 @@ Other limits: 5 never-released games may go public per day; genre changes once e
 8. **Prove it** ([35](35-release.md)): `factory.py gate <slug> --full`, Studio playtest, player panel. Then publish the build to the still-private place: `python3 scripts/game_run.py <slug> --publish`.
 9. **The person's steps** (checklist below).
 10. **Open it.** `python3 scripts/roblox_listing.py status <universeId>` shows what still blocks. With the owner's yes: `python3 scripts/roblox_listing.py public <universeId> --yes`, or Creator Hub > Audience > Manage access.
+    Once it is public, start the icon and thumbnail tests ([47](47-art-testing.md)).
 11. **Measure tonight.** Creator Hub > Analytics > Funnel, Economy or Custom > **View Events** shows events within minutes; charts take about a day ([event types](https://create.roblox.com/docs/production/analytics/event-types)). `python3 scripts/roblox_analytics_key.py "<Name>"` once, then `roblox_analytics.py <slug>`.
 12. **Bring players**: short videos with a code per video ([12](12-short-form-and-attribution.md)), server posts ([06](06-discord.md)), ads after the first five minutes hold ([05](05-ads.md)). List the codes in `AnalyticsList.codes` so arrivals are counted by code.
 

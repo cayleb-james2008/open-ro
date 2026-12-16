@@ -1,0 +1,13 @@
+# Turns at 00:00 UTC, where Roblox's analytics days start. Enable only when the game is public:
+#   cp scripts/templates/openro-icon-rotate@.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now openro-icon-rotate@<game folder>.timer
+[Unit]
+Description=Open-Ro daily icon rotation for %i
+
+[Timer]
+OnCalendar=*-*-* 00:00:00 UTC
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
