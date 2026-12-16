@@ -20,6 +20,7 @@ Prices and price changes need the owner's yes ([standing rules](../rules/standin
 Since 2 Dec 2026 a player can try a pass for one game session ([announcement](https://devforum.roblox.com/t/4995943), [passes](https://create.roblox.com/docs/production/monetization/passes)).
 - `UserOwnsGamePassAsync` returns true **during a trial**. Fine for temporary access.
 - Permanent items, currency or saved data: only when `MarketplaceService:GetPassOwnershipAsync(player, passId).Owned` is true.
+- Before a game calls `RedeemGamePassFreeTrial` (none does yet): give the perk for that visit only; keep the saved value and retry when the ownership call errors; when a purchase arrives while `Active` and not `Owned`, check again after a few seconds, because a trial-to-paid buy may not be recorded yet.
 - `PromptGamePassPurchaseFinished` also fires with `true` when a trial starts.
 - No event fires when a trial ends: re-check when it matters instead of caching for the session.
 - New passes have trials off; turning them on is a Creator Hub setting. Test start, active and expiry in Studio first.

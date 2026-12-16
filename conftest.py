@@ -5,8 +5,13 @@ sent a real window close to the Studio on :99 and killed a running player panel,
 X display or reach the real flatpak (tests of the Studio seat bring their own stand-ins).
 """
 import os
+import tempfile
 
 import pytest
+
+# Releases made on this machine must not change what a test sees. Set before any module reads it, and inherited by
+# every command a test starts.
+os.environ["GAME_RUN_HOME"] = tempfile.mkdtemp(prefix="openro-test-runs-")
 
 
 @pytest.fixture(autouse=True)

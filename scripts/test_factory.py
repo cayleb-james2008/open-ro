@@ -63,6 +63,15 @@ def test_status_lists_upcoming_roblox_deadlines(tmp_path):
     assert "2999-01-21  ProductId stops being filled in." in r.stdout and "Long gone." not in r.stdout
 
 
+def test_status_shows_the_research_waiting_to_be_built(tmp_path):
+    notes = tmp_path / "tree" / "playbook" / "radar"
+    notes.mkdir(parents=True)
+    (notes / "backlog.md").write_text("# Radar: things to build\n\n- [ ] 2026-12-11 Use UIBlur. ([source](u), official)\n"
+                                      "- [x] 2026-12-10 Already built. ([source](u), official)\n")
+    out = cli("status", OPENRO_RADAR_TREE=str(tmp_path / "tree")).stdout
+    assert "1 open research item" in out and "Use UIBlur." in out and "Already built." not in out
+
+
 @pytest.fixture
 def loop(tmp_path, monkeypatch):
     monkeypatch.setattr(f, "HOME", tmp_path / "cache")

@@ -687,6 +687,14 @@ def upcoming_deadlines() -> list:
     return [r for r in read_json(tree / "playbook" / "radar" / "deadlines.json", []) if r["date"] >= today]
 
 
+def open_backlog() -> list:
+    """Unticked things to build, newest first."""
+    tree = tree_path() if tree_path().is_dir() else ROOT
+    path = tree / "playbook" / "radar" / "backlog.md"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    return [line[6:] for line in lines if line.startswith("- [ ] ")]
+
+
 def status() -> None:
     home = state_dir()
     runs = (home / "runs.jsonl").read_text().splitlines()[-5:] if (home / "runs.jsonl").is_file() else []

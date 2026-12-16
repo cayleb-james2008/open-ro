@@ -1192,6 +1192,11 @@ def cmd_status(args: argparse.Namespace) -> int:
         print("upcoming Roblox deadlines (playbook/radar):")
         for row in due[:8]:
             print(f"  {row['date']}  {row['claim']}  {row['url']}")
+    if todo := radar.open_backlog():
+        print(f"{len(todo)} open research item{'s' if len(todo) != 1 else ''} to build (playbook/radar/backlog.md; "
+              "tick one when done), newest:")
+        for line in todo[:3]:
+            print(f"  {line[:150]}")
     return 0
 
 

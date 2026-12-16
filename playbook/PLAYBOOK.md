@@ -38,6 +38,7 @@ Read the game's file in `presets/` first and include it in every worker brief. T
 | Funnels, economy events and the first minute | `workflows/39-analytics-and-onboarding.md` |
 | Phone UI and performance budgets | `workflows/40-mobile-ui-and-performance.md` |
 | Flags, rollback, save compatibility, dated Roblox changes | `workflows/41-live-ops-safety.md` |
+| Something new Roblox shipped, or a factory tool to build (`factory.py status` lists dated changes and open ideas) | `radar/backlog.md`, `workflows/43-radar.md` |
 | Text filtering, maturity, trading safety, translation | `workflows/42-policy-moderation-localization.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
 | Pixel fast path: pin to in-game still without takeover detours | `workflows/02b-pixel-fast-path.md` |
