@@ -32,7 +32,7 @@ updated: 2026-12-16
 
 ## Discord Mapping
 
-**Delete requested (owner, 16 Dec: "also delete those games discord servers that are no longer active").** Discord asks for the owner's two-factor code; the delete box was left open for him. Once the server is gone, turn off its helper (`systemctl --user disable --now openro-seal`) and drop `discord` from this game in `playbook/games.json`.
+**Server deleted 16 Dec at the owner's request** (`"also delete those games discord servers that are no longer active"`). Its helper `openro-seal` is turned off. The setup below is history; the server text is in the game's `docs/launch/`.
 
 - Server: Seal an Anime (guild `1582131449039954105`, created 14 Dec with his yes)
 - Permanent invite: NEEDS-OWNER (expires: never)
