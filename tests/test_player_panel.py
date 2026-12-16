@@ -257,7 +257,8 @@ def cmd_start(place, persona, out, dry_run=False):
     main._fake_view = (844, 390) if phone else (1920, 1080)
     (out / "frames").mkdir(parents=True, exist_ok=True)
     (ROBLOX_LOGS / "1_99990101T000000Z_Studio_x_last.log").write_text(
-        f"{place.parent.name}/{place.name}\\nSetting StudioGameStateType to StudioGameStateType_PlayClient\\n")
+        f"{place.parent.name}/{place.name}\\nSetting StudioGameStateType to StudioGameStateType_PlayClient\\n"
+        + os.environ.get("FAKE_LOG_EXTRA", ""))
     _save_session(out, {"started_ts": time.time(), "display": ":fake", "n": 0})
 def _capture_x11_frame(display, png, box): _png(png)
 def _detect_viewport_box(png):
@@ -290,7 +291,7 @@ print(json.dumps(r))
 
 
 def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run", place=None, games="{}", extra=(),
-        closed=False):
+        closed=False, log_extra=""):
     root = tmp_path / "root"
     if not root.exists():
         (root / "scripts").mkdir(parents=True)
@@ -309,7 +310,7 @@ def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run",
             (root / "bin" / name).chmod(0o755)
         (tmp_path / "game.rbxlx").write_text("<roblox/>")
     env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path),
-           "FAKE_LOGS": str(tmp_path / "logs"), "FAKE_MODE": mode, "FAKE_DIE": die,
+           "FAKE_LOGS": str(tmp_path / "logs"), "FAKE_MODE": mode, "FAKE_DIE": die, "FAKE_LOG_EXTRA": log_extra,
            "PYTHONPATH": os.pathsep.join(p for p in sys.path if p and str(REPO) not in p)}
     command = [sys.executable, str(root / "scripts" / "player_panel.py"), "run", "mygame",
                "--place", place or str(tmp_path / "game.rbxlx"), "--out", str(tmp_path / out),
@@ -627,3 +628,23 @@ def test_a_rerun_after_missing_feedback_only_asks_again(tmp_path):
     done, r = cli(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     assert jobs(tmp_path) == 0 and r["complete"]
+
+
+def studio_error(message, script, line):
+    say = "2026-12-15T01:00:00Z,1,a,6,Info [FLog::CreatorOutput] Info: "
+    return (f"2026-12-15T01:00:00Z,1,a,6,Error [FLog::CreatorError] Error: {message}\n{say}Stack Begin\n"
+            f"{say}Script '{script}', Line {line}\n{say}Stack End\n")
+
+
+def test_cli_a_game_script_error_cannot_look_clean(tmp_path):
+    extra = (studio_error("attempt to index nil with 'coins'", "ServerScriptService.Main", 12)
+             + studio_error("Unable to load plugin icon: rbxassetid://1", "user_Plugin.rbxm.Init", 1)
+             + studio_error("oops", "AssistantCommand", 7)
+             + studio_error("You must publish this place to use MemoryStoreService.", "ReplicatedStorage.Events", 51))
+    done, r = cli(tmp_path, log_extra=extra)
+    assert done.returncode == 0, done.stderr
+    report = (tmp_path / "run" / "REPORT.md").read_text()
+    assert "## Errors from the game's scripts during play" in report
+    assert "ServerScriptService.Main:12: attempt to index nil with 'coins'" in report
+    assert "plugin icon" not in report and "oops" not in report and "MemoryStore" not in report
+    assert "attempt to index nil" in r["fixes"][0]["fix"] and r["fixes"][0]["severity"] == "major"

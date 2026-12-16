@@ -281,6 +281,39 @@ def game_states(place: Path, since: float) -> tuple[list[str], int]:
     return states, fresh
 
 
+# Where a game's own scripts live in a running place; plugin and command-bar errors are not the game's.
+GAME_ROOTS = ("ServerScriptService.", "ServerStorage.", "ReplicatedStorage.", "ReplicatedFirst.", "StarterPlayer.",
+              "StarterGui.", "StarterPack.", "Workspace.", "Players.")
+# A local unpublished build cannot reach these services; the published game can.
+STUDIO_ONLY = re.compile(r"publish this (place|experience)|StudioAccessToApisNotAllowed|API access is not enabled")
+
+
+def script_errors(place: Path, since: float) -> list:
+    """Errors the game's scripts raised in our Studio since then, from Studio's own log, each once."""
+    start = dt.datetime.fromtimestamp(since, dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    ours = re.compile(re.escape(place.parent.name) + r"[\\/]+" + re.escape(place.name))
+    found = []
+    for log in sorted(studio.ROBLOX_LOGS.glob("*_Studio_*last.log")):
+        stamp = re.search(r"\d{8}T\d{6}Z", log.name)
+        if not stamp or stamp.group() < start:
+            continue
+        text = log.read_text(errors="replace")
+        if not ours.search(text):
+            continue
+        lines = text.splitlines()
+        for n, row in enumerate(lines):
+            if not (raised := re.search(r"\[FLog::CreatorError\] Error: (.+)", row)):
+                continue
+            frames = "\n".join(lines[n + 1:n + 8]).split("Stack End")[0]
+            where = re.search(r"Script '([^']+)', Line (\d+)", frames)
+            if where and where[1].startswith(GAME_ROOTS) and not STUDIO_ONLY.search(raised[1]):
+                message = re.sub(r"^[\w.]+:\d+: ", "", raised[1].strip())
+                entry = f"{where[1]}:{where[2]}: {message}"[:240]
+                if entry not in found:
+                    found.append(entry)
+    return found[:12]
+
+
 def wait_state(place: Path, since: float, state: str, seconds: float) -> bool:
     end = time.time() + seconds
     while time.time() < end:
@@ -556,6 +589,7 @@ def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str
         "build_sha256": build, "dry_run": dry_run, "run_id": os.environ.get("OPENRO_PANEL_RUN"),
         "first_reward_turn": next((t["turn"] for t in turns if t["reward"]), None),
         "stuck_turns": sum(t["stuck"] for t in turns), "log": turns,
+        "script_errors": script_errors(place, started - 120),
     }
     write_json(out / "result.json", result)
     return result
@@ -709,6 +743,9 @@ def build_report(run: Path, model: str, ask=ask_model) -> Path:
         if not fixes:
             unmerged = True
             failed(None, "merge", "the complaints could not be merged into fixes")
+    raised = list(dict.fromkeys(e for r in results for e in r.get("script_errors", [])))
+    fixes = [{"fix": f"Fix the script error: {e}", "why": "raised by the game while players played", "severity": "major",
+              "players": [r["persona"] for r in results if e in r.get("script_errors", [])]} for e in raised[:3]] + fixes
     missing = [f"no debrief from {r['title']}" for r in silent]
     missing += ["the complaints were not merged, so read them in results.json"] if unmerged else []
     stayed = sum(r["outcome"] == "stayed" for r in results)
@@ -725,6 +762,7 @@ def build_report(run: Path, model: str, ask=ask_model) -> Path:
         "",
         *([f"Did not count (the session broke, run them again): {'; '.join(broken)}", ""] if broken else []),
         *([f"Feedback missing (run problem, not a game fix): {'; '.join(missing)}.", ""] if missing else []),
+        *(["## Errors from the game's scripts during play", "", *[f"- {e}" for e in raised], ""] if raised else []),
         "## Fix these, in order",
         *[f"{n}. **{f['fix']}**: {f['why']} ({', '.join(map(str, f['players']))})" for n, f in enumerate(fixes, 1)],
         "",
