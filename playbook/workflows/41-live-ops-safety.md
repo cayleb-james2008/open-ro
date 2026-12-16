@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Live-ops safety
 Skills: `game-update-run`, `launch-loop`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 A publish reaches real players and real saves. Release steps: [35](35-release.md).
 
 ## Before publishing

@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Core loop design
 Skills: `trending-simulator-systems`, `game-feel-juice`, `launch-loop`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 Write this into `state/<game>.md` before building. Numbers and pacing targets: [01 Economy](01-economy-and-balance.md).
 
 ## Three loops

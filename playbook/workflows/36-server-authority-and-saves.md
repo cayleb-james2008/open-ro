@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Server authority and saves
 Skills: `trending-simulator-systems`, `studio-pipeline`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 The client asks, the server decides and saves. Anything a client sends can be forged, at any rate, with any value ([Roblox security](https://create.roblox.com/docs/scripting/security/security-tactics)).
 
 ## Remotes

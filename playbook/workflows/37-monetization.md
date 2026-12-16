@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Monetization
 Skills: `monetization-and-pages`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 Prices and price changes need the owner's yes ([standing rules](../rules/standing-rules.md)). Server owns every grant.
 
 ## Developer products and receipts

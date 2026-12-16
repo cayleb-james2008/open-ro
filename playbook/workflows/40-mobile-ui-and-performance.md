@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Mobile-first UI and performance
 Skills: `polished-hud`, `ui-critic-rubric`, `ui-style-lock`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 Design at 844x390 first, then 1920x1080.
 
 ## Phone UI

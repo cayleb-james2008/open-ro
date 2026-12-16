@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Analytics and onboarding from day one
 Skills: `launch-loop`, `player-panel`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 Ships with the first build, not after launch.
 
 ## Events ([funnels](https://create.roblox.com/docs/production/analytics/funnel-events), [economy](https://create.roblox.com/docs/production/analytics/economy-events))

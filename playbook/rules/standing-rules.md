@@ -36,7 +36,7 @@ updated: 2026-12-15
 
 ## Release and announcement authority
 - owner(2026-12-14): "Yes, you can absolutely push the fix once it passes, and also same for all the games. You have full authority over the projects and pushing updates whenever you'd like to, keeping them as organized, professional, and aligned with our goal in terms of like retention."
-- So a tested update to any of his games may be published without asking. Tested means its checks, a Studio playtest and the player panel on the build being shipped ([23](../workflows/23-update-run.md)).
+- So a tested update to any of his games may be published without asking. Tested means its checks, a Studio playtest and the player panel on the build being shipped ([23](../workflows/23-update-run.md), where his 14 Dec words require the play-through).
 - Still needs his yes: money and spending of any kind, Robux price changes, ads (publishing a campaign or changing its budget).
 - Ask before Discord posts. owner(2026-12-09): "request approval before other publishing, Discord posts, spending or price changes." The 14 Dec words above replace the "other publishing" part for tested updates. A new game's first public release still gets one ask.
 - owner(2026-12-15): "new games + new small ad budget until one of the games picks up, then we go all in on more ads + stronger updates". Each new game gets a small test budget; the exact amount goes to him before any spend. No new money into Untitled Anime Card Game ads for now.

@@ -6,6 +6,8 @@ updated: 2026-12-15
 
 # Policy, moderation and localization
 Skills: `content-safety`.
+proposed(claude, 2026-12-15): the method below is a suggestion, not an owner gate. Roblox facts carry their source; owner rules are in [standing rules](../rules/standing-rules.md).
+
 
 ## Player text
 - Anything a player types that others can see (pet or base names, signs, trade notes) goes to the server, through `TextService:FilterStringAsync(text, userId)`, then `GetNonChatStringForBroadcastAsync` or `GetNonChatStringForUserAsync` ([text filtering](https://create.roblox.com/docs/ui/text-filtering)).
