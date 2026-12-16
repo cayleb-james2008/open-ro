@@ -1,13 +1,13 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 
 # Stylized 3D Object Modeling & High-Craft Roblox VFX
 
 Skills: `object-modeling`, `roblox-voxel-forge`, `vfx-model-pipeline`, `game-feel-juice`, `world-craft-bar`, `roblox-craft-bar`.
-Tools: `scripts/voxel_forge_blender.py`, `scripts/blender_scene_grader.py`, `scripts/map_quality_audit.py`, `scripts/anim_filmstrip_check.py`.
+Tools: `scripts/voxel_forge_blender.py`, `scripts/game_ready.py`, `scripts/roblox_mesh_export.py`, `scripts/blender_scene_grader.py`, `scripts/map_quality_audit.py`, `scripts/anim_filmstrip_check.py`.
 
 owner(2026-12-13): *"if we can create models at the quality i was seeing in his video, im 100% sure we can get that quality with our games: https://youtu.be/wohB9WahBe0 ... https://github.com/arthur-pedro/blender-object-bundle ... Mind you getting better at vfx and such is gonna need research/i figured the discord server that was disected and added to the vault would have info on everything needed for high quality roblox game dev."*
 
@@ -27,6 +27,17 @@ Open-Ro vendors Arthur Pedro's MIT-licensed `skills/openro-quality/object-modeli
    - **Light curved roofs (`plate_roof` + `bend_roof`)** instead of heavy tile-by-tile meshes: one bent slab per slope + a few loose protruding stepped plates + 2–3 bold ridge caps, keeping common buildings `3,000–6,000` tris and hero landmarks `<= 10,000` tris.
 3. **Cull Hidden Triangles Before Bake/Export (`buried.remove`):** Run `buried.remove(obj)` to delete faces completely buried inside solid blocks before Smart UV Project / Cycles brick-stud bake (`roblox-voxel-forge`), cutting triangle count and giving visible faces more atlas resolution.
 4. **Roblox Hub Composition Standard:** Every landmark faces cleanly toward the player sightline (never backwards!), sits grounded on two-tone meadow turf or carved stone paths, carries a glowing step-on trigger pad + bold overhead sign + live animated shopkeeper NPC, and preserves 100% voxel/low-poly visual cohesion (`scripts/map_quality_audit.py`).
+
+---
+
+## Part A2: Generated meshes and Blender to Roblox export
+
+owner(2026-12-16): *"Also check this video out and see if the tool has anything we can takeaway and apply directly to our blender open to workflows"* (MifBlender, github.com/mifsopo1/mifblender; add-on MIT).
+
+1. An image-to-3D mesh goes through `scripts/game_ready.py IN.glb OUT.glb TRIS` first: one clean shell, triangle budget, new UVs, colour re-baked. Blender's decimate on the raw mesh shreds it.
+2. Export with `scripts/roblox_mesh_export.py`: 1 Blender unit is 1 stud, Blender front (-Y) is Roblox front, FBX_SCALE_UNITS with baked axes, textures embedded so one Open Cloud upload carries mesh and texture (MifBlender measured this in Studio; check the first upload of a new asset kind).
+3. Colour brightness floor: `luminance()` under 0.08 mean linear reads near black in Roblox. Lighten the art, not the lighting.
+4. Its MCP server is not installed: it adds cloud upload and credential modules, and our Blender tooling already covers the work.
 
 ---
 
