@@ -39,7 +39,7 @@ A custom thumbnail is also required for Home: games with only the default one ge
 | Untitled Anime Card Game | Anime Crusaders X (inferred from the game's UI notes; not the owner's words) |
 
 ## Making the image
-- ChatGPT image generation only (`chatgpt-image-gen`). owner(2026-12-15): "Get off Nano Banana." If the quota is out, stage the references and prompts in `art_hotswap_manifest.json` and wait.
+- ChatGPT image generation first (`chatgpt-image-gen`). When its quota is out, use Nano Banana 3 with more references and a stricter review (owner, 16 Dec: "I don't want production to stop"; replaces 15 Dec "Get off Nano Banana"; [fallback](02-art-pipeline.md)).
 - Every character is a **blocky Roblox R6/R15 character** in all ads, thumbnails, icons and short videos, for every game, including ones whose in-game art is pixel or illustrated (owner, 15 Dec).
 - Every game: real, named IP characters and places only — anime, superheroes, fiction, memes (owner, 16 Dec, [ART-018](../../decisions/ART-018-real-ip-always.md)) — a massive variety of different recognizable IPs people love in variety games, everything on the niche's IP branding in niche games. Each with stylized fan art attached (saved under `art/references/pinterest/` with pin URL and hash). No generic, invented or public-domain stand-in characters. No 3D dice.
 - Attach: the poster, a Studio screenshot of our own character, the fan art, and a top thumbnail from the same niche for style. When matching an attached style, ask for that style and add no style adjectives.

@@ -18,13 +18,17 @@ This block wins over anything older: below, in `decisions/ART-*`, in a skill or 
 5. owner(2026-12-15): "NO clipping of the aura or attack fx off screen, if you cant fit the effect it needs a regeneration or go for less frames per sheet/touch up those choppy frames individually". Never hard-crop a bleeding effect flat.
 6. Read the PNG contact sheet frame by frame, write `play` GIF and `timeline.json` for the owner, pack flipbooks of 1024 px or less (`pack_chained_sheets` in `scripts/pixel_loop_forge.py`), then `--mode record-derived`, full-size review and content safety.
 
-**All other images** (card art, icons, UI, thumbnails, ads, painted arenas): ChatGPT image generation only (`chatgpt-image-gen`), with the reference image attached. owner(2026-12-15): "Get off Nano Banana." and, of the local model, "it can't do the complex, detailed card art". If the ChatGPT quota is out, save the prompts and references in the game's `art_hotswap_manifest.json` and wait; do not ship a weaker model's art.
+**All other images** (card art, icons, UI, thumbnails, ads, painted arenas): ChatGPT image generation first (`chatgpt-image-gen`), with the reference image attached. When its quota is out, keep producing with Google's image model, Nano Banana 3, on his Google Ultra subscription. owner(2026-12-16): "Since we're out of ChatGPT Image Gen and I don't want production to stop, we're going to use Nano Banana 3. We have a $200 Google Ultra subscription ... You have to be careful because this model comes out worse than ChatGPT Image Gen. It might just need more references". This replaces the 15 Dec "Get off Nano Banana." and wait-for-quota rule. On the fallback:
+- Attach more references than usual (more views of the character, outfit and face details, accepted earlier art of the set). For card art this replaces the one-reference limit.
+- Review harder: full size, side by side with the references and accepted ChatGPT art. Redo anything off in likeness, hands, face, text, proportions or style; do not ship a weak image.
+
+The local model still does not draw card art (owner, 15 Dec: "it can't do the complex, detailed card art").
 
 **Prove it in the game:** `python3 scripts/factory.py gate <game> --full`, Studio captures at 1920x1080 and 844x390 through `scripts/verify_captures.py check`, and `scripts/player_panel.py run <game>`.
 
 ## Art generation rules
 
-owner(2026-12-16): "takeaway some rules that are useful" (from [this video](https://youtu.be/N50t3t3lX4Y), audited; his image tool there is not ours: ChatGPT only, as above). They cover images made with ChatGPT, not the local-model pixel sprites.
+owner(2026-12-16): "takeaway some rules that are useful" (from [this video](https://youtu.be/N50t3t3lX4Y), audited; his image tool there is not ours: ChatGPT, or the fallback above). They cover images made with either, not the local-model pixel sprites.
 
 1. **Never ask for transparency.** Put separate parts (icons, UI pieces, texture squares) on flat solid #FF00FF, no glow or shadow, clear gaps, then cut: `python3 scripts/sheet_cut.py sheet.png --names a,b,c --out parts/` (names left to right, top to bottom). It fails on a fake checkerboard, magenta fringe, and merged, missing, extra or clipped parts. Hot pink or magenta art: use #00FF00 and `--key 00FF00`. A pass counts parts, it does not read them: look at every file. Animation frame sheets still use `pixel_frames.py keysheet`.
 2. **Turnaround before modelling:** front, side, back and top of the one subject, from the attached reference. Check the four views agree; fix the sheet before opening Blender.
