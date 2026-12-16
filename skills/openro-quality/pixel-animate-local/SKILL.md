@@ -6,6 +6,8 @@ description: Fallback routes for pixel-art animation in an Open-Ro game (the def
 # Pixel animation, free and local: open video model draws, code snaps to the master
 
 > **Current route (15 Dec):** follow the "Current route" block in [02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md): the owner's local model draws pixel sprite sheets, ChatGPT image generation draws everything else. Where this skill says otherwise about who draws, that block wins.
+>
+> **16 Dec:** the LTX-2.5 and Wan weights were deleted to free space (list and sources in `comfy/REMOVED-MODELS-2026-12-16.txt` next to the local ComfyUI). Re-download before using a video route.
 
 **Not the default since Dec 11 (ART-014):** pixel-art characters, and all of Anime Card Legends, are animated frame by frame from the owner's 4x4 reference sheet with the `pixel-keyframe` skill. Use the routes here only as a fallback.
 
