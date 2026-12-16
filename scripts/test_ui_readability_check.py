@@ -96,6 +96,9 @@ def test_subfloor_literals_fail_with_per_file_counts() -> None:
         drawn = [site["drawn"] for site in by_path["ForgeModal.luau"]["sites"]]
         assert drawn == [7.8, 5.85], drawn
         assert "ForgeModal.luau: 2 below floor" in mod.format_human(report)
+        # the factory gate shows these two keys when it fails
+        assert report["error_count"] == 2
+        assert report["problems"][0] == "ForgeModal.luau:1 TextSize 12 draws 7.8pt on a phone (floor 11)"
 
 
 def test_phone_scale_changes_the_verdict() -> None:

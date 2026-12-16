@@ -174,6 +174,9 @@ def scan_root(root: Path, phone_scale: float, floor: float) -> dict:
         "textsize_nonliteral": total_nonliteral,
         "below_floor_count": below_total,
         "ok": below_total == 0,
+        "error_count": below_total,
+        "problems": [f"{entry['path']}:{site['line']} TextSize {site['canvas']:g} draws {site['drawn']:g}pt on a phone "
+                     f"(floor {floor:g})" for entry in per_file for site in entry["sites"]][:5],
         "histogram": hist,
         "per_file": per_file,
         "topbar_warnings": topbar_warnings,
