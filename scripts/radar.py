@@ -680,6 +680,13 @@ def run(repo: Path | None = None, dry: bool = False) -> dict:
         return log
 
 
+def upcoming_deadlines() -> list:
+    """Dated Roblox changes still ahead, from the radar's own tree when it has one (it is the freshest)."""
+    tree = tree_path() if tree_path().is_dir() else ROOT
+    today = dt.date.today().isoformat()
+    return [r for r in read_json(tree / "playbook" / "radar" / "deadlines.json", []) if r["date"] >= today]
+
+
 def status() -> None:
     home = state_dir()
     runs = (home / "runs.jsonl").read_text().splitlines()[-5:] if (home / "runs.jsonl").is_file() else []
@@ -695,9 +702,7 @@ def status() -> None:
         print(f"  {name} ({health['fails']} in a row): {health.get('error')}")
     print(f"Waiting for a second source: {len(state.get('pending', []))}; "
           f"not yet published: {len(state.get('outbox', []))}")
-    tree = tree_path() if tree_path().is_dir() else ROOT
-    today = dt.date.today().isoformat()
-    due = [r for r in read_json(tree / "playbook" / "radar" / "deadlines.json", []) if r["date"] >= today]
+    due = upcoming_deadlines()
     print("Upcoming deadlines:", "" if due else "none")
     for r in due:
         print(f"  {r['date']}  {r['claim']}  {r['url']}")

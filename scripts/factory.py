@@ -1184,6 +1184,12 @@ def cmd_status(args: argparse.Namespace) -> int:
             print(f"  observed v{m['version']} through {m['end']}: {m['action']} Net Robux: {m['net_robux'] if m['net_robux'] is not None else 'unknown'}")
             if "note" in m:
                 print(f"    note: {m['note']}")
+    import radar  # dated Roblox changes the radar found: act on them before they land
+
+    if due := radar.upcoming_deadlines():
+        print("upcoming Roblox deadlines (playbook/radar):")
+        for row in due[:8]:
+            print(f"  {row['date']}  {row['claim']}  {row['url']}")
     return 0
 
 

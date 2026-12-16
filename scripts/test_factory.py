@@ -47,6 +47,16 @@ def test_duplicate_registry_rejected(tmp_path):
     assert r.returncode and "duplicate" in r.stderr and "Traceback" not in r.stderr
 
 
+def test_status_lists_upcoming_roblox_deadlines(tmp_path):
+    notes = tmp_path / "tree" / "playbook" / "radar"
+    notes.mkdir(parents=True)
+    (notes / "deadlines.json").write_text(json.dumps([
+        {"date": "2000-01-01", "claim": "Long gone.", "url": "https://devforum.roblox.com/t/a/1"},
+        {"date": "2999-01-21", "claim": "ProductId stops being filled in.", "url": "https://devforum.roblox.com/t/b/2"}]))
+    r = cli("status", OPENRO_RADAR_TREE=str(tmp_path / "tree"))
+    assert "2999-01-21  ProductId stops being filled in." in r.stdout and "Long gone." not in r.stdout
+
+
 @pytest.fixture
 def loop(tmp_path, monkeypatch):
     monkeypatch.setattr(f, "HOME", tmp_path / "cache")
