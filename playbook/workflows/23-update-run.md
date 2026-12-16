@@ -48,7 +48,7 @@ Open `panel.png` and the frames behind the top fixes before trusting them. Put t
    - `python3 scripts/roblox_cloud.py publish build.rbxlx` puts a build on the test copy; `python3 scripts/roblox_cloud.py run check.luau` runs code in it with the full engine (build the world, call server modules, assert). No player, no client UI, no screenshots, no sign-in.
    - Studio is for playing with a character, client UI, captures and video, and Studio MCP tools.
    - A script that calls `SavePlaceAsync` is live for players at once. A plain `publish` is only saved; `--live` releases it.
-   - The key also reaches both live games, Anime Pixel X (`--universe 10787424314 --place 92175045901710`) and Seal an Anime (`--universe 10787592136 --place 137686969310858`); owner(2026-12-14: "yes", to adding both). Download a backup of the place first. Releases still go through step 7. `--live` and `SavePlaceAsync` change what players get at once.
+   - The key also reaches Anime Pixel X (`--universe 10787424314 --place 92175045901710`); owner(2026-12-14: "yes", to adding it and Seal an Anime, now parked). Download a backup of the place first. Releases still go through step 7. `--live` and `SavePlaceAsync` change what players get at once.
 9. Any Studio job goes through `python3 scripts/studio_seat.py -- <command>`; a publish done another way uses `studio_seat.py --publish -- <command>` and you add the run line by hand.
 10. Small, subtle bug fixes are published without asking. Announcements follow [10 Update cadence](10-update-cadence.md).
 

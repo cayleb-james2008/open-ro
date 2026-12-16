@@ -803,7 +803,7 @@ def write_digests() -> tuple[list[str], list[str]]:
     """Refresh each linked game's private player report: (reports written, problems). Neither holds member text."""
     binary = os.environ.get("OPENRO_DIGEST_BIN", str(ROOT / "target" / "release" / "openro-rs"))
     written, problems = [], []
-    for key, entry in load_games().items():
+    for key, entry in active_games(load_games()).items():  # parked games are not being worked on
         if not bot_is_set_up(entry):
             continue
         path = report_path(key, entry)

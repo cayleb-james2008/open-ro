@@ -1,10 +1,12 @@
 ---
 type: state
-status: active
-updated: 2026-12-13
+status: archived
+updated: 2026-12-16
 ---
 
 # Seal an Anime
+
+**Parked (owner, 15 Dec: "weve dropped seal an anime and fly an anime"). Do not work on or publish this game unless he asks.** The notes below are history.
 - Page / link: private experience on HarmonyGames (universe 10787641817, place 105005519751200), server size 6. Images and meshes are owned by ResonanceGames and granted to that experience. Public only after the owner's playtest. The older experience 10787592136 is not the live target.
 - Genre and pacing targets: Hybrid anime capture simulator (Timing-Bar Seal Cube throws down a visible studded multi-biome canyon + Signature Dodges + optional Guardian-patrolled Direct-Seal runs -> 4-beat Signature Wrap / Dice / Cube Burst / 3D Sunburst reveal -> fenced pen `$/s` + offline earnings + 5-seal Lucky Streak + 8 milestone Achievements). 10 Signature Technique Seals (`Paper Talisman` .. `Celestial Eclipse`). First seal < 60 s, first paid cube 63.3 s (< 120 s), max cube gap 765.1 s (< 900 s).
 - Core loop reference: *Throw Food For Animals* (`120219252362013`), *Steal An Egg* (`107778070777162`), *Snipe For Animals* (`refs/snipe-for-animals/01..09`), pure PvE default.

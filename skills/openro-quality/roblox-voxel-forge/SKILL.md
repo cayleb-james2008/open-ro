@@ -72,7 +72,7 @@ When building a voxel-style Roblox world or arena, **the entire map is voxel-onl
   - Hero booths/shops MUST feature colorful **Neon string/fairy lights** across awnings, an R6 NPC shopkeeper behind the counter, visible 3D voxel wares on shelves behind them, and a **dashed glowing Neon ground interaction zone**. Training totems and special shrines add glowing Neon eyes/cores/rings + black `Highlight` outlines.
 - **Automated Gate:** Run:
   ```bash
-  python3 /home/cayleb/Work/projects/open-ro/scripts/voxel_forge_blender.py --audit-luau game/src/Server/WorldBuilder.luau game/src/Shared/MapProps.luau
+  python3 /home/cayleb/Work/projects/open-ro/scripts/voxel_forge_blender.py audit-luau game/src/Server/WorldBuilder.luau game/src/Shared/MapProps.luau
   ```
   Must exit `0` (`0 non-voxel violation(s)`) before submitting any world or map change.
 

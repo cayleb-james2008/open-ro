@@ -11,14 +11,20 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 **Launcher (paste to any agent):**
 `Read playbook/PLAYBOOK.md in the open-ro repo and follow it to finish and grow <game name>.`
 
-## Active games (owner, 15 Dec)
-Work on these three. Seal an Anime and Fly Anime into Space are parked.
+## Start here (owner, 16 Dec)
+Work on **Untitled Anime Card Game**, **Anime Pixel X** and the new game, **Steal and Smith** (`"whatever this new game will be"`: confirm with him before starting a different one). Everything else is parked.
 
-| Game | Preset | State |
-|---|---|---|
-| Steal and Smith (new) | `presets/steal-and-smith.md` | `state/steal-and-smith.md` |
-| Untitled Anime Card Game | `presets/untitled-anime-card-game.md` | `state/untitled-anime-card-game.md` |
-| Anime Pixel X (formerly Anime Card Legends) | `presets/anime-card-legends.md` | `state/anime-card-legends.md` |
+| Game | Preset | State | Studio |
+|---|---|---|---|
+| Steal and Smith (new, private) | `presets/steal-and-smith.md` | `state/steal-and-smith.md` | seat 2: `Chrono_H3X`, HarmonyGames |
+| Untitled Anime Card Game (live) | `presets/untitled-anime-card-game.md` | `state/untitled-anime-card-game.md` | seat 2: `Chrono_H3X` |
+| Anime Pixel X (live; files say `anime-card-legends`) | `presets/anime-card-legends.md` | `state/anime-card-legends.md` | seat 1: `null_rolls`, ResonanceGames; never publish it to HarmonyGames |
+
+1. `python3 scripts/factory.py status`, then `python3 scripts/factory.py next <game>`; pick the workflow below. `status` also lists each game's private player report.
+2. Before calling anything visual done: read the game's `docs/ART_BIBLE.md` (none exists yet; writing one with his yes and no pictures is the first taste job), use the `roblox-art-director` skill, and have someone who did not build it compare it side by side with the reference. Taste is the open problem.
+3. Before calling a loop done: play it with real input (walk, press E, click). Steal passed every gate while it had teleports and a Mine prompt that never showed.
+4. No tool yet for: creating passes or products (workflow 37 by hand), making audio (`audio_suite_audit.py` only checks it), analytics (the key lacks `universe.analytics:read`, his yes to change).
+5. Helpers: Sonnet 5.5 through claude agent, Muse Ember 1.1 free, or DeepSeek V4.1 Flash 1214 through OpenCode Go. Never the paid Anthropic API.
 
 ## Before anything
 Read the game's file in `presets/` first and include it in every worker brief. The preset selects the target, art method and release authority for that game.

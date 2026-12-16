@@ -1,10 +1,12 @@
 ---
 type: state
-status: active
-updated: 2026-12-14
+status: archived
+updated: 2026-12-16
 ---
 
 # Fly Anime into Space
+
+**Parked (owner, 15 Dec: "weve dropped seal an anime and fly an anime"). Do not work on or publish this game unless he asks.** The notes below are history.
 
 - Page / link: none yet (pre-launch). Account: `null_rolls` | Roblox group: **ResonanceGames** (`1073208210`). Uploads and publishing wait for Cayleb's approval.
 - Genre and pacing targets: Co-op anime altitude launch & collector simulator (8 Training Weights -> 6 Anime Sky Mounts up to Azure Celestial Dragon x150 -> Timing Bar PERFECT x1.5 -> 5 stacked 3D Space Altitude Zones up to 50,000m Nebula Void -> 5 Space Mutations up to Void Matter x40 across 16 anime partners -> fenced pen `$/s` + Rebirths +50% + offline earnings up to 8 hours).
