@@ -12,6 +12,12 @@ Start: [Playbook](playbook/PLAYBOOK.md) - [standing rules](playbook/rules/standi
 
 Live tables: [Workflows and skills by status](Methods.base) - [All decisions](Decisions.base)
 
+## Active games (owner, 15 Dec)
+
+- Steal and Smith: [preset](playbook/presets/steal-and-smith.md), [state](playbook/state/steal-and-smith.md)
+- Untitled Anime Card Game: [preset](playbook/presets/untitled-anime-card-game.md), [state](playbook/state/untitled-anime-card-game.md)
+- Anime Pixel X: [preset](playbook/presets/anime-card-legends.md), [state](playbook/state/anime-card-legends.md)
+
 ## Playbook
 
 - [Open-Ro Playbook](playbook/PLAYBOOK.md) - How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Claude desktop, anything that can read...
@@ -23,6 +29,13 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 
 - [The factory loop: one closed loop from message to live game](playbook/workflows/00-factory-loop.md) - `scripts/factory.py`: where each game is, the next step, new games, building, measuring.
 - [Economy and balance](playbook/workflows/01-economy-and-balance.md) - Write the pacing targets into state/<game>.md first.
+- [Core loop design](playbook/workflows/38-core-loop-design.md) - 30-second, session and day loops; sinks, sources, rebirth, collection, social.
+- [Server authority and saves](playbook/workflows/36-server-authority-and-saves.md) - remote validation, rate limits, session locks, migrations, hostile-value and data-loss tests.
+- [Monetization](playbook/workflows/37-monetization.md) - receipts, pass ownership and free trials, live prices, paid random items.
+- [Analytics and onboarding](playbook/workflows/39-analytics-and-onboarding.md) - funnels and economy events from day one, the first minute.
+- [Mobile UI and performance](playbook/workflows/40-mobile-ui-and-performance.md) - phone first, measured budgets.
+- [Live-ops safety](playbook/workflows/41-live-ops-safety.md) - flags, rollback, save compatibility, dated Roblox changes.
+- [Policy, moderation and localization](playbook/workflows/42-policy-moderation-localization.md) - text filtering, maturity questionnaire, trading, translation.
 - [Art pipeline](playbook/workflows/02-art-pipeline.md) - Cayleb's art decisions are in decisions/ at the repo root (ART-001 to ART-016, newest first where they differ; ART-014...
 - [Pixel fast path: pin to in-game still, without the takeover detours](playbook/workflows/02b-pixel-fast-path.md) - owner(2026-12-12): the attack effects from the takeover are "fine, as good as we're going to get with the pixel...
 - [Polish loop checklist — copy per game](playbook/workflows/03b-polish-loop-checklist.md) - Copy into the game's task folder or state/<game>.md.
@@ -54,7 +67,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Community methods from kel's vault: the defaults](playbook/workflows/16-community-methods.md) - The defaults for 3D models, UI, maps and generators from the Roblox AI-dev community, 12 Dec 2026.
 - [ForgeGUI + RoPilot + 8-Piece UI Kit](playbook/workflows/18-forgegui-ropilot-methods.md) - Production UI kit and Studio agent companion workflows.
 - [Blender model & 100% voxel map workflow](playbook/workflows/19-twinplayz-blender-model-method.md) - Escalating stepped-voxel sheets, square-stud brick bakes, and 100% voxel-only map audits.
-- [Game test-suite meta-workflow (7-layer pyramid & recursive graduation)](playbook/workflows/20-game-test-suite-meta-workflow.md) - 7-Layer Verification Pyramid (`scripts/test_suite_meta_audit.py`), recursive escaped-defect graduation, `2+2+2` ads, dynamic weather, House Jazz/Boom Bap + thwoky SFX, Discord provisioning (`scripts/discord_server_provision.py`), and Neon/Hydrogen swarm routing.
+- [Game test-suite meta-workflow (7-layer pyramid & recursive graduation)](playbook/workflows/20-game-test-suite-meta-workflow.md) - 7-Layer Verification Pyramid (`scripts/test_suite_meta_audit.py`), recursive escaped-defect graduation, dynamic weather, House Jazz/Boom Bap + thwoky SFX, and Discord provisioning (`scripts/discord_server_provision.py`).
 - [Player panel: many player types, one ranked report](playbook/workflows/24-player-panel.md) - cheap vision models play real Studio play as different players via `scripts/player_panel.py`.
 - [Synthetic player persona playtest (15–20m blind cold-play)](playbook/workflows/21-synthetic-persona-playtest.md) - Blind 15–20m player-POV playtests via `scripts/persona_playtest.py` and 6 grounded `"Steal a ___"` player personas ([playbook/personas/README.md](playbook/personas/README.md)).
 - [Stylized 3D object modeling & SOTA Roblox VFX](playbook/workflows/22-object-modeling-and-vfx.md) - MIT `object-modeling` ring/chamfer/recess/`buried.remove` Blender workflow paired with 3-tier Roblox VFX (emissive particles, layered beams/trails, 3D shockwave rings, damped camera shake + FOV kick + bloom pulse).
@@ -72,6 +85,9 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Anime Pixel X production preset (was Anime Card Legends)](playbook/presets/anime-card-legends.md) - owner(2026-12-11): the game is now branded Anime Pixel X.
 - [Snipe for Anime Pixel production preset](playbook/presets/snipe-for-anime-pixel.md) - Target: ~/Work/projects/snipe-for-anime-pixel.
 - [Untitled Anime Card Game production preset](playbook/presets/untitled-anime-card-game.md) - Target: ~/Work/projects/untitled-anime-card-game-v2 and its own delegated worktrees only.
+- [Steal and Smith production preset](playbook/presets/steal-and-smith.md) - active; steal ore, forge gear.
+- Parked (15 Dec): [Seal an Anime preset](playbook/presets/seal-an-anime.md), [Fly Anime into Space preset](playbook/presets/fly-anime-into-space.md).
+- [Pixel route history](playbook/references/pixel-route-history.md) - the replaced 10 to 11 Dec pixel art routes.
 
 ## Game state
 
@@ -79,7 +95,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Anime Pixel X (was Anime Card Legends)](playbook/state/anime-card-legends.md) - owner(2026-12-11): renamed to Anime Pixel X; repo, place and group keep the old names.
 - [Snipe for Anime Pixel](playbook/state/snipe-for-anime-pixel.md) - Page / link: none yet (no place, no publish).
 - [Steal and Smith](playbook/state/steal-and-smith.md) - active; no Roblox place yet.
-- Parked (15 Dec): [Break and Steal an Anime Egg](playbook/state/break-and-steal-an-anime-egg.md), [v2](playbook/state/break-and-steal-an-anime-egg-v2.md), [Reel a Myth](playbook/state/reel-a-myth.md), [Smith for Loot](playbook/state/smith-for-loot.md), [Sneeze for Eggs](playbook/state/sneeze-for-eggs.md), [Steal a Meme Pack](playbook/state/steal-a-meme-pack.md), [Untitled Anime Tower Defense](playbook/state/untitled-anime-tower-defense.md), [Untitled Street Game](playbook/state/untitled-street-game.md).
+- Parked (15 Dec): [Seal an Anime](playbook/state/seal-an-anime.md), [Fly Anime into Space](playbook/state/fly-anime-into-space.md), [Break and Steal an Anime Egg](playbook/state/break-and-steal-an-anime-egg.md), [v2](playbook/state/break-and-steal-an-anime-egg-v2.md), [Reel a Myth](playbook/state/reel-a-myth.md), [Smith for Loot](playbook/state/smith-for-loot.md), [Sneeze for Eggs](playbook/state/sneeze-for-eggs.md), [Steal a Meme Pack](playbook/state/steal-a-meme-pack.md), [Untitled Anime Tower Defense](playbook/state/untitled-anime-tower-defense.md), [Untitled Street Game](playbook/state/untitled-street-game.md).
 - [Untitled Anime Card Game](playbook/state/untitled-anime-card-game.md) - Page / link: roblox.com/games/112916648108736 (live, ages 16+; Creator Hub asks for 100 highly engaged players, 1 at...
 
 ## Checks

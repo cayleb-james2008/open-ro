@@ -5,6 +5,8 @@ description: Seven AAA Roblox production workflows adapted from open-source game
 
 # AAA Roblox Workflows (Clean-Room)
 
+> Tool names here such as `studio_stage_content`, `asset_forge_*`, `terrain_sculpt`, `world_kit` or `/api/...` belong to the parked desktop app and are not available. Build with the current skills (`roblox-voxel-forge`, `object-modeling`, `roblox-cube`) and verify with `scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
+
 Read this alongside `world-craft-bar`, `hero-forge-quality`, and `trending-simulator-systems` when building VFX, PBR materials, large worlds, 50+ companion/enemy crowds, procedural animations, or diggable mining terrain.
 
 ## 3-Tier 3D Asset Decision Tree

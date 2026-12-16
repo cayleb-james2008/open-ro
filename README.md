@@ -32,7 +32,7 @@ From there the agent:
 4. Proves the result with real captures and [checks](playbook/checks/README.md).
 5. Writes back what shipped and what it learned, so the next run starts further ahead.
 
-The standing rules keep spending, price changes, public posts and most publishing behind your approval. They also say what may ship without asking, so read them before the first run.
+The standing rules let tested game updates ship without asking and keep spending, price changes, ads and public posts behind your approval. Read them before the first run.
 
 The author runs this loop with [Fleet](https://github.com/cayleb-james2008/fleet), a shared harness for coding agents. It is optional.
 
@@ -54,10 +54,10 @@ The author runs this loop with [Fleet](https://github.com/cayleb-james2008/fleet
 
 | Area | Workflows |
 | --- | --- |
-| Design | [economy and balance](playbook/workflows/01-economy-and-balance.md), [art pipeline](playbook/workflows/02-art-pipeline.md), [UI taste](playbook/workflows/13-ui-taste-and-presets.md), [3D models and effects](playbook/workflows/22-object-modeling-and-vfx.md) |
-| Quality | [QA and playtest](playbook/workflows/03-qa-and-playtest.md), [polish loop](playbook/workflows/03b-polish-loop.md), [test suite](playbook/workflows/20-game-test-suite-meta-workflow.md), [deep single-player audit](playbook/workflows/21-synthetic-persona-playtest.md) |
+| Design | [core loop](playbook/workflows/38-core-loop-design.md), [economy and balance](playbook/workflows/01-economy-and-balance.md), [monetization](playbook/workflows/37-monetization.md), [art pipeline](playbook/workflows/02-art-pipeline.md), [UI taste](playbook/workflows/13-ui-taste-and-presets.md), [3D models and effects](playbook/workflows/22-object-modeling-and-vfx.md) |
+| Safety and quality | [server authority and saves](playbook/workflows/36-server-authority-and-saves.md), [mobile UI and performance](playbook/workflows/40-mobile-ui-and-performance.md), [policy and localization](playbook/workflows/42-policy-moderation-localization.md), [QA and playtest](playbook/workflows/03-qa-and-playtest.md), [polish loop](playbook/workflows/03b-polish-loop.md), [test suite](playbook/workflows/20-game-test-suite-meta-workflow.md), [deep single-player audit](playbook/workflows/21-synthetic-persona-playtest.md) |
 | Release | [packaging and asset parity](playbook/workflows/11-release-packaging.md), [update cadence](playbook/workflows/10-update-cadence.md), [gameplay video](playbook/workflows/09-gameplay-video.md) |
-| Growth | [launch loop](playbook/workflows/07-launch-loop.md), [live ops](playbook/workflows/04-weekly-update-and-liveops.md), [short-form clips](playbook/workflows/12-short-form-and-attribution.md), [Discord](playbook/workflows/06-discord.md), [ask your game](playbook/workflows/08-ask-your-game.md) |
+| Growth | [analytics and onboarding](playbook/workflows/39-analytics-and-onboarding.md), [live-ops safety](playbook/workflows/41-live-ops-safety.md), [launch loop](playbook/workflows/07-launch-loop.md), [live ops](playbook/workflows/04-weekly-update-and-liveops.md), [short-form clips](playbook/workflows/12-short-form-and-attribution.md), [Discord](playbook/workflows/06-discord.md), [ask your game](playbook/workflows/08-ask-your-game.md) |
 
 The [playbook](playbook/PLAYBOOK.md) has the full list.
 

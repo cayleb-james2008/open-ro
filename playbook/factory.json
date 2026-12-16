@@ -49,7 +49,10 @@
       "title": "Plan — economy, feature map, state and the bar",
       "purpose": "Before building: write the game's state note, the economy and pacing targets, the user-POV feature map, the comparable reference bar and a goal brief with an extreme target, one fixed benchmark and a measured floor plan.",
       "workflows": [
-        "playbook/workflows/01-economy-and-balance.md"
+        "playbook/workflows/01-economy-and-balance.md",
+        "playbook/workflows/38-core-loop-design.md",
+        "playbook/workflows/39-analytics-and-onboarding.md",
+        "playbook/workflows/42-policy-moderation-localization.md"
       ],
       "skills": [
         "trending-simulator-systems",
@@ -112,7 +115,12 @@
         "playbook/workflows/30-movement-feel.md",
         "playbook/workflows/31-achievements.md",
         "playbook/workflows/32-events.md",
-        "playbook/workflows/14-vibe-coding-lessons.md"
+        "playbook/workflows/14-vibe-coding-lessons.md",
+        "playbook/workflows/36-server-authority-and-saves.md",
+        "playbook/workflows/37-monetization.md",
+        "playbook/workflows/39-analytics-and-onboarding.md",
+        "playbook/workflows/40-mobile-ui-and-performance.md",
+        "playbook/workflows/42-policy-moderation-localization.md"
       ],
       "skills": [
         "studio-pipeline",
@@ -253,7 +261,9 @@
         "playbook/workflows/21-synthetic-persona-playtest.md",
         "playbook/workflows/24-player-panel.md",
         "playbook/workflows/26-game-feel-gate.md",
-        "playbook/workflows/33-comparable-bar-loop.md"
+        "playbook/workflows/33-comparable-bar-loop.md",
+        "playbook/workflows/36-server-authority-and-saves.md",
+        "playbook/workflows/40-mobile-ui-and-performance.md"
       ],
       "skills": [
         "player-panel",
@@ -316,7 +326,10 @@
         "playbook/workflows/11-release-packaging.md",
         "playbook/workflows/09-gameplay-video.md",
         "playbook/workflows/23-update-run.md",
-        "playbook/workflows/35-release.md"
+        "playbook/workflows/35-release.md",
+        "playbook/workflows/37-monetization.md",
+        "playbook/workflows/41-live-ops-safety.md",
+        "playbook/workflows/42-policy-moderation-localization.md"
       ],
       "skills": [
         "launch-loop",
@@ -362,7 +375,9 @@
         "playbook/workflows/10-update-cadence.md",
         "playbook/workflows/12-short-form-and-attribution.md",
         "playbook/workflows/23-update-run.md",
-        "playbook/workflows/discord-announcement-templates.md"
+        "playbook/workflows/discord-announcement-templates.md",
+        "playbook/workflows/39-analytics-and-onboarding.md",
+        "playbook/workflows/41-live-ops-safety.md"
       ],
       "skills": [
         "launch-loop",

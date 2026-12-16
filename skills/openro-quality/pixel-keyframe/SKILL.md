@@ -5,6 +5,8 @@ description: Use when animating a pixel-art character, goon or boss for an Open-
 
 # Frame-by-frame pixel animation from the owner's reference sheet
 
+> **Current route (15 Dec):** follow the "Current route" block in [02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md): the owner's local model draws pixel sprite sheets, ChatGPT image generation draws everything else. Where this skill says otherwise about who draws, that block wins.
+
 Status: **the default for Anime Card Legends and for pixel-art character animation** (ART-014). owner(2026-12-11), after the side-by-side GIFs on Grade 4 Curse: "Make it the default"; scope: "frame by frame is only the default for acl/making pixel art". Other styles, card illustration, voxel/3D and VFX keep their own routes. The Omni route in `pixel-animate-local` is now a fallback for an action the sheet can't cover.
 
 owner(2026-12-11): "You have a lot more control if you're just making every single character frame yourself and thinking like a sprite sheet artist." "I just try to fit everything in for that character with the thought that it's just a reference sheet now" (4x4 sheets). His Omni corrections this route answers by construction: effects only from the character's own moves, effects fully on screen, a hit is the character reacting with nothing flying in, the end pose is always reached.

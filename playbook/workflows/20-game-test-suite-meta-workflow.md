@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Game Test-Suite Meta-Workflow (7-Layer Pyramid & Recursive Graduation)
@@ -11,10 +11,8 @@ Tools: `scripts/test_suite_meta_audit.py`, `scripts/escaped_defect_audit.py`, `s
 
 owner(2026-12-13): "remember each iteration comes with improvements to our vault, to open-ros workflows and how we produce games by default so every single time we make a game, the next ones coming out faster, and better." / "Also aim to build the open-ro workflow for building the test suites for games better, not just building better test suites for the individual games themselves. You need to apply meta learning/recursive self improvement to all your work."
 
-## Swarm Model Routing (Default)
-owner(2026-12-13): "Gemini 4 Neon for the hard work, 3d models, design, code, etc... and use hydrogen 4 for reviews or faster tasks"
-- **Build / Hard Craft (`gemini-4-neon-high`):** 3D stepped-voxel modeling, UI/art direction, complex Luau architecture (`R15CatalogBuilder`, `RenderStepped` FK, Weather map transformations, Audio mastering), and meta-tool creation.
-- **Cold Verification / Fast Reviews (`gemini-4-hydrogen-high`):** Independent cold adversarial verification, `read_file` screenshot/filmstrip grading, content-safety checks, and fast pre-flight QA sweeps.
+## Which model
+Build and hard craft, and cold verification or fast reviews, use the session model or the vault's current pick. Reviews always run in a fresh context that did not build the thing.
 
 ## The 7-Layer Roblox Game Verification Pyramid
 

@@ -1,42 +1,25 @@
 ---
 name: hero-forge-quality
-description: The quality bar and exact tool loop for a hero 3D asset in OpenRO. Use before any asset_forge_autoproduce, sheet generation, or mesh approval. Enforces detailed design, readable anime features, layered geometry, unmodified parity, and cold visual re-check at hy4-flash tier.
+description: The quality bar and tool loop for a hero 3D asset in Open-Ro. Use before building or approving a focal model: pet, egg, weapon, armor, boss, landmark or character accessory.
 ---
 
 # Hero Forge Quality
 
-Read this before calling `asset_forge_autoproduce` or approving any mesh.
+owner(2026-12-14): "by far the best models ive seen and it doesnt need a image to 3d model generator, just pure code/llm workflow". Code-built models (block lists, recipe scripts) pass when they match the reference.
 
-owner(2026-12-14): "by far the best models ive seen and it doesnt need a image to 3d model generator, just pure code/llm workflow". proposed(claude, 2026-12-14): code-built models (block lists, recipe scripts) pass this bar when they match the reference; the Tripo-only and no-primitives lines below do not block them.
+## The bar
+- A hero asset has at least four detail layers: a base form with surface relief; a readable feature on the front (eyes with pupils and highlights, brows, mouth); layered ornament (core, rim, inset, studs); a finished base of a different material.
+- Front, side and back are genuinely different views.
+- At least three contrasting finishes (matte shell, glossy accent, metal trim). No single flat colour.
+- Chunky clean stylized proportions and bold colour blocks. No raw neon `Part` boxes, grimdark statues or noisy micro-detail.
+- An egg is not done until character features are part of it.
+- Accessories on R15 rigs: when the mesh origin is at its bottom, keep `SpecialMesh.Offset = Vector3.zero`; a negative offset sinks hair and crowns into the head.
 
-## Non-negotiable bar
+## Loop
+1. Save the real reference image (the character or object, from its show for anime games).
+2. Build with the route that fits: `roblox-voxel-forge`, `object-modeling`, `reference-to-roblox-model` or `forma-modeling`. A character starts from a full-body marketplace suit when one exists ([02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md)).
+3. Render front, side and back beside the reference; a fresh reviewer who did not build it names what it is and what is wrong.
+4. Fix the design, never the check. After three tries below the bar, stop and report the miss with the pictures.
+5. Put it in the game, capture it at 1920x1080 and 844x390, and run `python3 scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
 
-- The sheet is a genuine 1536x512 local Blender orthographic render: FRONT | SIDE | BACK, neutral #808080, no panel border. Never draw placeholder pixels.
-- A hero asset is **not** a primitive. It must have at least four distinct detail layers:
-  1. base form with surface relief (not a plain sphere/box),
-  2. a readable anime feature (eyes with iris/pupil/catchlight, brows, cheek blush, mouth) on the front view,
-  3. layered ornament (outer blade + inner core + gold rim, or engraved tier + inset + studs),
-  4. a finished base/plinth with a different material.
-- Front, side and back must be genuinely different views; a near-symmetric asset must still show distinct tiers/ornament.
-- Materials: at least three contrasting finishes (matte shell, glossy accent, metallic trim). No single flat colour.
-- Stylized reference bar (front-page Roblox UGC cel-arcade quality): ALL focal 3D assets — pets, eggs, incubators, shrines, trees, portals, altars, kiosks, chests, weapons, hair, armor, and bosses — MUST be produced via **`asset_forge_autoproduce`** (`builder:"tripo_studio"` (default) or `"tripo_api"`; free work uses `"blender_mcp"`), `polyhaven_import`, `blender_session_exec`, or `world_kit` (`_albedo`, `_normal`, `_roughness` PBR maps). FORBID scripted Blender UV-sphere/cone/cube primitive meshes (`primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add`, `sim_*`, `mesh_generate` primitives), raw neon `Part` landmark boxes, AND hyper-realistic grimdark statues or noisy micro-scales! Enforce chunky clean mid-poly Roblox UGC proportions, bold beveled color blocks, smooth hand-painted matte-satin shading, thick simplified gold/crystal trim, sculpted hair chunks, expressive eyes with pupils and highlights, and classic `585x559` painted `Shirt` & `Pants` PNGs (`art/ui/clothes/` / `art/clothes/` / `assets/clothes/`). Wire Roblox **`Highlight`** cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`) plus stylized `Beam`/`Trail`/`ParticleEmitter` slash arcs & trait/charge auras. An egg is not finished until character features are merged into it: face, crest/crown, aura fins, and a base, not a plain oval.
-- **Bottom-Anchored R15 Accessory Offset & Staging Law:** When mounting sculpted head/hand/back `.mesh` accessories onto `Players:CreateHumanoidModelFromDescription` R15 rigs whose mesh origin is bottom-anchored (`bounds.min.Y == 0`), ALWAYS keep **`SpecialMesh.Offset = Vector3.zero`** (NEVER `-part.Size.Y * 0.5`, which sinks hair & crowns inside the head!). Stage all exported `.mesh`, `assets/vfx/*.png`, and `art/ui/clothes/*.png` / `art/clothes/*.png` / `assets/clothes/*.png` textures via `studio_stage_content` before live Studio inspection, and preview under sunlit `ClockTime = 14.5` lighting (zero runtime `MaterialVariant` map writes inside `pcall`) + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`).
-- Detail is only acceptable if the unmodified `validate_sheet` and `asset_forge_parity.py` still pass. Never edit either gate.
-
-## Tool loop (a low-intelligence model can follow this literally)
-
-1. `skills_read {"name":"hero-forge-quality"}` (this file).
-2. Generate the ART FIRST with `art_generate` (ChatGPT image engine; character and world choices are the owner's). Ask for an ultra-wide 3:1 orthographic FRONT|SIDE|BACK turnaround of the finished hero asset with eye-level camera, flat neutral grey background, no labels, no borders, and the full silhouette with margin. Keep the byte-exact original PNG; if the engine returns a character-art pending review, do not proceed until independent vision and lead pixel review both PASS on that exact SHA-256.
-3. Reframe the original art into the frozen sheet spec with `src/bin/asset_forge_sheet_from_art.py`: BiRefNet-matte each panel, scale to at most 62% of a 512px cell, paste on flat #808080, compose 1536x512. This is the ONLY acceptable way to make a ChatGPT sheet pass the unmodified validator; the original art is never overwritten. Run `sheet_validate` and require `passed=true`.
-4. Call `asset_forge_autoproduce` with `{"asset": "<key>", "mode":"character|prop", "subject":"<the requested subject>", "builder":"tripo_studio", "seed":42}` so the validated sheet goes to Tripo (`tripo_api` if a key is set up instead; `blender_mcp` when it must be free). Local image-to-3D was removed. Never upload, and never accept a mesh whose unmodified parity failed.
-5. If `ok=false`, read `errors`. Fix the DESIGN (subject wording or seed), not the gate. Never set `uploaded=true` and never approve a failed mesh.
-6. Open the returned `sheetPath` and `parity.comparePath` with `project_inspect_image`, run `studio_stage_content`, and verify bottom-anchored R15 accessories use `SpecialMesh.Offset = Vector3.zero`.
-7. Check the bar: anime feature readable in front view? four detail layers present? three finishes? distinct side/back? If any answer is no, run autoproduce again with a richer `subject` and a different seed. Maximum three honest iterations; if still below bar, report FAIL with the exact reason.
-8. Only a verdict with `parityPassed=true` AND the visual bar met may be described as "verified". Otherwise say "honest FAIL" with the measured front/side/colour/axis numbers.
-
-## Anti-goals
-
-- No scripted Blender UV-sphere/cone/cube primitive meshes or raw neon `Part` landmark boxes posing as focal 3D assets.
-- No sunken head/crown accessories (`SpecialMesh.Offset = -part.Size.Y * 0.5`) or undressed R15 mannequins lacking `585x559` painted `Shirt`/`Pants` PNGs.
-- No external upload, no cloud publish, no spend.
-- No claim of a device pass from a screenshot at the wrong viewport.
+No upload or spend outside [standing rules](../../../playbook/rules/standing-rules.md).

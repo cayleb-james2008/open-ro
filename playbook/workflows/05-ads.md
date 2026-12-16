@@ -4,57 +4,51 @@ status: active
 updated: 2026-12-15
 ---
 
-# Ads
+# Ads and store art
 Skills: `ads-optimizer`, `launch-loop`, `anime-art-forge`.
-1. Spend cap is 1,000 Robux unless the owner says otherwise. The owner approves publishing a campaign and any Robux spend. Never enter a code that authorizes spending.
-2. Gate on the thumbnail first (CTR, A/B) using the thumbnail recipe in `02-art-pipeline`.
-3. Read plays from Ads Manager daily, pause losers, log each decision in `state/<game>.md`. Details in `skills/openro-quality/ads-optimizer/SKILL.md` and `docs/ADS-OPTIMIZER.md`.
 
-## New game at 16+: read these before spending (learned 2026-12-14)
-- Open Creator Hub > Publish Settings > Manage Audience first. Until the game has its highly engaged players it is 16+ only, and signed-out search does not return it.
-- Ads Manager has a "Roblox Kids and Select" goal that targets the players who count toward that number. A plain Plays campaign does not aim at them. Goal and audience cannot be edited after publishing.
-- Ads Manager > Campaign forecaster gives the plays a budget can buy for this game. On 2026-12-14 one new 16+ anime game read 18-38 plays/day at 2.40 and stopped growing at 113-148/day above 50, so more money did not buy more plays.
-- Before launch, check every claim written on a thumbnail against the game's real odds.
+## Money and spending
+1. The owner approves publishing a campaign and any Robux spend; tell him the exact amount first. Never enter a code that authorizes spending. Cap 1,000 Robux unless he says otherwise.
+2. owner(2026-12-15): "new games + new small ad budget until one of the games picks up, then we go all in on more ads + stronger updates". No new money into Untitled Anime Card Game for now.
+3. Before spending: the game has a custom thumbnail and a gameplay video, the first five minutes hold up in play, and every claim on a thumbnail matches the game's real odds.
+4. Read Ads Manager daily, pause losers, log each decision in `state/<game>.md` ([ads-optimizer](../../skills/openro-quality/ads-optimizer/SKILL.md), `docs/ADS-OPTIMIZER.md`). Trust a click-through rate only after 1,000 impressions and start the next batch from what won.
 
-## Creative pacing (owner direction, 2026-12-09)
-Owner's words: "copy the pacing of the ad anime pixel legends had ... i just dont want the intro on that preview video because people have clicked of by the time there done waiting."
-- No intro card: the first frame is real gameplay, never a title or logo build.
-- Beat order: the rarest pull or strongest combat clash first, then the other gameplay beats, and the last frame is an ultimate effect or a rare hit, not a logo card.
-- Hover preview videos for the game tile follow the same rule: actual gameplay, ending on the ultimate/rare moment that entices the click.
-- Roblox Home gameplay videos keep their own rules in `09-gameplay-video.md`.
-- **Sponsored now carries the gameplay video.** Roblox Sponsored campaigns automatically include the experience's uploaded gameplay video alongside the ad thumbnails, so the day-0 no-intro hover preview (first frame real combat -> core loop -> ultimate/rare climax, per `09-gameplay-video.md`) is a launch multiplier, not an optional extra. Ship and upload it before spending on Sponsored; check in Ads Manager / Creator Hub that the campaign is actually carrying the video.
+A custom thumbnail is also required for Home: games with only the default one get no homepage recommendations ([Roblox, 19 Oct 2026](https://devforum.roblox.com/t/4945086); 16:9, ideally 1920x1080, up to five).
 
-## Poster thumbnails (owner, 2026-12-14)
-owner(2026-12-14): "So use different posters. You're using the same posters that we've already used for other past thumbnail art. I want a fresh poster for each thumbnail art." and "take original Pinterest poster references, and then you also add the anime character references ... make the nice thumbnail".
-- Inputs per image: one original poster reference, the base Roblox model sheet, the character's fan art. The poster style wins; the character is drawn as the Roblox version.
-- **ONLY search the generic query `movie poster` on Cayleb's signed-in Pinterest (owner, 2026-12-14 & 2026-12-15):** `"I also said in my last session you're not supposed to look up specific movie posters, you're supposed to just look up movie posters because Pinterest autoadapts to my taste and will bring up the most creatively pleasant ones according to what I think is good looking. You're fucking this up, man. Turn it around."` NEVER search Pinterest for a specific film title (`"John Wick"`, `"Spider-Verse"`, `"Dune"`, etc.) — open Cayleb's signed-in Pinterest in a quiet background tab (`cdp_quiet_tab.py`) and search ONLY generic `movie poster` so his taste algorithm picks the posters.
-- A fresh poster for every thumbnail — **NEVER reuse ANY poster across batches or games (ZERO-REUSE HARD GATE, owner 2026-12-15).** Every single thumbnail in every 2-thumbnail batch MUST use a brand-new, never-before-used Pinterest poster pin + image verified fail-closed via `python3 scripts/poster_dedupe_check.py check --search-query "movie poster" --pin-url <url> --poster-file <poster.jpg>` against `~/Work/vault/references/used-thumbnail-posters.json` (and `references/used-posters.md`), then recorded via `poster_dedupe_check.py record` once approved. Both specific-film `--search-query` values and intra-batch duplicates fail exit `1`.
-- **100% ChatGPT Image Gen for store art, icons, and UACG cards — ZERO Nano Banana (owner, 2026-12-15):** `"Get off Nano Banana. It is worse than ChatGPT in stylization and everything really."` Generate all thumbnails, game icons, UI icons, and illustrated cards exclusively via `chatgpt-imagegen` (using `cdp_quiet_tab.py` silent background tabs; if ChatGPT quota is temporarily out, stage brand-new unused Pinterest refs + `art_hotswap_manifest.json` and wait for quota reset rather than shipping Nano Banana art).
-- **Icons also take the reference game's own icon.** owner(2026-12-14): "the icons should also take reference from whatever the reference game was. so youd take the original profile game picture from the original reference game we built it off". Attach it beside the fresh poster; save it with its URL under `art/references/competitors/`. Seal's approved icon stays.
+## What each game ships
+- Per launch and per major update: **2 new `1920x1080` thumbnails** tied to that update and **1 new `512x512` icon**. owner(2026-12-15): "for each major update made start doing 2 new peices of thumbnail art per update relevant to it, + changing the icon to fit the new update, new art". Archive the old icon.
+- The old four-ad batch (two poster swaps plus two copies of reference ads) is retired. The thumbnails are original concepts, and each still starts from a poster reference.
+
+## Poster reference (required, one new poster per image)
+- owner(2026-12-15): "Every single batch gets a new thumbnail poster per image."
+- Search only the generic words `movie poster` on the owner's signed-in Pinterest, in a quiet background tab (`scripts/cdp_quiet_tab.py`). Never a film title. owner(2026-12-15): "you're just supposed to look up movie posters because Pinterest autoadapts to my taste".
+- Before use: `python3 scripts/poster_dedupe_check.py check --search-query "movie poster" --pin-url <url> --poster-file <poster.jpg>` (fails on any reused pin, image or title, also within the batch). After approval: `poster_dedupe_check.py record`.
+- Pick with taste: clean, iconic compositions that suit key art. Keep the poster's texture, palette, light, empty space and title type; swap the subject and setting.
+- Icons start from a fresh poster too, plus the reference game's own icon (owner, 14 Dec), saved with its URL under `art/references/competitors/`.
 
 | Game | Reference game whose icon to attach |
 |---|---|
-| Fly Anime into Space | [Throw An Egg Into Space](https://www.roblox.com/games/128516664027669) |
-| Seal an Anime | Snipe For Animals first (it started as a recreation of it); also [Throw Food For Animals](https://www.roblox.com/games/120219252362013), [Steal An Egg](https://www.roblox.com/games/107778070777162) |
+| Steal and Smith | the leaders named in its [preset](../presets/steal-and-smith.md) |
 | Anime Pixel X | Anime Pixel Legends first, then Anime Card Clash |
-| Untitled Anime Card Game | Anime Crusaders X (inferred from the game's own "ACX" UI notes, claude 2026-12-14; not the owner's words) |
-- Icons also start from a fresh movie poster, like every thumbnail; our older icons are a quality bar to compare against, not an input. owner(2026-12-14): "my intention wasnt for you to use our previous games as references for the profile pictures, you also have to pull movie posters for those"
-- One readable idea per image; drop any concept that needs explaining.
+| Untitled Anime Card Game | Anime Crusaders X (inferred from the game's UI notes; not the owner's words) |
 
-## Thumbnail and ad art: original concepts, made the video's way (owner direction, 2026-12-14)
-owner(2026-12-14): "I want to take away my 2-poster, 2-copy strat, but then for the couple that you generate and iterate on yourself and that are original, out of the thumbnails and the ad art, those should be made with this kind of workflow." (video: https://youtu.be/TbUPmX9HoVA)
-- Deliver per game **2 original concepts** `1920x1080` (`ad05_fresh_a.png`, `ad06_fresh_b.png`) plus the **`512x512` game icon**. The movie-poster pair and the reference-copy pair (`ad01` to `ad04`) are retired for new work.
-  1. Screenshot the thumbnails of games in our niche that have a few thousand players right now; save them with game URL and date under `art/references/competitors/`.
-  2. The writing model turns them into a very detailed image prompt. It does not draw the image.
-  3. The image model gets a reusable style board (Gemini Nano Banana Pro "style", or the same references attached each time): one top thumbnail for the style, a Studio screenshot of **our** character so it copies the real model, and the fan art of the character.
-  4. One moment readable at thumbnail size: close or first-person action, a face that reacts, motion blur and speed streaks, blurred background, real blocky Roblox materials. Reject the glossy generic "3D render" look.
-  5. Fix with an edit pass on the good one instead of starting over. New thumbnails build on earlier accepted ones.
-  6. Compare beside the references (`scripts/bar_check.py`) before showing or launching. Trust a click-through rate only after 1,000 impressions, and start the next batch from what won.
-- **ALL Marketing Art Uses Blocky Roblox-Esque Characters + 100% ChatGPT Image Gen + Zero-Reused-Poster Gate (owner, 2026-12-15):** `"The Synergy Rift, that's not even a fucking Roblox character. Even if our cards are more realistic in-game, having the Roblox-esque character would definitely be better for marketing across the board"` + `"Get off Nano Banana. It is worse than ChatGPT in stylization and everything really."`
-  1. **Every game thumbnail, store icon, ad, and TikTok graphic across ALL games (including APX & UACG, while in-game cards/sprites keep their native style!)** MUST feature stylized **blocky Roblox-esque R6/R15 characters** so viewers instantly know it is a Roblox game.
-  2. **Generic `movie poster` Pinterest search + taste curation + faithful poster recreation (`chatgpt-imagegen` ONLY):** search ONLY generic `movie poster` on Cayleb's signed-in Pinterest (`cdp_quiet_tab.py`, never specific film titles!), verify every candidate poster passes `python3 scripts/poster_dedupe_check.py check --search-query "movie poster"` (`exit 0`, zero reuse globally or intra-batch), **AND curate with taste** — ONLY pick epic, iconic, clean compositions suited for anime key-art (reject literal-vehicle/split-strip/horror-corridor posters like *Taxi Driver*, *Obsession*, *Backrooms*, *Barbarian*). Keep the poster's **exact printed/cinematic texture, palette, lighting contrast, negative space, and poster-native title typography**, swapping only the lead subject/setting to stylized blocky Roblox silhouettes of **named anime characters + named show locations/objects** (matching `~/Work/vault/references/roblox-icon-style/owner-curated-20261215/` + Dec 14 winners in `thumbs-audit/store-pictures.png` and `thumbs-audit/audit-cold.md`, ZERO Nano Banana). **NEVER** slap on glossy `SmoothPlastic` / `Blender Cycles` 3D toys, garish beveled gold 3D logos, purple neon swirls, generic cities/portals/armor, or unrelated movie props (e.g., taxi cabs). Record newly used posters via `poster_dedupe_check.py record` only after approval.
-  3. **Standout Discover-grid & cold-audit gate (`discover-grid-standout-bar.jpg` + `thumbs-audit/audit-cold.md`):** Every generated thumbnail or icon MUST be graded full-resolution beside `discover-grid-standout-bar.jpg` (at both `1920x1080` and `150px` for icons) before shipping; fail anything with glossy plastic look, generic non-show settings/loot, sliced/double-mouth/multi-face defects, or weak composition that fails to stop the scroll. Sister games (APX vs UACG) must also ship distinct update/event themes going forward rather than mirroring identical event names at the same time. Never ship sub-bar store art live.
-- **ZERO Generic/Stereotypical Anime Characters & Stylized Pinterest Fanart Lock (Mandatory Across ALL Ads & Icons):** owner(2026-12-13): `"Also remove the stereotypical/generic anime characters form ALL THUMBNAIL ART. ITS NOT ALLOWED. Only Real IP Characters. attach stylized references of the characters you want to be included from pinterest fanart."` EVERY character in ALL thumbnails, ads, and game icons MUST be an **unmistakable Real IP Anime Character** grounded by **stylized Pinterest fanart `--ref-image` inputs** saved under `art/references/pinterest/` with pin URL + sha256 manifest (ZERO generic knights, paladins, or invented warriors). **ZERO 3D dice in ads** — use glowing pixel-art Gold & Diamond Multiplier Cards (`×6`, `×10`, `×12`) + Seal Capsule / Cosmic Egg. Every ad MUST strictly preserve **that target game's own native character art style** — e.g., crisp **2D anime pixel-art sprites** for pixel games like Anime Pixel X, and **blocky Roblox R15+UGC** characters for 3D R15 games like Fly/Seal. Always pass **BOTH** the fresh Pinterest reference AND a native game character asset/screenshot as `--ref-image` inputs.
-- Review every ad contact sheet at full size before launch; regenerate any illegible text, bare torso, gore, wrong character style, or weak focal framing immediately.
-- **Per-major-update art refresh (owner, 2026-12-15):** `"Now for each major update made start doing 2 new peices of thumbnail art per update relevant to it, + changing the icon to fit the new update, new art"`. On every major update, ship **2 new update-relevant `1920x1080` thumbnails** + **1 new update-themed `512x512` game icon** featuring blocky Roblox-esque characters matching the niche-leader icon style (`vault/references/roblox-icon-style/`), generated exclusively via **`chatgpt-imagegen`** (ZERO Nano Banana) with brand-new unused Pinterest poster refs verified via `poster_dedupe_check.py`, `150px` readability check, fresh content-safety receipts, and old icon archived (never Qwen Image 2.1 for illustrated cards/icons).
-- Never write the word `"Discord"` in Roblox Store descriptions or ad copy — always use `"Community Server"`.
+## Making the image
+- ChatGPT image generation only (`chatgpt-image-gen`). owner(2026-12-15): "Get off Nano Banana." If the quota is out, stage the references and prompts in `art_hotswap_manifest.json` and wait.
+- Every character is a **blocky Roblox R6/R15 character** in all ads, thumbnails, icons and short videos, for every game, including ones whose in-game art is pixel or illustrated (owner, 15 Dec).
+- Anime games: real, named show characters and places only, each with stylized fan art attached (saved under `art/references/pinterest/` with pin URL and hash). No generic or invented characters. No 3D dice.
+- Attach: the poster, a Studio screenshot of our own character, the fan art, and a top thumbnail from the same niche for style. When matching an attached style, ask for that style and add no style adjectives.
+- One readable idea per image. Fix a good one with an edit pass instead of starting over.
+- Before showing or launching: full-size review, a `150px` check for icons, compare beside references (`scripts/bar_check.py`), content safety. Reject glossy plastic 3D, unreadable text, broken faces and weak framing. Never ship a weak image live.
+- Store descriptions and ad copy say "Community Server", never "Discord".
+
+## Video and pacing
+owner(2026-12-09): "copy the pacing of the ad anime pixel legends had ... i just dont want the intro on that preview video because people have clicked of by the time there done waiting."
+- No intro card or logo build: the first frame is real gameplay.
+- Open on the rarest pull or strongest clash, show the loop, end on an ultimate or rare hit.
+- Hover previews follow the same rule; Home gameplay videos follow [09](09-gameplay-video.md). Sponsored campaigns carry the game's uploaded gameplay video, so upload it before spending and check the campaign shows it.
+
+## New game at 16+ (learned 14 Dec)
+- Check Creator Hub > Publish Settings > Manage Audience first. A game is 16+ only until it has enough highly engaged players, and signed-out search does not return it.
+- The Ads Manager goal "Roblox Kids and Select" targets the players who count toward that number; a plain Plays campaign does not. Goal and audience cannot be edited after publishing.
+- Ads Manager's campaign forecaster shows what a budget buys for this game. On one new 16+ anime game, plays stopped growing as the budget rose, so read the forecast before paying more.
+- Plays from ads do not count in Home ranking, which uses only players who arrived from Home ([discovery](https://create.roblox.com/docs/discovery)). Ads get a game seen; they do not replace retention.

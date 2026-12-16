@@ -11,8 +11,17 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 **Launcher (paste to any agent):**
 `Read playbook/PLAYBOOK.md in the open-ro repo and follow it to finish and grow <game name>.`
 
+## Active games (owner, 15 Dec)
+Work on these three. Seal an Anime and Fly Anime into Space are parked.
+
+| Game | Preset | State |
+|---|---|---|
+| Steal and Smith (new) | `presets/steal-and-smith.md` | `state/steal-and-smith.md` |
+| Untitled Anime Card Game | `presets/untitled-anime-card-game.md` | `state/untitled-anime-card-game.md` |
+| Anime Pixel X (formerly Anime Card Legends) | `presets/anime-card-legends.md` | `state/anime-card-legends.md` |
+
 ## Before anything
-For Untitled Anime Card Game or Anime Card Legends, read its matching file in `presets/` first and include it in every worker brief. The preset selects the target, art method and release authority for that game.
+Read the game's file in `presets/` first and include it in every worker brief. The preset selects the target, art method and release authority for that game.
 1. Read every file in `rules/`. They are standing rules, not suggestions. The core one for any number (speed, memory, grader score, retention, cost, throughput) is `rules/delusional-goals.md`: an extreme target, prove the floor, never touch tests or graders, measure before and after, checked by `scripts/goal_report.py`.
 2. Read the existing `state/<game>.md` first and keep it current (what shipped, numbers, lessons, open items). Only copy `state/GAME-TEMPLATE.md` when no game state exists; never overwrite existing notes.
 3. When you pick a workflow, load the skills it names for real (Skill tool, or open the SKILL.md and follow it). Naming one in words doesn't count. Every hand-off to another agent names its skills and tells it to load them itself.
@@ -23,6 +32,13 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Where a game is and what to do next (`python3 scripts/factory.py next <game>`), new game, measure, sweep | `workflows/00-factory-loop.md` |
 | Bug, new mechanic, matching a reference screen, lag, a hard choice (read with the matching row below) | `pstack` skill (P-Stack playbooks) |
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
+| Core loop: 30 seconds, one session, one day; sinks, sources, rebirth, collection, friends | `workflows/38-core-loop-design.md` |
+| Remotes, anti-exploit tests, saves, session locks, migrations | `workflows/36-server-authority-and-saves.md` |
+| Passes, products, receipts, free trials, prices, paid random items | `workflows/37-monetization.md` |
+| Funnels, economy events and the first minute | `workflows/39-analytics-and-onboarding.md` |
+| Phone UI and performance budgets | `workflows/40-mobile-ui-and-performance.md` |
+| Flags, rollback, save compatibility, dated Roblox changes | `workflows/41-live-ops-safety.md` |
+| Text filtering, maturity, trading safety, translation | `workflows/42-policy-moderation-localization.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
 | Pixel fast path: pin to in-game still without takeover detours | `workflows/02b-pixel-fast-path.md` |
 | Pixel characters and animations without image generation, at scale | `../skills/openro-quality/code-sprites/SKILL.md` |
@@ -68,5 +84,6 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 - Skills live in `skills/openro-quality/`, one folder each (`roblox-voxel-forge` and `roblox-ui-kit-forge` are also symlinked into `~/.agents/skills/` for global Claude/Codex/Antigravity/OpenCode access). Workflows link to them; nothing is duplicated.
 - The retired desktop app is not part of Open-Ro. Skills may still name old app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...); use the documented workflow or QA script instead and record what could not be verified. The 2026-12-09 retirement is history in `PARKED.md`.
 - Release, upload and announcement authority is centralized in `rules/standing-rules.md`; the selected game preset supplies its game-specific details. A workflow or old note cannot expand that authority.
+- Prove a build with `python3 scripts/factory.py gate <game> --full`, Studio captures through `scripts/verify_captures.py check`, and `scripts/player_panel.py run <game>`.
 - `checks/` lists the gates a build must pass before it ships.
 - Old custom 2026-12-12 voxel experiments (sheet-carve, hunyuan-voxel, three.js previewer) were archived at tag `archive/voxel-methods-20261212` (`docs/voxel-methods-removed-20261212.md`) and replaced on 2026-12-13 with the TwinPlayz-grounded Blender stepped-voxel skill `skills/openro-quality/roblox-voxel-forge/SKILL.md` (`scripts/voxel_forge_blender.py`).

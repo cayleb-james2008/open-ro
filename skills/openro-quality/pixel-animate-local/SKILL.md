@@ -5,6 +5,8 @@ description: Fallback routes for pixel-art animation in an Open-Ro game (the def
 
 # Pixel animation, free and local: open video model draws, code snaps to the master
 
+> **Current route (15 Dec):** follow the "Current route" block in [02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md): the owner's local model draws pixel sprite sheets, ChatGPT image generation draws everything else. Where this skill says otherwise about who draws, that block wins.
+
 **Not the default since Dec 11 (ART-014):** pixel-art characters, and all of Anime Card Legends, are animated frame by frame from the owner's 4x4 reference sheet with the `pixel-keyframe` skill. Use the routes here only as a fallback.
 
 Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-010: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting; they outrank anything below that disagrees.

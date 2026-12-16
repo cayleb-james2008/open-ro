@@ -5,6 +5,8 @@ description: Clean-room craft bar for stylized Roblox UI, SmoothVoxel worlds, PB
 
 # Stylized Craft Bar
 
+> Tool names here such as `studio_stage_content`, `asset_forge_*`, `terrain_sculpt`, `world_kit` or `/api/...` belong to the parked desktop app and are not available. Build with the current skills (`roblox-voxel-forge`, `object-modeling`, `roblox-cube`) and verify with `scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
+
 For Untitled Anime Card Game and Anime Card Legends, the selected project preset takes precedence: every generated visual must attach an actual relevant Pinterest image and record its pin URL.
 
 Read this before designing or building any world, card, rail, panel, badge, egg, or hero unit. Each studio department loads it with `skills_read` and applies its bar directly. For hit, reward, capsule and tween feel also read `game-feel-juice`.

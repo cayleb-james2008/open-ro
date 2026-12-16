@@ -5,6 +5,8 @@ description: Make VFX and 3D models look like the best Roblox AI tools (ForgeGUI
 
 # VFX and model pipeline
 
+> Tool names here such as `studio_stage_content`, `asset_forge_*`, `terrain_sculpt`, `world_kit` or `/api/...` belong to the parked desktop app and are not available. Build with the current skills (`roblox-voxel-forge`, `object-modeling`, `roblox-cube`) and verify with `scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
+
 What top tools do differently is workflow, not magic: generated textures from references, many stacked layers, and a screenshot-and-fix loop. Copy the method, never their assets.
 
 ## VFX

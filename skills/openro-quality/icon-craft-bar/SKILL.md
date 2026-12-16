@@ -5,6 +5,8 @@ description: The measurable quality bar, per-kind recipes and generate-audit-cri
 
 # Icon craft bar
 
+> Tool names here such as `studio_stage_content`, `asset_forge_*`, `terrain_sculpt`, `world_kit` or `/api/...` belong to the parked desktop app and are not available. Build with the current skills (`roblox-voxel-forge`, `object-modeling`, `roblox-cube`) and verify with `scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
+
 Principles distilled from top simulator and anime games, cross-checked against published guidance (see Sources; numeric targets marked own-heuristic are not source-backed). Follow the owner's chosen references and the active game preset.
 
 ## Always image-generated, always with references

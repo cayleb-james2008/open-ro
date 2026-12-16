@@ -5,6 +5,8 @@ description: 3-lane hybrid pixel-art workflow for Open-Ro powered by 0x0funky/ag
 
 # Pixel Sprite Forge (3-Lane Hybrid -> Roblox)
 
+> **Current route (15 Dec):** follow the "Current route" block in [02 Art pipeline](../../../playbook/workflows/02-art-pipeline.md): the owner's local model draws pixel sprite sheets, ChatGPT image generation draws everything else. Where this skill says otherwise about who draws, that block wins.
+
 Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-010: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting; they outrank anything below that disagrees.
 
 Use this workflow whenever a project uses pixel art (`preferred_art_workflow: "pixel-sprite-forge"` or `"pixel-codeart-native"`).

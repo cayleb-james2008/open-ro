@@ -1,10 +1,13 @@
 ---
 type: rule
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Cayleb's standing rules (for any agent picking this up)
+
+## Active games (15 Dec)
+- owner(2026-12-15): "weve dropped seal an anime and fly an anime, only games being worked on are the steal to smelt, untitled anime card game, and Anime Pixel X. and atp i wanna get each game finished faster and at a higher quality then the last". "Steal to smelt" is Steal and Smith. Presets: [PLAYBOOK.md](../PLAYBOOK.md).
 
 ## How to work
 - Cayleb brings a goal; take it to done on your own. Plain words, no git or repo talk, pictures of what changed.
@@ -29,11 +32,15 @@ updated: 2026-12-14
 
 - owner(2026-12-12): for anything we do the first time (3D motion, map design, 3D game systems), never guess from a gap in knowledge: research it, check GitHub for better architectures, and bring different tool outputs to him to grade so we pick a good tool/workflow and adopt it into open-ro - not a one-time choice.
 
-- owner(2026-12-12): native desktop permissions - agents may open and close Roblox Studio whenever they want and manage their workspace as they like (Studio only; never publish, upload or spend without his word). owner(2026-12-12), correcting a headed launch: "We always use a headless Roblox Studio, or if you're using Roblox Studio Control, you don't take over my fucking desktop every time you need to use it, bro. You use it in the background." So: Studio runs headless on a virtual display (DISPLAY=:99 via the studio_verify.launch_vinegar_headless pattern) or through Roblox Studio Control, never on his desktop session.
+- owner(2026-12-12): native desktop permissions - agents may open and close Roblox Studio whenever they want and manage their workspace as they like (Studio only; publishing and uploads follow Release authority below, spending needs his word). owner(2026-12-12), correcting a headed launch: "We always use a headless Roblox Studio, or if you're using Roblox Studio Control, you don't take over my fucking desktop every time you need to use it, bro. You use it in the background." So: Studio runs headless on a virtual display (DISPLAY=:99 via the studio_verify.launch_vinegar_headless pattern) or through Roblox Studio Control, never on his desktop session.
 
 ## Release and announcement authority
-- owner(2026-12-09): "Keep the existing authorization for tested Untitled Anime Card Game updates; request approval before other publishing, Discord posts, spending or price changes."
-- A tested Untitled Anime Card Game update may use the existing publishing authorization. Ask before Discord posts, publishing other games, spending, changing prices or publishing ads. Drafting, local builds and tests do not require a post.
+- owner(2026-12-14): "Yes, you can absolutely push the fix once it passes, and also same for all the games. You have full authority over the projects and pushing updates whenever you'd like to, keeping them as organized, professional, and aligned with our goal in terms of like retention."
+- So a tested update to any of his games may be published without asking. Tested means its checks, a Studio playtest and the player panel on the build being shipped ([23](../workflows/23-update-run.md)).
+- Still needs his yes: money and spending of any kind, Robux price changes, ads (publishing a campaign or changing its budget).
+- Ask before Discord posts. owner(2026-12-09): "request approval before other publishing, Discord posts, spending or price changes." The 14 Dec words above replace the "other publishing" part for tested updates. A new game's first public release still gets one ask.
+- owner(2026-12-15): "new games + new small ad budget until one of the games picks up, then we go all in on more ads + stronger updates". Each new game gets a small test budget; the exact amount goes to him before any spend. No new money into Untitled Anime Card Game ads for now.
+- Drafting, local builds and tests need no post and no ask.
 
 ## Art
 - Icons and UI art are always image-generated using reference images of popular Roblox games, with the accepted earlier assets of the set attached as style anchors. Never ship procedural icons.
@@ -45,7 +52,7 @@ updated: 2026-12-14
 - Follow the target game's naming decisions for public text and keep existing internal IDs stable.
 
 ## The anime card game (Untitled Anime Card Game, roblox.com/games/112916648108736)
-- Standing yes to publish tested updates. Robux, price changes and publishing the ad campaign need his word.
+- Tested updates publish under the standing yes above.
 - Pacing target: dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most, then an Infinite farm. Each update adds about an hour of endgame content.
 - Quality over speed: game should feel premium, no waiting timers, AFK-able with auto modes, no cheap-looking glows or colored panel edge lines.
 

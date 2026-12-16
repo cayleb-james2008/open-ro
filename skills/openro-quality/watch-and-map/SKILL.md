@@ -5,6 +5,8 @@ description: Watch-only competitive research for Roblox games. Uses gameplay vid
 
 # Watch and Map (Strict Watch-Only Research)
 
+> Tool names here such as `studio_stage_content`, `asset_forge_*`, `terrain_sculpt`, `world_kit` or `/api/...` belong to the parked desktop app and are not available. Build with the current skills (`roblox-voxel-forge`, `object-modeling`, `roblox-cube`) and verify with `scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
+
 Use this skill and the `watch_and_map` tool (or CLI `openro-rs watch-map`) whenever you study top Roblox games in a genre before designing or tuning your own game.
 
 ## 1. Strict Watch-Only & Clean-Room Rules

@@ -1,10 +1,12 @@
 ---
 type: preset
-status: active
-updated: 2026-12-13
+status: parked
+updated: 2026-12-15
 ---
 
-# Fly Anime into Space production preset
+# Fly Anime into Space production preset (PARKED)
+
+> **Parked 15 Dec.** owner(2026-12-15): "weve dropped seal an anime and fly an anime". Do not work on it unless he reopens it. Kept as a record.
 
 Target: `~/Work/projects/fly-anime-into-space`. Read `~/Work/projects/open-ro/playbook/PLAYBOOK.md` and this preset before working on the game.
 

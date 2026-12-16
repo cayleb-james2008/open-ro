@@ -1,10 +1,12 @@
 ---
 type: preset
 status: active
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # Anime Pixel X production preset (was Anime Card Legends)
+
+Active game (owner, 15 Dec). Pixel art follows the "Current route" block in [02 Art pipeline](../workflows/02-art-pipeline.md), which replaces the older pixel art methods written below. Ownership checked 14 Dec: publishes under the ResonanceGames group.
 
 owner(2026-12-11): the game is now branded **Anime Pixel X**. The repo (`anime-card-legends`), Roblox place and group keep their old names; every "ACL" / "Anime Card Legends" mention below means the same game. The current launch bar is in `~/Work/scratch/acl-takeover-x-20261211/docs/` (`desktop-note-gameplay.md` section 8, `funnels-and-ad-tags.md`, `HANDOFF-20261211.md`); read those with this preset.
 
@@ -24,7 +26,7 @@ owner(2026-12-09): existing pixel characters can be sharper and more distinct; e
 
 owner(2026-12-10), on the Killua reference-backed experiment: "that looks more like a minifigure and less like our pixelated character". Reject that candidate. Preserve the established 2D sprite's proportions, silhouette and visible pixel structure; do not accept smooth toy-like or minifigure rendering as an improvement. Judge the processed animation at native game size against the existing in-game kit and the actual Pinterest character reference before changing assets.
 
-Use in-universe epithets or accurate descriptors for public display names; keep existing internal IDs and save keys. Keep outputs, references and review records in this game. Build and test updates against this game's state and cadence. Prepare releases for review; ask before publishing, Discord posts, spending or price changes.
+Use in-universe epithets or accurate descriptors for public display names; keep existing internal IDs and save keys. Keep outputs, references and review records in this game. Build and test updates against this game's state and cadence. Tested updates may publish under the standing yes in [standing rules](../rules/standing-rules.md); ask before Discord posts, spending, price changes and ads.
 
 ## Anime Pixel X launch features (2026-12-11)
 

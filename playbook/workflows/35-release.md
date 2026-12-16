@@ -23,7 +23,8 @@ python3 scripts/game_run.py <game> --publish --used "<workflows/skills>" --learn
 `game_run.py` reads `playbook/games.json` (dir, checks, studio, build, out, universeId, placeId, sources). It holds the one Studio seat (`scripts/studio_seat.py`), deletes any leftover `out`, runs the Studio playtest, rebuilds, re-checks the tree, then publishes with the Open Cloud key and records `game-runs.jsonl`.
 
 ## 3. Authority
-Publishing follows [standing-rules.md](../rules/standing-rules.md) and the game's preset. Small tested bug-fix pushes and the daily update run follow the owner's 14 Dec wording quoted in [23](23-update-run.md). Price changes, ads, Discord posts and first public releases still need his yes.
+Publishing follows [standing-rules.md](../rules/standing-rules.md) and the game's preset: tested updates to any game may be published (owner, 14 Dec). Money, price changes, ads, Discord posts and first public releases still need his yes.
+Before publishing run the checks in [41 Live-ops safety](41-live-ops-safety.md), including its dated Roblox changes, and confirm a custom thumbnail is up ([05](05-ads.md)).
 
 ## 4. After publish
 - Confirm the version and live parity: `python3 scripts/live_diff.py <build> --universe U --place P --version <published> --receipt <proof folder>/live.json` compares the live place's scripts with the built `.rbxlx` and leaves the receipt `factory.py next` reads.

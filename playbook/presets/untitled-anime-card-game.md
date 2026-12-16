@@ -1,10 +1,12 @@
 ---
 type: preset
 status: active
-updated: 2026-12-11
+updated: 2026-12-15
 ---
 
 # Untitled Anime Card Game production preset
+
+Active game (owner, 15 Dec). No new money into its ads for now (owner, 15 Dec: "Not any more than we already have for untitled anime card game").
 
 Target: `~/Work/projects/untitled-anime-card-game-v2` and its own delegated worktrees only. Read `~/Work/projects/open-ro/playbook/PLAYBOOK.md`, `state/untitled-anime-card-game.md`, `workflows/02-art-pipeline.md`, `workflows/03-qa-and-playtest.md`, `workflows/04-weekly-update-and-liveops.md`, and `workflows/10-update-cadence.md` before their respective work. Load the skills named there. Give this preset and the task's skills to every delegated worker; use independent workers dynamically where useful, check their evidence, and keep assets and changes in this game's own checkout or worktree.
 

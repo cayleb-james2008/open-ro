@@ -5,33 +5,29 @@ description: Scout, ship small, measure, then kill or grow each game, and learn 
 
 # Launch loop
 
-Building is cheap. Picking what to build and shipping many small bets is the edge. Drive the loop with the `launch_loop` tool. It never goes live or spends money by itself: follow `playbook/rules/standing-rules.md` for the owner's current publishing and spending authorization.
+Picking what to build and shipping small bets is the edge. Publishing and spending follow [standing rules](../../../playbook/rules/standing-rules.md); nothing here widens them.
 
-## 1. Scout (`launch_loop {action: "scout", idea, refs, twist}`)
-- Look at what is growing this week, not what is biggest (`market_taste_refresh`, up-and-coming chart). The biggest already rode a trend that passed.
-- Find 3 new games growing on the same idea and name them in `refs`.
-- Follow the owner's chosen game references and identify the combination or update being tested.
-- Think about who plays: adults (18+) are the fastest-growing, highest-spending players, so do not aim only at young kids.
+## 1. Scout
+- Look at what is growing this week, not only what is biggest.
+- Name 3 games growing on the same idea, follow the owner's references, and write which combination you are testing into `state/<game>.md`.
+- Adults are a large share of spending; do not aim only at young kids.
 
 ## 2. Ship small
-- Smallest first version that shows the idea. Do not polish before anyone has played it; polish what players stick with.
-- Then `advance {bet, stage: "built"}`.
+Build the smallest version that shows the idea ([38 Core loop](../../../playbook/workflows/38-core-loop-design.md)), with funnels in from day one ([39](../../../playbook/workflows/39-analytics-and-onboarding.md)). Polish what players stick with.
 
 ## 3. Publish, then prove it
-- `project_publish` as usual. A bet is only live when you call `advance {bet, stage: "live", place, version, playtest}` with the version number the publish returned and what the passing playtest showed. Open-Ro checks that version against its own publish record.
-- If publishing fails twice in a row, Open-Ro stops pushes for an hour. Do not retry: tell the owner what went wrong.
+`python3 scripts/game_run.py <game> --publish --used "<workflows>" --learned "<lesson>"`, then confirm with `scripts/live_diff.py` ([35 Release](../../../playbook/workflows/35-release.md)). A custom thumbnail must be up, or Home will not show the game. Two failed publishes in a row: stop and tell the owner what went wrong.
 
-## 4. After-action review (`review`)
-Four short lines: what was meant to go live, what actually went live, why they differ, what to do differently. If nothing differs, `no_gap: true`. A gap needs a short `lesson` name (reuse the same words for the same problem, so repeats are counted).
-- Every agent reads the top lessons before it builds or pushes.
-- A lesson seen twice is a HARD CHECK: `project_publish` is refused until you check it and call `verify {lesson, evidence}`.
+## 4. After-action review
+Four short lines in the state note: meant to go live, what went live, why they differ, what to do differently. A lesson seen twice becomes a check that runs before the next publish.
 
-## 5. Measure (`measure {bet, impressions, clicks, first_minute_exit_pct, d1_retention_pct}`)
-Get the numbers from `liveops_analytics_get` and `liveops_telemetry_summary`. The gates, in order:
-1. Do players click? Icon and title must get clicks (thumbnail autopilot and `icon_audit` fix this).
-2. Do they stay past the first minute?
-3. Do they come back the next day?
-The answer is hold (too few views), fix (one named problem), kill (missed again after two fixes), or grow. Only a grown bet may get ad spend: `ads_propose` is refused for it before that. Ads do not fix a game people leave.
+## 5. Measure
+Pull numbers with `scripts/roblox_analytics.py <game>` or Creator Analytics and record them with `python3 scripts/factory.py measure <game> <file>`. In order:
+1. Do players click (play-through rate)?
+2. Do they stay past the first minute (first play bounce)?
+3. Do they come back (play days, playtime over 28 days)?
+
+Answer: hold (too few views), fix (one named problem), kill (missed again after two fixes) or grow. Ads do not fix a game people leave.
 
 ## 6. Grow
-A hit is a brand, not one game: its own Discord, updates, merch-worthy characters. Launch lessons feed the next scout.
+A hit is a brand: updates, events, Discord, characters worth showing. Lessons feed the next scout.

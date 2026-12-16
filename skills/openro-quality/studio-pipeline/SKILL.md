@@ -5,6 +5,8 @@ description: Phased 9-department AAA Roblox production workflow (Director, Archi
 
 # Studio Production Pipeline (Phased Departments & Visual Critique)
 
+> Tool names here such as `studio_stage_content`, `asset_forge_*`, `terrain_sculpt`, `world_kit` or `/api/...` belong to the parked desktop app and are not available. Build with the current skills (`roblox-voxel-forge`, `object-modeling`, `roblox-cube`) and verify with `scripts/factory.py gate <game> --full`, `scripts/verify_captures.py check` and `scripts/player_panel.py run <game>`.
+
 Read this before launching or executing a full multi-department Roblox game build.
 
 ## Phased Department Execution (`depends_on` Enforced)

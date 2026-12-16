@@ -1,10 +1,12 @@
 ---
 type: preset
-status: active
-updated: 2026-12-13
+status: parked
+updated: 2026-12-15
 ---
 
-# Seal an Anime production preset
+# Seal an Anime production preset (PARKED)
+
+> **Parked 15 Dec.** owner(2026-12-15): "weve dropped seal an anime and fly an anime". Do not work on it unless he reopens it. Kept as a record.
 
 Target: `~/Work/projects/seal-an-anime`. Plan: `GAME-PLAN.md` (v5, pivoted 2026-12-12 from `snipe-for-anime-pixel`). Run state: `.loop/STATE.md` and `.loop/BAR.md`. Read `~/Work/projects/open-ro/playbook/PLAYBOOK.md`, this preset, and `GAME-PLAN.md` before working on this game.
 
