@@ -40,7 +40,7 @@ updated: 2026-12-16
 - Assets: `assets.lock.json` now ties every uploaded id to its file; after an upload run `python3 tools/asset_lock.py ~/Work/scratch/golive/asset_map.json`.
 
 ## Open (16 Dec)
-- Ships with the next update: hovering a card's buttons no longer re-wraps their row (the Lock button jumped out from under the mouse). Every TactileButton now scales an inner frame.
+- v80 live 16 Dec (`1d79038`). Open: panel list (battles give nothing to do; victory popup first tap unclear; draft text small; close buttons small; "Yen" vs "coins"); card-screen flow checks still fail on the 24-per-page counts; measure v80 after a day (minute 1, World 1 boss, D1, pass prompt).
 - Card-screen flow checks still fail on the 24-per-page grid counts (checker, not game).
 - Unfinished idea in `git stash` (8 Dec): rebirth cap, mastery, endless tower.
 
@@ -49,3 +49,4 @@ updated: 2026-12-16
 - 2026-12-14 panel on version 72 (2 AI testers, 1 stayed): open items are a plain defeat screen with one next step, obvious level-up in Units, blank cards while art loads, a simpler first banner.
 - 2026-12-16 version 78 (ceb1d2d): used player panel 4/4 (build fdbc6782), 68 unit suites, full Studio screen run of the same game files (205 of 206; the one miss was the checker reading a see-through glow as solid, re-run here); battle automation checks fail the same way on the live build; added to the playbook: late-game data on small phones found layout bugs no new-player playtest shows; flow checks need updating
 - 2026-12-16 version 79 (a933081): used live AUTO with SKIP probe (stalled after one fight before, seven fights after), 68 unit suites, battle screens at phone and desktop; card-screen flow checks still fail on counts and a first-press quirk; added to the playbook: record what the screen says before calling a failing check stale: one of these hid a real stall
+- 2026-12-16 version 80 (1d79038): used 23, 24, 35-release, verifier; added to the playbook: check a cold-review "close the popup then claim" path for every claim button; Studio pass-offer captures must clear the tester's owned passes (VerifySeed "wall"), because the creator account owns them and the offer hides.
