@@ -24,7 +24,17 @@ Do not mocap run, walk, idle, jump, fall or climb. Players keep their own avatar
 
 ## 2. Make or pick the reference video
 
-Pick per move, in this order of preference for that move:
+### Source-first character motion (current default)
+
+owner(2026-12-17): "don't use the Mannequin Captures for any of it" and "for signature strikes, for pack reveals and for ... victories and defeats, you want to have probably custom custom animations per character".
+
+For named character work, the rule here supersedes the older generated-reference presets below. Don't use generated mannequin captures for any animation. Study the original character first. For a signature move, reveal, victory, or defeat, choose a character-specific action or pose from original footage, find a continuous usable shot, isolate the lead performer, and capture that motion before stylizing it for Roblox. A reveal can adapt the character's entrance, landing, or posture to the game's reveal rather than copying a literal event from the show. Keep idles restrained: a hand-authored or shared loop is fine when it fits; don't require a custom idle for every character. The same economy applies to ordinary utility reactions if the character doesn't need its own.
+
+Record source, exact selected window, full-body visibility, tracking quality and correspondence to the rig. Reject misleading full-body tracks (cropped framing, cuts, swaps, missing feet, or hidden joints). When good full-body footage is not readily available, use the visible parts of the original shot as a partial track, or study the original character's movement and hand-author the action. Build hidden steps, turns, and recovery poses by hand. Mark which parts are video-tracked and which are authored; never fill gaps with mannequin captures or claim inferred motion was captured. Only polish a verified motion afterward. Use raw footage for private reference, not as a game asset.
+
+### Historical and optional routes
+
+The following routes describe previously used methods. Use them only where compatible with the current source-first rule above. Do not substitute generated mannequin motion for a named character.
 
 **a) AI-generated reference (default for signature moves).** Nobody can act out flying, floating or a power-up, and a generated performer can be directed limb by limb from any angle. Drive Google Flow with `scripts/flow_omni_video.py`, `--mode ingredients`, 16:9, 5 seconds, with a per-clip credit ceiling (`--max-clip-credits 15`):
 
@@ -167,3 +177,21 @@ Not yet settled, check before relying on it:
 - **Touch-up beyond retuning** (wind-up/hold/overshoot per move) has not been done systematically for every clip; speed, lift, legs, pitch and `arm_max` were retuned, bespoke timing edits were not.
 - **Kimodo licence** was verified against the v1.1 Hugging Face model card in the originating thread, not re-verified here; recheck the card for the exact preset variant before shipping a new preset batch.
 - The originating Claude project was stopped on 2026-12-14; landing the 14-clip bank on both games' main branches is now the coordinator's job.
+
+## Promote the owner's approved pass into the default
+
+owner(2026-12-17): "if I grade something a pass, a really good, that becomes the default workflow for completing whatever it is."
+
+- After each review, capture what actually passed, the exact variant or reference, and what still needs work. Update the reusable workflow and the project status together. A pass is scoped: a material pass does not approve motion, and a preview pass does not approve publishing or claim Studio verification.
+- Keep the approved look fixed while iterating motion. Start from traceable capture, compare a clean take and the revision with matched framing, and get the movement to read without effects. After that, layer a short camera kick, local impact flash and grounded dust only on the hit; compare the exact same animation on both sides. Favor game-readable effects that don't cover the character or target.
+- Check each contact separately. Don't hard-lock both feet through a turning move: when the front foot anchors, let the rear toe remain in contact while the heel and hips turn, then let the shoulders and cape follow. Check actual foot contact, visual weight transfer, room at the elbows and armor, and the silhouette at gameplay size. This is the next candidate check, not an approval of a specific render.
+- Snipe For Packs reference pass: Parade Uniform B is the approved material treatment for the likeness study. The owner liked the stronger wind-up/snap pass and localized impact effects; the fixed-foot version still needs more twist. Keep the approved assets and comparisons; only replace the candidate after visual review. No source footage from the show ships with the game.
+
+
+### Pack reveals: three deliberate inputs and two reveal routes
+
+owner(2026-12-17): "three taps so that the slashes can feel impactful" and "it should be a custom movement or action based on the character".
+
+- In Snipe For Packs, one deliberate tap, click, key press or accepted swipe gets one foil slash; do not queue an automatic flurry after a press or after silence. Slash three opens the pack. Keep an explicit skip/cancel path and reduced-motion behavior distinct from ordinary inputs. A swipe followed by the button's synthetic activation is one gesture, not two. Give each slash an original graphic impact; the third is the strongest tear.
+- Standard pulls share the pack pop and then run the character's existing idle; don't author a per-character reveal clip. Only the highest eligible rarity gets bespoke reveals, restricted further to approved, named character assets. Use the character's recognizable move from the original source, not the same flight or emote for every top-tier unit. Retarget what is visible and clearly label any hand-authored portions. Never ship the source footage.
+- Proof: on desktop and phone, one and two presses do not open the pack even after a pause; press three opens once. Run separate swipe, batch, skip, and reduced-motion checks. A showcase using a lower-rarity character is an art reference, not permission to change its rank or unlock a bespoke game reveal.

@@ -316,10 +316,16 @@
     "state": "playbook/state/snipe-for-packs.md",
     "dir": "~/Desktop/Open-Ro/games/creature-heist",
     "checks": [
-      "bash tools/verify.sh"
+      "bash tools/verify.sh",
+      "python3 tools/swap_characters.py --get | grep -qx safe",
+      "python3 tools/safe_publish_gate.py",
+      "lune run tools/pool_health.luau"
     ],
-    "build": "rojo build default.project.json -o build/creature-heist.rbxlx",
-    "out": "build/creature-heist.rbxlx",
+    "studio": [
+      "python3 tools/build_safe.py && python3 tools/studio_smoke.py build/creature-heist-safe.rbxlx verify/smoke"
+    ],
+    "build": "python3 tools/build_safe.py",
+    "out": "build/creature-heist-safe.rbxlx",
     "sources": [
       "src",
       "tools",

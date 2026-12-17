@@ -57,3 +57,12 @@ Prove what is live, before and after (14 Dec 2026, Anime Pixel X version 7): `py
 ## 4. Grow the factory, every run
 10. For each new trap: a test, an audit check or a QA rule. For each method that worked or failed: a line in its workflow or skill. If there is truly nothing, the run line says `nothing`.
 11. Commit Open-Ro with the game, so the next run starts from it.
+
+
+### Apply the owner's grade after every pass
+
+owner(2026-12-17): "if I grade something a pass, a really good, that becomes the default workflow for completing whatever it is."
+
+After each review, save the graded variant as the baseline for its own task type, write the repeatable choice into the owning workflow, and log what remains provisional. The next pass starts from the approved version and changes only what did not pass. This updates production defaults, not publish authorization or the verification bar. Give the owner the rendered comparison, not a technical handoff.
+
+For the approved Snipe For Packs zone art direction, use one distinct landmark per zone, vary where it enters the player's view rather than reusing the same placement, and keep it off the travel and aim lines. For mocap and impact review, see [workflow 28](28-video-mocap-animation.md).
