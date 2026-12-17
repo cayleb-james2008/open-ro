@@ -851,6 +851,116 @@ def cmd_digests(args: argparse.Namespace) -> int:
         print(f"wrote {path}")
     for problem in problems:
         print(problem, file=sys.stderr)
+
+    import factory_ideate  # noqa: PLC0415
+    import factory_signals  # noqa: PLC0415
+
+    reports_dir = GAMES_HOME / "reports"
+    games: dict = {}
+    try:
+        games = active_games(load_games())
+    except (SystemExit, Exception) as exc:
+        print(f"digests: load_games skipped ({exc})", file=sys.stderr)
+
+    scan_res: dict | None = None
+    try:
+        scan_res = factory_signals.scan_all(home=HOME, games_path=GAMES_PATH, reports_dir=reports_dir)
+    except Exception as exc:
+        print(f"digests: signals scan skipped ({exc})", file=sys.stderr)
+
+    due_results: list[dict] = []
+    try:
+        due_results = factory_signals.check_due_followups(home=HOME, games_path=GAMES_PATH)
+    except Exception as exc:
+        print(f"digests: follow-up check skipped ({exc})", file=sys.stderr)
+
+    wiki_paths: dict[str, str] = {}
+    for key in games:
+        try:
+            wiki = factory_signals.build_player_wiki(
+                key, home=HOME, games_path=GAMES_PATH, reports_dir=reports_dir
+            )
+            if isinstance(wiki, dict) and wiki.get("path"):
+                wiki_paths[key] = str(wiki["path"])
+        except Exception as exc:
+            print(f"digests: wiki {key} skipped ({exc})", file=sys.stderr)
+
+    top_signals: list[dict] = []
+    try:
+        top_signals = factory_signals.rank_inbox(top_k=3, home=HOME)
+    except Exception as exc:
+        print(f"digests: rank inbox skipped ({exc})", file=sys.stderr)
+
+    top_game = next((s.get("game") for s in top_signals if s.get("game") in games), None)
+    if not top_game:
+        top_game = next(iter(games), None)
+
+    ideation: dict | None = None
+    if top_game:
+        try:
+            ideation = factory_ideate.ideate_game(top_game, offline=True, home=HOME, games_path=GAMES_PATH)
+        except Exception as exc:
+            print(f"digests: ideate {top_game} skipped ({exc})", file=sys.stderr)
+
+    shortlist_path = HOME / "signals" / "daily-shortlist.md"
+    try:
+        sig_dir = factory_signals.signals_dir(HOME)
+        shortlist_path = sig_dir / "daily-shortlist.md"
+        now_str = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        lines = [
+            "# Daily Top-3 Morning Shortlist",
+            "",
+            f"Generated: {now_str}",
+            f"Active games: {len(games)} | Open inbox signals: {scan_res.get('open_count') if scan_res else len(top_signals)} | Due follow-ups: {len(due_results)}",
+            "",
+            "## Top 3 Inbox Signals",
+        ]
+        if top_signals:
+            for idx, sig in enumerate(top_signals, 1):
+                lines.append(
+                    f"{idx}. [{str(sig.get('severity', 'minor')).upper()}] `{sig.get('id')}` "
+                    f"({sig.get('game')}) score={sig.get('score')} — {sig.get('title')}"
+                )
+        else:
+            lines.append("- Inbox clear.")
+        lines.extend(["", "## Due Follow-up Checks"])
+        if due_results:
+            for item in due_results[:5]:
+                detail = "; ".join(item.get("failures") or []) or "passed"
+                lines.append(f"- [{str(item.get('status', 'unknown')).upper()}] {item.get('id')} ({item.get('game')} v{item.get('version')}): {detail}")
+        else:
+            lines.append("- No due follow-up checks.")
+        lines.extend(["", f"## Top Ideation Specs ({top_game or 'none'})"])
+        specs = (ideation or {}).get("specs") or []
+        if specs:
+            for idx, sp in enumerate(specs[:3], 1):
+                md = sp.get("merge_danger") or {}
+                score = (sp.get("scores") or {}).get("total_score")
+                lines.append(
+                    f"{idx}. **{sp.get('title')}** (score={score}, review={md.get('review_depth', 'n/a')}) — "
+                    f"{str(sp.get('nlspec', ''))[:140]}"
+                )
+        else:
+            lines.append("- No ideation specs generated.")
+        if wiki_paths:
+            lines.extend(["", "## Player Pulse Wikis"])
+            for g, wpath in wiki_paths.items():
+                lines.append(f"- {g}: `{wpath}`")
+        atomic_write(shortlist_path, "\n".join(lines) + "\n")
+    except Exception as exc:
+        print(f"digests: daily-shortlist write skipped ({exc})", file=sys.stderr)
+
+    sig_summary = "; ".join(
+        f"[{str(s.get('severity', 'minor')).upper()}] {s.get('game')}: {str(s.get('title', ''))[:55]}"
+        for s in top_signals
+    ) or "none (inbox clear)"
+    spec_summary = "; ".join(
+        f"{str(sp.get('title', ''))[:45]} (score={(sp.get('scores') or {}).get('total_score')})"
+        for sp in ((ideation or {}).get("specs") or [])[:3]
+    ) or "none"
+    print(f"Shortlist: {shortlist_path} (signals={len(top_signals)}, followups={len(due_results)}, wikis={len(wiki_paths)})")
+    print(f"Top 3 signals: {sig_summary}")
+    print(f"Top ideation ({top_game or 'none'}): {spec_summary}")
     return 1 if problems else 0
 
 

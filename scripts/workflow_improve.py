@@ -29,9 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 VAULT = Path("~/Work/vault").expanduser()
 LOG = VAULT / "harness" / "openro-improve.md"
 
-WORKER = "opencode-go/muse-ember-1.1-free"
+WORKER = "opencode-go/deepseek-v4.1-flash"
 WORKER_FALLBACK = "opencode-go/hy4-flash"
-WORKER_MODELS = (WORKER, WORKER_FALLBACK)
+WORKER_MODELS = (WORKER, WORKER_FALLBACK, "opencode-go/muse-ember-1.1-free")
 
 REVIEWER = "claude-agent/sonnet#low"
 REVIEWER_FALLBACK = "google-ai-plan/gemini-4-neon"

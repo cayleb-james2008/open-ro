@@ -378,6 +378,78 @@ class StudioSeatTest(unittest.TestCase):
         holder.wait()
         self.assertEqual(gave_up.returncode, 75)
 
+    def test_take_ticket_prefixes_fast_before_normal(self):
+        sys.path.insert(0, str(SEAT.parent))
+        import studio_seat
+
+        n_path, n_fd = studio_seat.take_ticket(self.dir, fast=False)
+        f_path, f_fd = studio_seat.take_ticket(self.dir, fast=True)
+        try:
+            self.assertTrue(n_path.name.startswith("1-"), n_path.name)
+            self.assertTrue(f_path.name.startswith("0-"), f_path.name)
+            self.assertLess(f_path.name, n_path.name)
+        finally:
+            n_fd.close()
+            f_fd.close()
+
+    def test_fast_and_short_limit_jump_ahead_of_normal_unless_no_fast(self):
+        jobs = [self.start("first", hold=3)]
+        time.sleep(0.6)
+        jobs.append(self.start("panel", "--limit", "1800"))
+        time.sleep(0.6)
+        jobs.append(self.start("no_fast_short", "--limit", "120", "--no-fast"))
+        time.sleep(0.6)
+        jobs.append(self.start("fast_flag", "--fast"))
+        time.sleep(0.4)
+        jobs.append(self.start("auto_fast", "--limit", "300"))
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=30), 0)
+        self.assertEqual(
+            self.log.read_text().split(),
+            ["first", "fast_flag", "auto_fast", "panel", "no_fast_short"],
+        )
+
+    def test_publish_still_jumps_ahead_of_fast(self):
+        jobs = [self.start("first", hold=3)]
+        time.sleep(0.6)
+        jobs.append(self.start("fast", "--fast"))
+        time.sleep(0.6)
+        jobs.append(self.start("publish", "--publish"))
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=30), 0)
+        self.assertEqual(self.log.read_text().split(), ["first", "publish", "fast"])
+
+    def test_aged_normal_ticket_beats_fresh_fast_under_anti_starvation(self):
+        self.env["STUDIO_SEAT_STARVE_SEC"] = "1"
+        jobs = [self.start("first", hold=3)]
+        time.sleep(0.5)
+        jobs.append(self.start("aged_panel", "--limit", "1800"))
+        time.sleep(1.3)  # aged_panel has now waited >= 1s
+        jobs.append(self.start("fresh_fast", "--fast"))
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=30), 0)
+        self.assertEqual(self.log.read_text().split(), ["first", "aged_panel", "fresh_fast"])
+
+    def test_my_turn_anti_starvation_no_deadlock_between_normal_and_fast(self):
+        sys.path.insert(0, str(SEAT.parent))
+        import studio_seat
+
+        n_path, n_fd = studio_seat.take_ticket(self.dir, fast=False)
+        time.sleep(0.05)
+        f_path, f_fd = studio_seat.take_ticket(self.dir, fast=True)
+        try:
+            now = time.time()
+            # Before starvation threshold: fast goes first, normal yields.
+            self.assertTrue(studio_seat.my_turn(f_path, starve_sec=900, now=now))
+            self.assertFalse(studio_seat.my_turn(n_path, starve_sec=900, now=now))
+            # Past starvation threshold: aged normal goes first, fresh fast yields (no deadlock).
+            later = now + 905
+            self.assertTrue(studio_seat.my_turn(n_path, starve_sec=900, now=later))
+            self.assertFalse(studio_seat.my_turn(f_path, starve_sec=900, now=later))
+        finally:
+            n_fd.close()
+            f_fd.close()
+
 
 if __name__ == "__main__":
     unittest.main()

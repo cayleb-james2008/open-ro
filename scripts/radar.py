@@ -28,7 +28,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = ("opencode-go/muse-ember-1.1-free", "opencode-go/deepseek-v4.1-flash")
+MODELS = ("opencode-go/deepseek-v4.1-flash", "opencode-go/hy4-flash", "opencode-go/muse-ember-1.1-free")
 REVIEWER = "claude-agent/sonnet#low"
 AREAS = {
     "platform": "Roblox platform changes, policy and deprecations",

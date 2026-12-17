@@ -31,6 +31,7 @@ import contextlib
 import datetime
 import fcntl
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -44,6 +45,8 @@ SIGNED_OUT = 76
 SCREEN_SHIM = Path(__file__).resolve().parent / "studio_screen"  # its Xvfb draws a job's screen on the graphics card
 JOB_MARK = "STUDIO_SEAT_JOB"  # in a job's environment, so a window it opened can be told from any other
 EMPTY_SEC = 300  # how long a job's window may sit with no Studio in it before the next job closes it
+FAST_STARVE_SEC = 900  # seconds an older normal ticket waits before a fresh fast ticket yields (env STUDIO_SEAT_STARVE_SEC)
+_TICKET_RE = re.compile(r"^([01])-(\d+)-(\d+)$")
 
 
 def try_lock(f, how):
@@ -209,19 +212,56 @@ def give_up(*_):
     raise TimeoutError
 
 
-def take_ticket(root, tag=""):
-    """A place in line. The lock on it lasts as long as the job does, so a dead job's place is free."""
+def take_ticket(root, tag="", fast=False):
+    """A place in line. Fast (<5 min) tickets sort ahead of normal ones; the lock lasts as long as the job does."""
     (root / f"studio-queue{tag}").mkdir(exist_ok=True)
-    path = root / f"studio-queue{tag}" / f"{time.time_ns():020d}-{os.getpid()}"
+    prefix = "0" if fast else "1"
+    path = root / f"studio-queue{tag}" / f"{prefix}-{time.time_ns():020d}-{os.getpid()}"
     ticket = open(path, "a")
     fcntl.flock(ticket, fcntl.LOCK_EX)
     return path, ticket
 
 
-def my_turn(mine):
+def _ticket_info(path):
+    m = _TICKET_RE.match(path.name)
+    if not m:
+        return None
+    lane, ns_str, pid_str = m.groups()
+    ns = int(ns_str)
+    try:
+        mtime = path.stat().st_mtime
+    except FileNotFoundError:
+        return "missing"
+    return (lane == "0", ns, int(pid_str), min(ns / 1e9, mtime))
+
+
+def _ticket_beats(other_path, mine_path, starve_sec, now):
+    other = _ticket_info(other_path)
+    if other == "missing":
+        return False
+    mine = _ticket_info(mine_path)
+    if other is None or mine is None or mine == "missing":
+        return other_path.name < mine_path.name
+    o_fast, o_ns, o_pid, o_created = other
+    m_fast, m_ns, m_pid, m_created = mine
+    if o_fast == m_fast:
+        return other_path.name < mine_path.name
+    o_key = (o_created, o_ns, o_pid)
+    m_key = (m_created, m_ns, m_pid)
+    if not o_fast and m_fast:
+        return o_key < m_key and (now - o_created) >= starve_sec
+    return not (m_key < o_key and (now - m_created) >= starve_sec)
+
+
+def my_turn(mine, starve_sec=None, now=None):
+    if starve_sec is None:
+        starve_sec = float(os.environ.get("STUDIO_SEAT_STARVE_SEC", FAST_STARVE_SEC))
+    now = time.time() if now is None else now
     for other in sorted(mine.parent.iterdir()):
-        if other.name >= mine.name:
-            return True
+        if other.name == mine.name:
+            continue
+        if not _ticket_beats(other, mine, starve_sec, now):
+            continue
         try:
             with open(other) as f:
                 if not try_lock(f, fcntl.LOCK_EX):
@@ -275,7 +315,7 @@ def token_save_wait(logs, now=time.time):
 
 
 @contextlib.contextmanager
-def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signin=False):
+def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signin=False, fast=False):
     """Hold a Studio seat, with no other Studio open on it unless `reuse`. A publish goes first.
 
     Raises TimeoutError if the seat never comes free.
@@ -295,7 +335,7 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
     empty_sec = float(os.environ.get("STUDIO_SEAT_EMPTY_SEC", EMPTY_SEC))
     # A publish has its own lane, and a --reuse job drives the Studio the head of the line may be waiting out.
     tag = "" if number == 1 else str(number)
-    place, ticket = (None, None) if publish or reuse else take_ticket(root, tag)
+    place, ticket = (None, None) if publish or reuse else take_ticket(root, tag, fast=fast)
     with open(root / f"studio-publish{tag}.lock", "a") as first, open(root / f"studio-seat{tag}.lock", "a") as seat:
         if publish:
             fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
@@ -333,6 +373,10 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
             if not got:
                 empty_since = {}  # another job had the seat, so the window was not seen empty all along
             if time.monotonic() > deadline:
+                if ticket is not None:
+                    ticket.close()
+                if place is not None:
+                    place.unlink(missing_ok=True)
                 raise TimeoutError
             time.sleep(POLL_SEC)
         if place:
@@ -367,6 +411,8 @@ def main():
     ap.add_argument("--seat", type=int, choices=(1, 2), default=1, help="2 is the walled-off second Studio")
     ap.add_argument("--signin", action="store_true", help="this job signs Studio back in")
     ap.add_argument("--limit", type=float, help="seconds the job may run; use instead of `timeout`")
+    ap.add_argument("--fast", action="store_true", help="priority fast lane (auto-enabled when --limit <= 300)")
+    ap.add_argument("--no-fast", action="store_true", help="stay in normal lane even when --limit <= 300")
     ap.add_argument("--close", nargs="*", metavar="INSTANCE", help="stop Studio safely (instead of flatpak kill)")
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)  # already in seat 2's box
     ap.add_argument("command", nargs=argparse.REMAINDER)
@@ -395,9 +441,10 @@ def main():
     if args.publish and args.seat == 2:
         # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
         ap.error("publish on seat 1: seat 2 has not published anything yet")
+    fast = not args.no_fast and (args.fast or (args.limit is not None and args.limit <= 300))
     try:
         with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
-                  signin=args.signin) as seat:
+                  signin=args.signin, fast=fast) as seat:
             cleanup = args.seat == 1 and not args.reuse
             mark = os.environ.get(JOB_MARK, "")
             run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
