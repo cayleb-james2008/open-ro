@@ -117,13 +117,40 @@ local function twoBone(joint, goal, out, a, b, pole, side)
     return r, bend
 end
 
+--[[ Clamp a joint move's rotation to `limit` degrees (the figure's seam-aware limit: the largest
+     turn at which its joint covers still hide the gap, docs/VOXEL-RIG.md). Position is kept. ]]
+local function clampMove(move, limit)
+    if not limit or move == IDENTITY then
+        return move
+    end
+    local _, _, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = move:GetComponents()
+    local trace = r00 + r11 + r22
+    local w = math.sqrt(math.max(0, 1 + trace)) / 2
+    local angle = 2 * math.acos(math.clamp(w, -1, 1))
+    local limitRad = math.rad(limit)
+    if angle <= limitRad or angle < 1e-6 then
+        return move
+    end
+    local s = math.sqrt(math.max(0, (1 - w * w)))
+    if s < 1e-6 then
+        return move
+    end
+    local axis = Vector3.new((r21 - r12) / (2 * s), (r02 - r20) / (2 * s), (r10 - r01) / (2 * s))
+    local spin = CFrame.fromAxisAngle(axis.Unit, limitRad)
+    return CFrame.new(move.Position) * spin
+end
+
 -- Joint CFrames with the part moves in `tf`, from the root.
 function Pose.fk(rig, tf, base)
     local cf = { HumanoidRootPart = base or IDENTITY }
     for _, part in Pose.PARTS do
         local joint = rig.joints[part.name]
         if joint then
-            cf[part.name] = cf[part.parent] * joint.c0 * (tf[part.name] or IDENTITY) * joint.c1inv
+            local move = tf[part.name] or IDENTITY
+            if rig.limits and rig.limits[part.name] then
+                move = clampMove(move, rig.limits[part.name])
+            end
+            cf[part.name] = cf[part.parent] * joint.c0 * move * joint.c1inv
         end
     end
     return cf
@@ -132,7 +159,12 @@ end
 --[[ joints[partName] = { c0, c1inv }, so that child = parent * c0 * move * c1inv.
      Measures the limbs from the rest pose. ]]
 function Pose.rig(joints)
-    local rig: any = { joints = joints, fix = {} }
+    local rig: any = { joints = joints, fix = {}, limits = {} }
+    for name, joint in joints do
+        if joint.limit then
+            rig.limits[name] = joint.limit
+        end
+    end
     --[[ A limb part whose model is not built hanging straight down says which way it lies (joints[part].axis,
          a vector from its joint toward the next one at rest). Its moves then turn that axis, not "down". ]]
     for name, joint in joints do

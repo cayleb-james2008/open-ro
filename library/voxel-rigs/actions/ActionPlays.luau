@@ -5,7 +5,7 @@
      (Library.actions); contexts name the moment, values name the generic action to play there
      on a voxel-rigged figure (an A2 rig spec: CastBuilder rig parts, no Animator). ]]
 return {
-    enabled = false,
+    enabled = true, -- owner decision 2026-12-17: rigged voxel figures play the generic set (standees/VoxMovePlayer cover the rest)
     contexts = {
         standIdle = "idle", -- a voxel card on a stand breathes in a loop
         packReveal = "reveal", -- pack reveal: intro pose first...

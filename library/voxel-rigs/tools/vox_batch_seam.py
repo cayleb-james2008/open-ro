@@ -186,7 +186,7 @@ def run_one(arg, mode="batch", extra=None):
     WORK.mkdir(parents=True, exist_ok=True)
     ev = vox_seam.run_eval(spec, WORK / f"batch-eval-{spec['id']}.json", mode, extra)
     res, tex = vox_seam.analyse(cells, spec, ev, seams)
-    rest_f = vox_seam.rest_check(cells, spec, ev)
+    rest_f = vox_seam.rest_check(cells, spec, ev, seams=seams)
     row = vox_seam.summarise(res, tex, rest_f)
     row = {"id": cid, **row, "poses": len(res),
            "worst": sorted({f"{k} {w} {v}" for r in res.values() for k, w, v, _x in r["flags"]})[:3]}

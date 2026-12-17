@@ -1316,4 +1316,451 @@ Library.units = {
     darkhelmet = "forceChoke",
 }
 
+--[[ Voxel twins (client/MoveKit/VoxMovePlayer): a block model has no joints, so a move is the whole
+     body moving as one piece. A key is { t, ease, y, f, lean, turn, roll, scale, shake } where y (up)
+     and f (forward) are studs for a figure 5.2 studs tall (bigger figures travel less than they
+     grow), lean (+ bends forward), turn (+ to its right) and roll (+ tilts to its right) are degrees,
+     scale grows it (1 = as it stands) and shake wobbles it in degrees. A key not named is 0 (scale 1)
+     and "ease" shapes the way in, as Pose.EASE. Marks are the same cues as above (MoveFx), at one of
+     Library.voxelAnchors, measured from the model: feet (the body's feet, in the air when it hovers),
+     ground (the floor it stands on), chest, head, eyes, mouth, fistR, fistL (rHand and lHand
+     answer too), hands, front, frontfeet, behind, right, left. Only the move's own two colours may
+     tint an effect. Never "aura", "whips" or "blade": those need a rig.
+     Library.voxel[name] is one move; Library.voxelUnits[id] is the move of a card; a card whose twin
+     has none powers up. docs/VOXEL-MOVES.md has the rest. ]]
+Library.voxel = {}
+Library.voxelUnits = {}
+Library.voxelKind = {}
+Library.voxelColours = {}
+Library.voxelArchetypes = {}
+Library.voxelAnchors = {
+    "feet",
+    "ground",
+    "chest",
+    "head",
+    "eyes",
+    "mouth",
+    "fistR",
+    "fistL",
+    "rHand",
+    "lHand",
+    "hands",
+    "front",
+    "frontfeet",
+    "behind",
+    "right",
+    "left",
+}
+
+local function V(t, ease, fields, shake)
+    local key = table.clone(fields or {})
+    key.t, key.ease, key.shake = t, ease, shake
+    return key
+end
+
+local function hex(code)
+    return {
+        tonumber(string.sub(code, 1, 2), 16),
+        tonumber(string.sub(code, 3, 4), 16),
+        tonumber(string.sub(code, 5, 6), 16),
+    }
+end
+
+-- Neon reads by its brightness: a dark card colour is lifted to a glow of the same hue.
+local function vivid(color)
+    local top = math.max(color[1], color[2], color[3])
+    if top >= 170 then
+        return color
+    elseif top < 40 then
+        return { 150, 150, 160 }
+    end
+    local k = 170 / top
+    return { math.floor(color[1] * k), math.floor(color[2] * k), math.floor(color[3] * k) }
+end
+
+local ARCH = Library.voxelArchetypes
+
+-- Lifts off, rings spreading from the body, holds in the air and comes down.
+function ARCH.hoverRing(a, b, o)
+    local marks = {
+        M(0.5, "column", { at = "feet", color = b, size = 6 }),
+        M(0.5, "ring", { at = "ground", color = a, size = 9 }),
+        M(0.95, "ring", { at = "chest", color = b, size = 5 }),
+        M(1.55, "ring", { at = "chest", color = a, size = 6.5 }),
+        M(2.3, "impact", { at = "ground", color = a, size = 6, shake = 0.3 }),
+    }
+    if o.orbs then
+        table.insert(marks, M(0.6, "orb", { at = "fistR", color = b, size = 1.7, life = 1.5 }))
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.22, "antic", { y = -0.1, lean = 10 }),
+            V(0.55, "back", { y = 1.6, lean = 16 }),
+            V(1.7, "smooth", { y = 1.85, lean = 20 }),
+            V(2.2, "smooth", { y = 1.5, lean = 12 }),
+            V(2.35, "drop", { y = -0.1, lean = 6 }),
+            V(2.55, "back"),
+            V(2.9, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- A step back, a lunge and a cut (or two, crossed).
+function ARCH.lungeSlash(a, b, o)
+    local keys = {
+        V(0, "smooth"),
+        V(0.22, "antic", { f = -0.35, turn = 28, lean = -6 }),
+        V(0.42, "snap", { y = 0.05, f = 1.25, turn = -20, lean = 22 }),
+        V(0.62, "smooth", { f = 1.1, turn = -14, lean = 18 }),
+    }
+    local marks = {
+        M(0.42, "slash", { at = "front", color = a, size = 12, turn = -45 }),
+        M(0.46, "slash", { at = "front", color = b, size = 12, turn = 45 }),
+        M(0.44, "impact", { at = "front", color = a, size = 5, shake = 0.3 }),
+    }
+    if o.double then
+        table.insert(keys, V(0.78, "antic", { f = 0.5, turn = 26, lean = 8 }))
+        table.insert(keys, V(0.92, "snap", { y = 0.05, f = 1.4, turn = -26, lean = 24 }))
+        table.insert(keys, V(1.15, "smooth", { f = 1.25, turn = -10, lean = 18 }))
+        table.insert(keys, V(1.7, "smooth"))
+        table.insert(marks, M(0.92, "slash", { at = "front", color = b, size = 12, turn = 45 }))
+        table.insert(marks, M(0.96, "slash", { at = "front", color = a, size = 12, turn = -45 }))
+        table.insert(marks, M(0.94, "impact", { at = "front", color = b, size = 5, shake = 0.3 }))
+    else
+        table.insert(keys, V(1.3, "smooth"))
+    end
+    return { keys = keys, marks = marks }
+end
+
+-- Head back, eyes lit, two beams.
+function ARCH.eyeBeams(a, b)
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.25, "antic", { y = 0.05, lean = -4 }),
+            V(0.5, "back", { y = 0.3, lean = -9 }),
+            V(1.6, "smooth", { y = 0.3, lean = -10 }, 1.2),
+            V(2.0, "smooth"),
+        },
+        marks = {
+            M(0.5, "eyes", { at = "eyes", color = a, life = 1.5 }),
+            M(0.5, "ring", { at = "ground", color = b, size = 10 }),
+            M(0.62, "lasers", { at = "eyes", color = a, life = 1, range = 24 }),
+            M(0.7, "impact", { at = "front", color = b, size = 6, shake = 0.4 }),
+            M(1.2, "sparks", { at = "front", color = a, size = 5 }),
+        },
+    }
+end
+
+-- A crouch, then the cape thrown wide: the body pops up, a double of it left behind.
+function ARCH.capeFlare(a, b, o)
+    local marks = {
+        M(0.55, "ghost", { color = a }),
+        M(0.55, "ring", { at = "ground", color = a, size = 9 }),
+        M(0.58, "puff", { at = "ground", color = b, size = 6 }),
+        M(0.6, "burst", { at = "chest", color = b, size = 6 }),
+        M(0.9, "ghost", { color = b }),
+    }
+    if o.heavy then
+        table.insert(marks, M(0.55, "impact", { at = "ground", color = b, size = 8, shake = 0.5 }))
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.3, "antic", { y = -0.1, lean = 12 }),
+            V(0.55, "pop", { y = 0.5, lean = -6, scale = if o.heavy then 1.1 else 1.07 }),
+            V(1.3, "smooth", { y = 0.1, lean = -2, scale = 1.04 }),
+            V(1.7, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- Up, then down hard: a shockwave from the ground (or from a fist), dust and sparks.
+function ARCH.groundSlam(a, b, o)
+    local marks = {
+        M(0.78, "impact", { at = o.at or "ground", color = a, size = 8, shake = 0.6 }),
+        M(0.78, "ring", { at = "ground", color = b, size = 13 }),
+        M(0.8, "puff", { at = "ground", color = b, size = 6 }),
+        M(0.85, "sparks", { at = "ground", color = a, size = 5 }),
+    }
+    if o.rings then
+        table.insert(marks, M(0.95, "ring", { at = "ground", color = a, size = 18 }))
+    end
+    if o.claws then
+        table.insert(marks, M(0.74, "slash", { at = "front", color = b, size = 9, turn = -70 }))
+        table.insert(marks, M(0.78, "slash", { at = "front", color = a, size = 9, turn = 70 }))
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.3, "antic", { y = -0.05, lean = -8, turn = 10 }),
+            V(0.6, "back", { y = 1.0, lean = -14, scale = if o.roar then 1.05 else nil }),
+            V(0.78, "drop", { y = -0.1, lean = 24, f = 0.35 }),
+            V(0.95, "back", { y = 0, lean = 18, f = 0.3 }),
+            V(1.5, "smooth", { y = 0, lean = 16, f = 0.3 }),
+            V(2.0, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- A flying punch: a crouch, a streak forward, afterimages left in the air.
+function ARCH.dash(a, b, o)
+    local marks = {
+        M(0.3, "ghost", { color = a }),
+        M(0.36, "ghost", { color = b }),
+        M(0.4, "burst", { at = "front", color = b, size = 7 }),
+        M(0.42, "impact", { at = "front", color = a, size = 6, shake = 0.4 }),
+        M(0.4, "ring", { at = "ground", color = a, size = 9 }),
+        M(0.7, "ghost", { color = a }),
+    }
+    if o.bolts then
+        table.insert(marks, M(0.5, "bolt", { at = "chest", color = a, size = 5 }))
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.2, "antic", { y = 0.05, f = -0.3, lean = 18 }),
+            V(0.36, "snap", { y = 0.45, f = 1.9, lean = 46 }),
+            V(0.75, "smooth", { y = 0.5, f = 2.0, lean = 50 }),
+            V(1.15, "smooth", { y = 0.1, f = 1.0, lean = 20 }),
+            V(1.5, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- Gather, then a burst: the plain flash, and what a twin without a move does.
+function ARCH.powerUp(a, b)
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.3, "antic", { y = -0.1, lean = 10 }),
+            V(0.8, "smooth", { y = -0.1, lean = 14 }, 2),
+            V(0.95, "pop", { y = 0.3, lean = -8, scale = 1.06 }),
+            V(1.6, "smooth", { y = 0.3, lean = -6, scale = 1.03 }),
+            V(2.0, "smooth"),
+        },
+        marks = {
+            M(0.8, "sparks", { at = "feet", color = b, size = 5 }),
+            M(0.95, "column", { at = "feet", color = a, size = 8 }),
+            M(0.95, "impact", { at = "chest", color = b, size = 6, shake = 0.35 }),
+            M(0.97, "ring", { at = "ground", color = a, size = 10 }),
+        },
+    }
+end
+
+-- Raised high, lightning gathering, struck down into the ground.
+function ARCH.thunderStrike(a, b)
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.3, "antic", { lean = 8 }),
+            V(0.7, "back", { y = 0.9, lean = -12 }),
+            V(1.25, "smooth", { y = 0.9, lean = -12 }, 2),
+            V(1.36, "snap", { y = -0.05, lean = 26, f = 0.4 }),
+            V(1.9, "smooth", { lean = 12, f = 0.3 }),
+            V(2.4, "smooth"),
+        },
+        marks = {
+            M(0.7, "bolt", { at = "fistR", color = a, size = 4 }),
+            M(1.0, "bolt", { at = "head", color = b, size = 5 }),
+            M(1.2, "bolt", { at = "fistR", color = a, size = 5 }),
+            M(1.36, "column", { at = "front", color = b, size = 9 }),
+            M(1.36, "bolt", { at = "front", color = a, size = 8 }),
+            M(1.36, "impact", { at = "ground", color = b, size = 8, shake = 0.6 }),
+            M(1.4, "ring", { at = "ground", color = a, size = 14 }),
+        },
+    }
+end
+
+-- A thread flicked from the fist, then the swing: up and over in an arc, down again.
+function ARCH.webSwing(a, b, o)
+    local marks = {
+        M(0.4, "shot", { at = "fistR", color = a, size = 1.4, range = 18, life = 0.45 }),
+        M(0.42, "shot", { at = "fistR", color = b, size = 1, range = 14, life = 0.5 }),
+        M(0.4, "burst", { at = "fistR", color = b, size = 3 }),
+        M(0.95, "ghost", { color = a }),
+        M(1.5, "ring", { at = "ground", color = a, size = 7 }),
+    }
+    if o.snow then
+        table.insert(marks, M(0.95, "sparks", { at = "chest", color = b, size = 7 }))
+    end
+    if o.bolts then
+        table.insert(marks, M(0.45, "bolt", { at = "fistR", color = b, size = 3 }))
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.2, "antic", { y = -0.05, lean = 8, turn = 20 }),
+            V(0.4, "snap", { y = 0.1, lean = -12, turn = -12, roll = -6 }),
+            V(0.65, "smooth", { y = 0.6, f = 0.5, roll = -18, turn = -30 }),
+            V(0.95, "smooth", { y = 1.05, f = 1.4, roll = -26, turn = -60 }),
+            V(1.25, "smooth", { y = 0.45, f = 1.0, roll = -10, turn = -30 }),
+            V(1.5, "smooth", { y = -0.05, f = 0.2 }),
+            V(1.85, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- A deep breath, then a great breath of fire.
+function ARCH.flameBurst(a, b)
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.3, "antic", { y = 0.05, lean = -16 }),
+            V(0.55, "smooth", { y = 0.1, lean = -22 }),
+            V(0.65, "snap", { y = -0.05, lean = 14, f = 0.3 }),
+            V(1.5, "smooth", { y = -0.05, lean = 14, f = 0.3 }, 1.6),
+            V(1.9, "smooth"),
+        },
+        marks = {
+            M(0.55, "sparks", { at = "mouth", color = a, size = 4 }),
+            M(0.65, "fire", { at = "mouth", color = a, life = 0.95, range = 24, size = 7 }),
+            M(0.67, "impact", { at = "front", color = b, size = 6, shake = 0.45 }),
+            M(0.67, "ring", { at = "ground", color = a, size = 9 }),
+        },
+    }
+end
+
+-- Beats: it bobs in time and a ripple leaves it on every one, bigger each time.
+function ARCH.pulse(a, b, o)
+    local marks = {
+        M(0.18, "ring", { at = "ground", color = a, size = 8 }),
+        M(0.34, "ring", { at = "chest", color = b, size = 4 }),
+        M(0.62, "ring", { at = "ground", color = a, size = 11 }),
+        M(0.78, "ring", { at = "chest", color = b, size = 5 }),
+        M(1.06, "ring", { at = "ground", color = a, size = 15 }),
+        M(1.24, "impact", { at = "ground", color = b, size = 6, shake = 0.3 }),
+    }
+    if o.puff then
+        table.insert(marks, M(1.06, "puff", { at = "ground", color = a, size = 6 }))
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.18, "snap", { y = -0.1, lean = 6 }),
+            V(0.34, "back", { y = 0.14 }),
+            V(0.62, "snap", { y = -0.1, lean = 6 }),
+            V(0.78, "back", { y = 0.14 }),
+            V(1.06, "snap", { y = -0.1, lean = 8 }),
+            V(1.24, "pop", { y = 0.3, lean = -4, scale = 1.05 }),
+            V(1.8, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- Wind up, throw: a crescent, a bolt of power from the palm, or a fan of cards flying off.
+function ARCH.throw(a, b, o)
+    local marks, style = {}, o.style or "crescent"
+    if style == "crescent" then
+        marks = {
+            M(0.5, "crescent", { at = "fistR", color = a, size = 6, range = 22, life = 0.7, turn = -20 }),
+            M(0.5, "slash", { at = "fistR", color = b, size = 8, turn = 40 }),
+            M(0.52, "sparks", { at = "fistR", color = b, size = 4 }),
+        }
+    elseif style == "orb" then
+        marks = {
+            M(0.2, "orb", { at = "fistR", color = a, size = 2.2, life = 0.35, grow = true }),
+            M(0.5, "shot", { at = "fistR", color = a, size = 3, range = 26, life = 0.55 }),
+            M(0.5, "impact", { at = "fistR", color = b, size = 6, shake = 0.4 }),
+            M(0.52, "ring", { at = "ground", color = b, size = 9 }),
+        }
+    else
+        marks = {
+            M(0.5, "shot", { at = "fistR", color = a, size = 2, range = 22, life = 0.55, disc = true }),
+            M(0.56, "shot", { at = "fistR", color = b, size = 2, range = 20, life = 0.55, disc = true }),
+            M(0.62, "shot", { at = "fistR", color = a, size = 2, range = 18, life = 0.55, disc = true }),
+            M(0.5, "sparks", { at = "fistR", color = b, size = 4 }),
+            M(0.9, "ring", { at = "ground", color = b, size = 8 }),
+        }
+    end
+    return {
+        keys = {
+            V(0, "smooth"),
+            V(0.25, "antic", { f = -0.2, turn = 30, lean = -6 }),
+            V(0.5, "snap", { f = 0.5, turn = -25, lean = 14 }),
+            V(0.9, "smooth", { f = 0.4, turn = -15, lean = 10 }),
+            V(1.3, "smooth"),
+        },
+        marks = marks,
+    }
+end
+
+-- The raid villain (a twin block giant): falls in braced, lands hard, breathes, falls.
+Library.voxel.bossDrop = {
+    keys = {
+        V(0, "smooth", { lean = 12 }),
+        V(2.35, "smooth", { lean = 12 }, 1),
+        V(2.52, "drop", { y = -0.35, lean = 24 }),
+        V(3.0, "smooth", { y = -0.3, lean = 20 }, 1),
+        V(3.6, "antic"),
+    },
+    marks = {
+        M(2.5, "ring", { at = "ground", color = CRIMSON, size = 9, shake = 0.8 }),
+        M(2.5, "puff", { at = "ground", color = DARK, size = 5 }),
+    },
+}
+Library.voxel.bossIdle = {
+    loop = true,
+    keys = { V(0, "smooth"), V(1.1, "smooth", { y = 0.06, lean = -1.5 }), V(2.4, "smooth") },
+    marks = {},
+}
+Library.voxel.bossDefeat = {
+    keys = {
+        V(0, "smooth"),
+        V(0.1, "snap", { y = 0.3, f = -0.6, lean = -30 }),
+        V(0.45, "drop", { y = -0.5, f = -0.9, lean = -62 }),
+        V(0.8, "linear", { y = -0.5, f = -0.9, lean = -62 }),
+    },
+    marks = {},
+}
+
+-- The plain version of every archetype, in gold and white.
+for name, make in ARCH do
+    Library.voxel[name] = make(GOLD, WHITE, {})
+end
+
+--[[ Each twin's one move: archetype, the card's two colours (its AuraConfig line; tests/voxmoves
+     checks them), and what makes it that card's own. ]]
+local TWINS = {
+    skycaptain = { "hoverRing", "2878f0", "ffd23c" },
+    goldencape = { "eyeBeams", "ffcc30", "e03030" },
+    purpletyrant = { "groundSlam", "a050dc", "ffd23c", { at = "fistL", rings = true } },
+    moonfist = { "throw", "e6e6f0", "a0b4ff", { style = "crescent" } },
+    irongenius = { "throw", "8ff0ff", "e63c1e", { style = "orb" } },
+    nightbat = { "capeFlare", "1e2a50", "5a96ff" },
+    webslinger = { "webSwing", "e02432", "2f62e6" },
+    stormhammer = { "thunderStrike", "50a0ff", "e6f5ff" },
+    invincible = { "dash", "32b4ff", "ffd21e" },
+    grinningjester = { "throw", "8c3cc8", "5adc46", { style = "cards" } },
+    flameskull = { "flameBurst", "ff7a14", "ffd23c" },
+    armoredbat = { "capeFlare", "3c3c46", "ffb41e", { heavy = true } },
+    xmas_webslinger = { "webSwing", "ff2832", "ffffff", { snow = true } },
+    redspeedster = { "dash", "ffd040", "e62e1e", { bolts = true } },
+    ironweb = { "lungeSlash", "c82222", "ffd040", { double = true } },
+    chattymerc = { "lungeSlash", "d0282e", "ffffff", { double = true } },
+    clawgrump = { "groundSlam", "ffc81e", "ffffff", { claws = true } },
+    -- Black on a neon part would not show: its violet rim glows instead.
+    blackgoo = { "pulse", "7846f0", "ffffff", { puff = true } },
+    greensmasher = { "groundSlam", "46d23c", "a0ff64", { roar = true, rings = true } },
+    blinddevil = { "pulse", "c81e28", "ff5a3c" },
+    emeraldring = { "hoverRing", "28e65a", "d2f03c", { orbs = true } },
+    starshield = { "powerUp", "3a6ae8", "ff4a4a" },
+    nightweb = { "webSwing", "d2141e", "ff8a1e", { bolts = true } },
+    drummerspider = { "pulse", "ff46aa", "28dcc8" },
+}
+for id, twin in TWINS do
+    local a, b = vivid(hex(twin[2])), vivid(hex(twin[3]))
+    Library.voxel[id] = ARCH[twin[1]](a, b, twin[4] or {})
+    Library.voxelUnits[id] = id
+    Library.voxelKind[id] = twin[1]
+    Library.voxelColours[id] = { a = twin[2], b = twin[3] }
+end
+
 return Library

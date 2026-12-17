@@ -227,7 +227,30 @@ def assign(cells, h):
 
 
 # ------------------------------------------------------------------ rows and rig spec
-def rig_rows(cells, owner):
+COVER_R = 2.6  # cells from a pivot: the parent rows copied into the child as its joint cover
+
+
+def joint_covers(cells, owner, h):
+    """Copies of the parent segment's cells within COVER_R of each pivot, riding the child segment.
+    At rest they coincide with the parent's own cells (same colours, nothing changes visually);
+    when the child rotates they swing over the outside of the bend, hiding the wedge gap that a
+    bare cube cut opens. Cover cells may duplicate a cell the child already owns."""
+    J = joints_of(h)
+    covers = {}
+    by_part = {}
+    for c, (part, _g) in owner.items():
+        by_part.setdefault(part, []).append(c)
+    for part, parent, joint in PARTS:
+        if joint == "Root" or parent not in by_part:
+            continue
+        jp = J[joint]
+        for c in by_part[parent]:
+            if np.linalg.norm(np.array(c, dtype=float) + 0.5 - jp) <= COVER_R:
+                covers.setdefault(c, []).append((part, owner[c][1]))
+    return covers
+
+
+def rig_rows(cells, owner, covers=None):
     """Merged boxes per (part, group, colour); cells whose six neighbours all belong to the same part are hidden
     (wildcards for the merge), the rest stay because a moving neighbour can uncover them."""
     keep, interior = {}, set()
@@ -253,6 +276,33 @@ def rig_rows(cells, owner):
                 group,
             ]
         )
+    if covers:
+        ckeep = {}
+        for c, riders in covers.items():
+            hexc, neon = cells[c]
+            for part, group in riders:
+                if owner[c][0] == part:
+                    continue  # the child already owns this cell; its normal row covers it
+                ckeep[(c, part)] = (hexc, neon, part, group)
+        merged = {}
+        for (c, part), v in ckeep.items():
+            merged.setdefault(part, {})[c] = v
+        for part, keep_part in merged.items():
+            for (x, y, z), (w, hh, d), (hexc, neon, _p, group) in _merge(keep_part, set()):
+                rows.append(
+                    [
+                        round((x + w / 2) * U, 3),
+                        round((y + hh / 2) * U, 3),
+                        round((z + d / 2) * U, 3),
+                        round(w * U, 3),
+                        round(hh * U, 3),
+                        round(d * U, 3),
+                        hexc,
+                        bool(neon),
+                        part,
+                        group,
+                    ]
+                )
     rows.sort(key=lambda r: (r[8], r[1], r[2], r[0]))
     return rows
 
@@ -281,6 +331,9 @@ def spec_of(cid, owner, h):
     for part, parent, joint in PARTS:
         jp = centre["LowerTorso"] if joint == "Root" else J[joint]
         joints[part] = {"parent": parent, "a": (jp - centre[parent]) * U, "b": (jp - centre[part]) * U}
+        lim = h.get("limits", {}).get(part)
+        if lim is not None:
+            joints[part]["limit"] = float(lim)
     axis = {}
     for side in ("Right", "Left"):
         for part, a, b in (
@@ -293,12 +346,17 @@ def spec_of(cid, owner, h):
             if d[1] > -0.9999:
                 axis[part] = d
     anchors = {k: _v3(v, h.get("z", 0.0)) * U for k, v in h.get("anchors", {}).items()}
+    limits = {k: float(v) for k, v in h.get("limits", {}).items()}
     return {
         "id": cid,
         "parts": {k: {"c": (centre[k] * U).tolist(), "s": (size[k] * U).tolist()} for k in centre},
-        "joints": {k: {"parent": v["parent"], "a": v["a"].tolist(), "b": v["b"].tolist()} for k, v in joints.items()},
+        "joints": {
+            k: {"parent": v["parent"], "a": v["a"].tolist(), "b": v["b"].tolist(), **({"limit": v["limit"]} if "limit" in v else {})}
+            for k, v in joints.items()
+        },
         "axis": {k: v.tolist() for k, v in axis.items()},
         "anchors": {k: v.tolist() for k, v in anchors.items()},
+        "limits": limits,
     }
 
 
@@ -369,7 +427,8 @@ def lua_block(spec, rows):
     L.append("        joints = {")
     for k in sorted(spec["joints"]):
         j = spec["joints"][k]
-        L.append(f'            {k} = {{ parent = "{j["parent"]}", a = {_vec(j["a"])}, b = {_vec(j["b"])} }},')
+        lim = f', limit = {num(j["limit"])}' if j.get("limit") is not None else ""
+        L.append(f'            {k} = {{ parent = "{j["parent"]}", a = {_vec(j["a"])}, b = {_vec(j["b"])}{lim} }},')
     L.append("        },")
     L.append("        axis = {")
     for k in sorted(spec["axis"]):
@@ -395,7 +454,7 @@ def build(cid):
         cells = cells_from_grid(CHARS[cid]())
     h = load_hints(cid)
     owner = assign(cells, h)
-    return cells, owner, rig_rows(cells, owner), spec_of(cid, owner, h)
+    return cells, owner, rig_rows(cells, owner, joint_covers(cells, owner, h)), spec_of(cid, owner, h)
 
 
 def main(argv):

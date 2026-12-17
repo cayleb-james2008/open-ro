@@ -267,6 +267,8 @@ def analyse(cells, spec, ev, seams=None):
     # ---- TEXTURE-SEAM (pose independent: the textures themselves)
     tex_flags = []
     for joint, pair in seams.items():
+        if joint == "cover_floors":
+            continue
         if isinstance(pair, dict):
             sides = [pair.get("a"), pair.get("b")]
         else:
@@ -282,7 +284,7 @@ def analyse(cells, spec, ev, seams=None):
     return out, tex_flags
 
 
-def rest_check(cells, spec, ev, hint_angle=(15.0, 25.0)):
+def rest_check(cells, spec, ev, hint_angle=(15.0, 25.0), seams=None):
     """Rest-pose checks on the rig itself (docs/VOXEL-RIG.md section 4): A-pose arms out 15..25 degrees,
     arms free (no arm cell overlaps torso or head), legs straight, and every joint seam closed at rest."""
     flags = []
@@ -292,8 +294,12 @@ def rest_check(cells, spec, ev, hint_angle=(15.0, 25.0)):
     for part, joint in spec["joints"].items():
         if part in spec["parts"]:
             pivots[part] = np.array(spec["parts"][part]["c"]) / U + np.array(joint["b"]) / U
-    # A-pose arm angle (shoulder -> wrist from vertical), both sides
+    # A-pose arm angle (shoulder -> wrist from vertical), both sides. A cube-built figure whose arm
+    # rests folded (akimbo) carries a RestAxis instead: Pose turns about it, and the angle check is
+    # for segmented A-pose builds only (docs/VOXEL-RIG.md section 4).
     for side, arm, fore, hand in (("R", "RightUpperArm", "RightLowerArm", "RightHand"), ("L", "LeftUpperArm", "LeftLowerArm", "LeftHand")):
+        if spec.get("axis", {}).get(arm):
+            continue
         if arm in pivots and fore in pivots:
             sh = pivots[arm]
             wr = pivots.get(hand, pivots.get(fore) + (pivots[fore] - sh))
@@ -314,8 +320,9 @@ def rest_check(cells, spec, ev, hint_angle=(15.0, 25.0)):
     # arms free: no shared/overlapping cells between any arm piece and torso/head
     arm_parts = [p for p in parts if p in ("RightUpperArm", "LeftUpperArm", "RightLowerArm", "LeftLowerArm", "RightHand", "LeftHand")]
     core = [p for p in parts if p in ("LowerTorso", "UpperTorso", "Head")]
+    cover_floors = (seams or {}).get("cover_floors", {})
     for a in arm_parts:
-        ka = set(map(tuple, np.floor(cells[a]).astype(int)))
+        ka = set(map(tuple, np.floor(cells[a]).astype(int))) - cover_floors.get(a, set())
         for c in core:
             kc = set(map(tuple, np.floor(cells[c]).astype(int)))
             n = len(ka & kc)
@@ -437,7 +444,20 @@ def load_cube(cid):
             pts = base + np.array([[0, 0, 0], [RES, 0, 0], [0, RES, 0], [0, RES, 0], [RES, RES, 0], [RES, 0, RES], [0, RES, RES], [RES, RES, RES]])
             cells.setdefault(part, []).append(pts)
     cells = {k: np.unique(np.round(np.vstack(v), 3), axis=0) for k, v in cells.items()}
-    return cells, spec, {}
+    # joint covers ride the child and are rendered: include them in the child's cell set
+    try:
+        covers = vox_rig.joint_covers(c, owner, vox_rig.load_hints(cid))
+    except Exception:
+        covers = {}
+    offs = np.array([[0, 0, 0], [RES, 0, 0], [0, RES, 0], [0, 0, RES], [RES, RES, 0], [RES, 0, RES], [0, RES, RES], [RES, RES, RES]])
+    cover_floors = {}
+    for cc, riders in covers.items():
+        for part, _g in riders:
+            if part in PIECE_PARTS and owner.get(cc, (None,))[0] != part:
+                pts = np.array(cc, float) + offs
+                cells[part] = np.unique(np.round(np.vstack([cells[part], pts]), 3), axis=0) if part in cells else np.unique(np.round(pts, 3), axis=0)
+                cover_floors.setdefault(part, set()).add(tuple(np.floor(np.array(cc, float)).astype(int)))
+    return cells, spec, {"cover_floors": cover_floors}
 
 
 def main(argv):
