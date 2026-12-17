@@ -53,6 +53,7 @@
         "playbook/workflows/38-core-loop-design.md",
         "playbook/workflows/39-analytics-and-onboarding.md",
         "playbook/workflows/42-policy-moderation-localization.md",
+        "playbook/workflows/50-self-driving-factory.md",
         "playbook/radar/platform.md"
       ],
       "skills": [
@@ -63,7 +64,8 @@
       ],
       "scripts": [
         "goal_report.py",
-        "roblox_charts.py"
+        "roblox_charts.py",
+        "factory_ideate.py"
       ],
       "gates": [],
       "evidence": [
@@ -173,6 +175,9 @@
         "playbook/workflows/13-ui-taste-and-presets.md",
         "playbook/workflows/18-forgegui-ropilot-methods.md",
         "playbook/workflows/16-community-methods.md",
+        "playbook/workflows/46-character-auras.md",
+        "playbook/workflows/47-art-testing.md",
+        "playbook/workflows/49-safe-set.md",
         "playbook/radar/art.md"
       ],
       "skills": [
@@ -243,7 +248,11 @@
         "vfx_flipbook_forge.py",
         "video_to_r6.py",
         "voxel_forge_blender.py",
-        "roblox_asset_upload.py"
+        "roblox_asset_upload.py",
+        "aura_textures.py",
+        "official_rig.py",
+        "roblox_art_test.py",
+        "roblox_mesh_export.py"
       ],
       "gates": [
         "audio_suite",
@@ -310,7 +319,9 @@
         "release_parity.py",
         "goal_report.py",
         "server_safety_audit.py",
-        "ui_readability_check.py"
+        "ui_readability_check.py",
+        "game_ready.py",
+        "incident_bench.py"
       ],
       "gates": [
         "escaped_defect",
@@ -401,6 +412,7 @@
         "playbook/workflows/discord-announcement-templates.md",
         "playbook/workflows/39-analytics-and-onboarding.md",
         "playbook/workflows/41-live-ops-safety.md",
+        "playbook/workflows/48-video-ad-formulas.md",
         "playbook/radar/growth.md"
       ],
       "skills": [
@@ -449,6 +461,7 @@
         "playbook/workflows/23-update-run.md",
         "playbook/workflows/00-factory-loop.md",
         "playbook/workflows/43-radar.md",
+        "playbook/workflows/50-self-driving-factory.md",
         "playbook/radar/ai.md",
         "playbook/radar/backlog.md",
         "playbook/radar/README.md"
@@ -461,7 +474,9 @@
         "workflow_improve.py",
         "goal_report.py",
         "art_runlog.py",
-        "radar.py"
+        "radar.py",
+        "factory_signals.py",
+        "factory_ideate.py"
       ],
       "gates": [
         "validate_pack",

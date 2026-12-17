@@ -13,6 +13,9 @@
     factory.py next <game>            the next stage brief for an agent
     factory.py next <game> --stage X  print the brief for one stage
     factory.py scaffold <dir> --name "Game Name" [--slug slug] [--register]
+    factory.py signals scan|inbox|dismiss|resolve|wiki   harvest and triage local factory signals
+    factory.py follow-up schedule|check-due              post-release SignalReportCheck follow-ups
+    factory.py ideate game|challenge|next-game           proactive rubric-scored NLSpec ideation
     factory.py validate               validate factory.json, games.json and the template
 
 The stage map lives in playbook/factory.json; games live in playbook/games.json.
@@ -1072,6 +1075,135 @@ def scaffold(args: argparse.Namespace) -> int:
     return 0 if summary["ok"] else 1
 
 
+def cmd_signals(args: argparse.Namespace) -> int:
+    import factory_signals  # noqa: PLC0415
+
+    action = args.signals_cmd
+    if action == "scan":
+        res = factory_signals.scan_all(home=HOME, games_path=GAMES_PATH, reports_dir=GAMES_HOME / "reports")
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        print(f"signals scan: {res['raw_count']} raw -> {res['cluster_count']} clustered ({res['open_count']} open)")
+        for sig in res["top"]:
+            print(f"  [{sig['severity'].upper()}] {sig['id']} ({sig['game']}) score={sig['score']} :: {sig['title']}")
+        return 0
+    if action == "inbox":
+        top_k = 0 if args.all else args.top
+        items = factory_signals.rank_inbox(top_k=top_k, home=HOME, include_closed=args.all)
+        if args.json:
+            print(json.dumps({"signals": items}, indent=2))
+            return 0
+        if not items:
+            print("signals inbox: empty (run: python3 scripts/factory.py signals scan)")
+            return 0
+        for sig in items:
+            print(f"[{sig.get('severity', 'minor').upper()}] {sig['id']} ({sig.get('game')}) "
+                  f"score={sig.get('score')} occ={sig.get('occurrences', 1)} [{sig.get('status', 'open')}] :: {sig.get('title')}")
+        return 0
+    if action == "dismiss":
+        sig = factory_signals.dismiss_signal(args.id, args.reason or "", home=HOME)
+        if args.json:
+            print(json.dumps(sig, indent=2))
+        else:
+            print(f"dismissed {sig['id']} ({sig.get('game')}): {sig.get('title')}")
+        return 0
+    if action == "resolve":
+        sig = factory_signals.resolve_signal(args.id, args.note or "", home=HOME)
+        if args.json:
+            print(json.dumps(sig, indent=2))
+        else:
+            print(f"resolved {sig['id']} ({sig.get('game')}): {sig.get('title')}")
+        return 0
+    if action == "wiki":
+        key = game_key(args.game, load_games())
+        res = factory_signals.build_player_wiki(key, home=HOME, games_path=GAMES_PATH, reports_dir=GAMES_HOME / "reports")
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"wrote {res['path']} ({res['signal_count']} open signals)")
+        return 0
+    die(f"unknown signals action: {action}")
+
+
+def cmd_followup(args: argparse.Namespace) -> int:
+    import factory_signals  # noqa: PLC0415
+
+    action = args.followup_cmd
+    if action == "schedule":
+        key = game_key(args.game, load_games()) if args.game else None
+        items = factory_signals.schedule_release_followup(
+            key, version=args.version, delay_hours=args.delay_hours,
+            home=HOME, data_home=DATA_HOME, run_home=RUN_HOME,
+        )
+        if args.json:
+            print(json.dumps({"scheduled": items}, indent=2))
+            return 0
+        if not items:
+            print("follow-up schedule: no matching releases in game-runs.jsonl")
+            return 0
+        for item in items:
+            print(f"scheduled {item['id']}: {item['game']} v{item['version']} due {item['due_at']}")
+        return 0
+    if action == "check-due":
+        results = factory_signals.check_due_followups(home=HOME, games_path=GAMES_PATH)
+        if args.json:
+            print(json.dumps({"checked": results}, indent=2))
+            return 0 if all(r.get("status") == "passed" for r in results) else 1
+        if not results:
+            print("follow-up check-due: no due checks")
+            return 0
+        for r in results:
+            status = r.get("status", "unknown").upper()
+            detail = "; ".join(r.get("failures") or []) or "parity, metrics, and gate passed"
+            print(f"[{status}] {r['id']} ({r['game']} v{r['version']}): {detail}")
+        return 0 if all(r.get("status") == "passed" for r in results) else 1
+    die(f"unknown follow-up action: {action}")
+
+
+def cmd_ideate(args: argparse.Namespace) -> int:
+    import factory_ideate  # noqa: PLC0415
+
+    offline = not args.live
+    action = args.ideate_cmd
+    if action == "game":
+        key = game_key(args.game, load_games())
+        res = factory_ideate.ideate_game(key, offline=offline, home=HOME, games_path=GAMES_PATH)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        print(f"ideate game {res['game']} (mode={res['mode']}, signals={res['context']['signal_count']}):")
+        for sp in res["specs"]:
+            md = sp["merge_danger"]
+            print(f"  [{sp['slot']}] {sp['title']} (score={sp['scores']['total_score']}, "
+                  f"danger={md['door_type']}/{md['blast_radius']}->{md['review_depth']}, tickets={len(sp['tickets'])})")
+        return 0
+    if action == "challenge":
+        key = game_key(args.game, load_games()) if args.game else None
+        res = factory_ideate.ideate_challenge(args.idea, game=key, offline=offline, home=HOME, games_path=GAMES_PATH)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        print(f"ideate challenge (mode={res['mode']}, blind_spots={len(res['blind_spots'])}):")
+        for spot in res["blind_spots"]:
+            print(f"  ! {spot}")
+        for mut in res["mutations"]:
+            md = mut["merge_danger"]
+            print(f"  [{mut['mutation_type']}] {mut['title']} (score={mut['scores']['total_score']}, "
+                  f"danger={md['door_type']}/{md['blast_radius']}->{md['review_depth']})")
+        return 0
+    if action == "next-game":
+        res = factory_ideate.ideate_next_game(offline=offline, home=HOME, games_path=GAMES_PATH)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        print(f"ideate next-game (mode={res['mode']}):")
+        for p in res["proposals"]:
+            print(f"  [{p['slug']}] {p['name']} ({p['genre']}) score={p['scores']['total_score']} -> {p['scaffold_command']}")
+        return 0
+    die(f"unknown ideate action: {action}")
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(ROOT / "scripts"))
     import validate_pack  # noqa: PLC0415
@@ -1284,6 +1416,15 @@ def cmd_status(args: argparse.Namespace) -> int:
               "tick one when done), newest:")
         for line in todo[:3]:
             print(f"  {line[:150]}")
+    try:
+        import factory_signals  # noqa: PLC0415
+
+        if top_signals := factory_signals.rank_inbox(top_k=3, home=HOME):
+            print("top inbox signals (factory.py signals inbox):")
+            for sig in top_signals:
+                print(f"  [{sig.get('severity', 'minor').upper()}] {sig.get('id')} ({sig.get('game')}) score={sig.get('score')} :: {str(sig.get('title', ''))[:110]}")
+    except (OSError, ValueError):
+        pass
     return 0
 
 
@@ -1519,6 +1660,61 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("game")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser("signals", help="scan, rank, dismiss or resolve local factory signals")
+    sig_sub = p.add_subparsers(dest="signals_cmd", required=True)
+    sp = sig_sub.add_parser("scan", help="harvest gates, player panels, friction counts, metrics and deadlines")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_signals)
+    sp = sig_sub.add_parser("inbox", help="show attention-budget ranked signals")
+    sp.add_argument("--top", type=int, default=5)
+    sp.add_argument("--all", action="store_true", help="include dismissed and resolved signals")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_signals)
+    sp = sig_sub.add_parser("dismiss", help="dismiss a signal and down-rank similar items")
+    sp.add_argument("id")
+    sp.add_argument("--reason", default="")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_signals)
+    sp = sig_sub.add_parser("resolve", help="mark a signal resolved and up-rank similar items")
+    sp.add_argument("id")
+    sp.add_argument("--note", default="")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_signals)
+    sp = sig_sub.add_parser("wiki", help="generate private Player Pulse wiki at FACTORY_HOME/wiki/<game>.md")
+    sp.add_argument("game")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_signals)
+
+    p = sub.add_parser("follow-up", help="schedule or check post-release SignalReportCheck follow-ups")
+    fup_sub = p.add_subparsers(dest="followup_cmd", required=True)
+    fp = fup_sub.add_parser("schedule", help="schedule follow-ups from game-runs.jsonl")
+    fp.add_argument("game", nargs="?")
+    fp.add_argument("--version", type=int)
+    fp.add_argument("--delay-hours", type=float, default=24.0)
+    fp.add_argument("--json", action="store_true")
+    fp.set_defaults(func=cmd_followup)
+    fp = fup_sub.add_parser("check-due", help="check due follow-ups and emit REGRESSION signals on failure")
+    fp.add_argument("--json", action="store_true")
+    fp.set_defaults(func=cmd_followup)
+
+    p = sub.add_parser("ideate", help="proactive Roblox NLSpec ideation and idea challenge")
+    id_sub = p.add_subparsers(dest="ideate_cmd", required=True)
+    ip = id_sub.add_parser("game", help="generate 3 rubric-scored NLSpecs for an existing game")
+    ip.add_argument("game")
+    ip.add_argument("--live", action="store_true", help="use player_panel.ask_model proposer + critic")
+    ip.add_argument("--json", action="store_true")
+    ip.set_defaults(func=cmd_ideate)
+    ip = id_sub.add_parser("challenge", help="critique an idea and produce 3 stronger mutations")
+    ip.add_argument("idea")
+    ip.add_argument("--game")
+    ip.add_argument("--live", action="store_true", help="use player_panel.ask_model proposer + critic")
+    ip.add_argument("--json", action="store_true")
+    ip.set_defaults(func=cmd_ideate)
+    ip = id_sub.add_parser("next-game", help="propose top 3 next-game NLSpecs ready for scaffold")
+    ip.add_argument("--live", action="store_true", help="use player_panel.ask_model proposer + critic")
+    ip.add_argument("--json", action="store_true")
+    ip.set_defaults(func=cmd_ideate)
 
     p = sub.add_parser("validate", help="validate factory.json, games.json and the template")
     p.add_argument("--json", action="store_true")
