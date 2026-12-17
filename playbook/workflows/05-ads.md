@@ -43,7 +43,7 @@ A custom thumbnail is also required for Home: games with only the default one ge
 - Every character is a **blocky Roblox R6/R15 character** in all ads, thumbnails, icons and short videos, for every game, including ones whose in-game art is pixel or illustrated (owner, 15 Dec).
 - Every game: real, named IP characters and places only — anime, superheroes, fiction, memes (owner, 16 Dec, [ART-018](../../decisions/ART-018-real-ip-always.md)) — a massive variety of different recognizable IPs people love in variety games, everything on the niche's IP branding in niche games. Each with stylized fan art attached (saved under `art/references/pinterest/` with pin URL and hash). No generic, invented or public-domain stand-in characters. No 3D dice.
 - Attach: the poster, a Studio screenshot of our own character, the fan art, and a top thumbnail from the same niche for style. When matching an attached style, ask for that style and add no style adjectives.
-- One readable idea per image. Fix a good one with an edit pass instead of starting over.
+- One readable idea per image. Fix a good one with an edit pass instead of starting over; when he asks for a redo, regenerate from scratch with the old image not attached (owner, 16 Dec; [game taste](../rules/game-taste.md)).
 - Before showing or launching: full-size review, a `150px` check for icons, compare beside references (`scripts/bar_check.py`), content safety. Reject glossy plastic 3D, unreadable text, broken faces and weak framing. Never ship a weak image live.
 - Store descriptions and ad copy say "Community Server", never "Discord".
 
