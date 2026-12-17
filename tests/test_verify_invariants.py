@@ -59,8 +59,8 @@ def test_clean_synthetic_repo_passes(tmp_path):
     root = make_clean_repo(tmp_path / "repo")
     report = vi.check_all(root, skip_games=True)
     assert report["ok"] is True, report["errors"]
-    assert report["checked"] == 6
-    assert report["passed"] == 6
+    assert report["checked"] == 7
+    assert report["passed"] == 7
     assert report["failed"] == 0
     assert report["error_count"] == 0
 
@@ -147,7 +147,20 @@ def test_malformed_games_json_and_missing_explicit_game_root_fail_closed(tmp_pat
     missing_game = tmp_path / "no-such-game"
     bad_root = vi.check_all(root, game_roots=[missing_game], skip_games=False)
     assert by_id(bad_root)["roblox_deadline_audit"]["ok"] is False
+    assert by_id(bad_root)["launch_package_audit"]["ok"] is False
     assert bad_root["ok"] is False
+
+
+def test_launch_package_audit_in_verify_invariants(tmp_path):
+    root = make_clean_repo(tmp_path / "repo")
+    game = tmp_path / "broken-game"
+    (game / "src").mkdir(parents=True)
+    (game / "src" / "Main.luau").write_text("return 1\n", encoding="utf-8")
+    (game / "launch_package.json").write_text(json.dumps({"game": "broken-game"}), encoding="utf-8")
+
+    rep = vi.check_all(root, game_roots=[game], skip_games=False)
+    assert by_id(rep)["launch_package_audit"]["ok"] is False
+    assert rep["ok"] is False
 
 
 def test_broken_relative_link_fails_vault_lint(tmp_path):

@@ -38,19 +38,194 @@ pub fn discord_for(data_dir: &Path) -> Discord {
     }
 }
 
-/// `openro-rs discord <digest|preview|apply> <data-dir>`, for timers and agents on this computer.
-pub fn discord_cli(args: &[String]) -> Result<String, String> {
-    let [verb, dir] = args else {
-        return Err("usage: openro-rs discord <digest|preview|apply> <data-dir>".into());
-    };
-    let d = discord_for(Path::new(dir));
-    let steps = |s: Vec<discord::Step>| serde_json::to_string_pretty(&s).map_err(|e| e.to_string());
-    match verb.as_str() {
-        "digest" => d.digest(),
-        "preview" => steps(d.preview(&discord::blueprint())?),
-        "apply" => steps(d.apply(&discord::blueprint())?),
-        _ => Err("usage: openro-rs discord <digest|preview|apply> <data-dir>".into()),
+const DISCORD_CLI_USAGE: &str = "\
+usage:
+  openro-rs discord <digest|preview|apply|status|read-server> <data-dir>
+  openro-rs discord post <data-dir> --channel <name-or-id> [--ping <role>] [--content-file <path>]
+  openro-rs discord image <data-dir> --channel <name-or-id> --path <img-path> [--caption <text>]
+  openro-rs discord art <data-dir> --target <target> --path <img-path>";
+
+fn parse_cli_flags(rest: &[String], allowed: &[&str]) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut out = std::collections::HashMap::new();
+    let mut i = 0;
+    while i < rest.len() {
+        let flag = &rest[i];
+        if !flag.starts_with("--") || !allowed.contains(&flag.as_str()) {
+            return Err(format!("unexpected argument '{flag}'\n{DISCORD_CLI_USAGE}"));
+        }
+        let val = rest
+            .get(i + 1)
+            .ok_or_else(|| format!("missing value for {flag}\n{DISCORD_CLI_USAGE}"))?;
+        if out.insert(flag.clone(), val.clone()).is_some() {
+            return Err(format!("duplicate flag {flag}\n{DISCORD_CLI_USAGE}"));
+        }
+        i += 2;
     }
+    Ok(out)
+}
+
+fn reject_mass_mentions(text: &str, field: &str) -> Result<(), String> {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("@everyone") || lower.contains("@here") {
+        return Err(format!("{field} cannot contain @everyone or @here; use an opt-in ping role instead"));
+    }
+    Ok(())
+}
+
+fn is_snowflake(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn resolve_discord_channel_id(status: &Value, raw: &str) -> Result<String, String> {
+    let cleaned = raw.trim().trim_start_matches('#').trim();
+    if cleaned.is_empty() {
+        return Err("channel name or ID cannot be empty".into());
+    }
+    if is_snowflake(cleaned) {
+        return Ok(cleaned.to_string());
+    }
+    let key = format!("channel:{cleaned}");
+    status["managed"]
+        .get(&key)
+        .and_then(Value::as_str)
+        .filter(|s| is_snowflake(s))
+        .map(str::to_string)
+        .ok_or_else(|| format!("channel '{cleaned}' is not in managed Discord state"))
+}
+
+fn resolve_discord_channel_name(status: &Value, raw: &str) -> Result<String, String> {
+    let cleaned = raw.trim().trim_start_matches('#').trim();
+    if cleaned.is_empty() {
+        return Err("channel name or ID cannot be empty".into());
+    }
+    let managed = status["managed"].as_object();
+    if let Some(map) = managed {
+        let key = format!("channel:{cleaned}");
+        if map.contains_key(&key) {
+            return Ok(cleaned.to_string());
+        }
+        if is_snowflake(cleaned) {
+            if let Some(found) = map.iter().find_map(|(k, v)| {
+                k.strip_prefix("channel:")
+                    .filter(|_| v.as_str() == Some(cleaned))
+                    .map(str::to_string)
+            }) {
+                return Ok(found);
+            }
+        }
+    }
+    if is_snowflake(cleaned) {
+        return Err(format!("channel ID '{cleaned}' is not in managed Discord state"));
+    }
+    Ok(cleaned.to_string())
+}
+
+fn discord_cli_with_stdin(args: &[String], stdin_override: Option<&str>) -> Result<String, String> {
+    let Some(verb) = args.first().map(String::as_str) else {
+        return Err(DISCORD_CLI_USAGE.into());
+    };
+    let Some(dir) = args.get(1).map(String::as_str) else {
+        return Err(DISCORD_CLI_USAGE.into());
+    };
+    if dir.starts_with('-') || dir.trim().is_empty() {
+        return Err(DISCORD_CLI_USAGE.into());
+    }
+    let rest = &args[2..];
+    let d = discord_for(Path::new(dir));
+    let pretty = |v: &Value| serde_json::to_string_pretty(v).map_err(|e| e.to_string());
+    let steps = |s: Vec<discord::Step>| serde_json::to_string_pretty(&s).map_err(|e| e.to_string());
+    match verb {
+        "digest" => {
+            if !rest.is_empty() {
+                return Err(DISCORD_CLI_USAGE.into());
+            }
+            d.digest()
+        }
+        "preview" => {
+            if !rest.is_empty() {
+                return Err(DISCORD_CLI_USAGE.into());
+            }
+            steps(d.preview(&discord::blueprint())?)
+        }
+        "apply" => {
+            if !rest.is_empty() {
+                return Err(DISCORD_CLI_USAGE.into());
+            }
+            steps(d.apply(&discord::blueprint())?)
+        }
+        "status" => {
+            if !rest.is_empty() {
+                return Err(DISCORD_CLI_USAGE.into());
+            }
+            pretty(&d.status())
+        }
+        "read-server" => {
+            if !rest.is_empty() {
+                return Err(DISCORD_CLI_USAGE.into());
+            }
+            pretty(&d.read_server()?)
+        }
+        "post" => {
+            let flags = parse_cli_flags(rest, &["--channel", "--ping", "--content-file"])?;
+            let channel_raw = flags
+                .get("--channel")
+                .ok_or_else(|| format!("missing --channel\n{DISCORD_CLI_USAGE}"))?;
+            let ping = flags.get("--ping").map(String::as_str);
+            if let Some(role) = ping {
+                reject_mass_mentions(role, "--ping")?;
+            }
+            let content = match flags.get("--content-file") {
+                Some(path) => std::fs::read_to_string(path)
+                    .map_err(|e| format!("read content file {path}: {e}"))?,
+                None => match stdin_override {
+                    Some(s) => s.to_string(),
+                    None => {
+                        let mut buf = String::new();
+                        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)
+                            .map_err(|e| format!("read stdin: {e}"))?;
+                        buf
+                    }
+                },
+            };
+            if content.trim().is_empty() {
+                return Err("the message is empty".into());
+            }
+            reject_mass_mentions(&content, "message content")?;
+            let st = d.status();
+            let channel_id = resolve_discord_channel_id(&st, channel_raw)?;
+            pretty(&d.post_message(&channel_id, &content, ping)?)
+        }
+        "image" => {
+            let flags = parse_cli_flags(rest, &["--channel", "--path", "--caption"])?;
+            let channel_raw = flags
+                .get("--channel")
+                .ok_or_else(|| format!("missing --channel\n{DISCORD_CLI_USAGE}"))?;
+            let path = flags
+                .get("--path")
+                .ok_or_else(|| format!("missing --path\n{DISCORD_CLI_USAGE}"))?;
+            let caption = flags.get("--caption").map(String::as_str).unwrap_or("");
+            reject_mass_mentions(caption, "--caption")?;
+            let st = d.status();
+            let channel_name = resolve_discord_channel_name(&st, channel_raw)?;
+            pretty(&d.post_image(&channel_name, path, caption)?)
+        }
+        "art" => {
+            let flags = parse_cli_flags(rest, &["--target", "--path"])?;
+            let target = flags
+                .get("--target")
+                .ok_or_else(|| format!("missing --target\n{DISCORD_CLI_USAGE}"))?;
+            let path = flags
+                .get("--path")
+                .ok_or_else(|| format!("missing --path\n{DISCORD_CLI_USAGE}"))?;
+            pretty(&d.set_art(target, path)?)
+        }
+        _ => Err(DISCORD_CLI_USAGE.into()),
+    }
+}
+
+/// `openro-rs discord <digest|preview|apply|status|read-server|post|image|art> <data-dir> [flags]`
+pub fn discord_cli(args: &[String]) -> Result<String, String> {
+    discord_cli_with_stdin(args, None)
 }
 
 /// The Discord address to use instead of the real API: only a local test server.
@@ -491,5 +666,41 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
             }
         }
         _ => Reply::err("404 Not Found", "unknown ads route"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discord_cli_helpers_validate_flags_channels_and_mass_mentions() {
+        let status = json!({
+            "managed": {
+                "channel:announcements": "1579312014138806294",
+                "channel:codes": "1579239935406383264"
+            }
+        });
+        assert_eq!(resolve_discord_channel_id(&status, "#announcements").unwrap(), "1579312014138806294");
+        assert_eq!(resolve_discord_channel_id(&status, "1579239935406383264").unwrap(), "1579239935406383264");
+        assert!(resolve_discord_channel_id(&status, "unknown-room").is_err());
+
+        assert_eq!(resolve_discord_channel_name(&status, "1579239935406383264").unwrap(), "codes");
+        assert_eq!(resolve_discord_channel_name(&status, "#announcements").unwrap(), "announcements");
+        assert!(resolve_discord_channel_name(&status, "999999999999999999").is_err());
+
+        assert!(reject_mass_mentions("Hello @everyone!", "message content").is_err());
+        assert!(reject_mass_mentions("ping @HeRe", "message content").is_err());
+        assert!(reject_mass_mentions("New holiday code!", "message content").is_ok());
+
+        let args = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let err = discord_cli_with_stdin(&args(&["post", "/tmp/does-not-matter", "--channel", "codes"]), Some("claim @everyone")).unwrap_err();
+        assert!(err.contains("@everyone"), "{err}");
+        let err = discord_cli_with_stdin(&args(&["post", "/tmp/does-not-matter", "--channel", "codes", "--ping", "@here"]), Some("ok")).unwrap_err();
+        assert!(err.contains("@here"), "{err}");
+        let err = discord_cli_with_stdin(&args(&["image", "/tmp/does-not-matter", "--channel", "codes", "--path", "a.png", "--caption", "look @everyone"]), None).unwrap_err();
+        assert!(err.contains("@everyone"), "{err}");
+        let err = discord_cli_with_stdin(&args(&["status"]), None).unwrap_err();
+        assert!(err.contains("usage:"), "{err}");
     }
 }

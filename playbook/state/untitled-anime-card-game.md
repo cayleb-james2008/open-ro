@@ -1,7 +1,7 @@
 ---
 type: state
 status: active
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Untitled Anime Card Game
@@ -23,6 +23,16 @@ updated: 2026-12-16
   - Bot: Tyche, connected (app on port 18960); server setup complete (14 Dec preview: nothing to change).
   - Player reports: `~/Work/scratch/openro-games/reports/card.md` (`openro-rs discord digest <data-dir>`; bug and idea forums only, no names).
 - Gameplay video (file, date recorded, upload status, review status): none uploaded. Studio captures exist in `verify/captures/`; a real recording is still needed, because stills are not footage.
+- **2026-12-17 v81 LIVE** (`03cf227`, build `sha256: 841b9e316e5e7c...`, `live_diff --version 81`: `234 scripts the same, 0 differ`; follow-up `fup-untitled-anime-card-game-v81` scheduled `2026-12-18T22:56:30+00:00`):
+  - **Winter Solstice / Christmas Update 1**: Retired Crimson Veil (`Events.CURSED_SHIBUYA active=false, retired=true`) while keeping legacy `cursedEnergy`/`shibuyaPity`/14 JJK cards backwards-compatible. Added 8 limited Christmas Anime Cards (`ChatGPT ImageGen` ONLY, C2PA-verified), 3 Winter Potions + 3 Winter Relics, snow snowfall ambience & Winter backdrop FX.
+  - **New Mode (`Frost Gauntlet`)**: Push-your-luck endless winter wave tower with 12 Frost Boons and `1.0x–5.0x` Cash-Out Chest (`tests/test_frost_gauntlet.luau` 265 assertions PASS).
+  - **Visual UI Overhaul & Quality Gate**: Fixed `AnimatedCounter` `1920x1080` clipping, Desktop World-1 `MoreNavPanel` routing, Quests overlap, and `studio_verify.py` `DraftUnlockModal` timing. `verify.sh` 12/12 PASS (75/75 suites), `studio_verify.py` 46/46 PASS (`failures: []`), `roblox_cloud.py test` 123/123 `1 of 1 passed`, Cold Sentinel `verifier-uacg` PASS, calibrated `game_quality_audit` `9.45/10` (`10/11` pillars).
+  - **Store Page, Video, Ads & Discord**:
+    - Creator Hub listing updated live: title `[🎄 CHRISTMAS] Untitled Anime Card Game`, Christmas description with `XMAS2026`/`SNOWFALL`/`HOLIDAYLUCK`/`WINTERRAID`, Christmas 512x512 icon saved (`icon_christmas_2026.png`), 2 Christmas poster thumbnails added (`10/10` Detail Page, `4/4` Home Page). (`roblox_listing.py` applied text/API flags and noted group-only icon/thumb API limit on `creatorType == "User"`.)
+    - Creator Hub Videos (`Place 112916648108736`): existing approved video `109600012429367` active; `0 of 3` monthly uploads left until **Jan 8, 2027, 7:30 AM**. Silent Update 1 preview `out/ads/uacg_christmas_preview_16x9.mp4` (`1920x1080` 60fps, `47.78` unique FPS, `12.2 MB`) staged for Jan 8.
+    - Ads Manager (`Chrono_H3X` & `HarmonyGames`): prior `UACG_Launch_Plays_Dec9` completed (`3.80 Ad Credit`, `26,314` impressions, `2.3%` CTR, `617` clicks, `79` plays, `9.0h` playtime, `6.8m` avg session). Currently **`0.00` Ad Credit balance** on both personal & group accounts (`We couldn't find a Roblox Wallet`). Owner (2026-12-17) keeps even-spend strategy on Update 1 (scratched 500 Robux demo tier) with a 1,000 Robux cap once credits are funded; 6 fresh `2+2+2` ads staged in `assets/store/ads_222/` and 3 ready-to-post 9:16 TikTok/Reels masters staged in `out/ads/`.
+    - Live `Tyche` Discord (`1579225077352894464`): updated `banner:codes` (`discord_christmas_banner.png`), posted announcements (`Update Ping` + Wed/Sat event surge), `update-log`, and `codes` (`Code Ping`) with zero `@everyone`/`@here`.
+
 - Shipped (date, what): **v79 LIVE 2026-12-16** (verified identical to a933081): AUTO keeps fighting when SKIP is on (live before: AUTO showed ON but stopped after one fight). v78 the same night: levelled sounds, retried analytics, pass free trials never saved, a pending purchase confirmed before it is granted, small-phone layout fixes. Older versions: [history](history/untitled-anime-card-game.md).
 - Open (16 Dec): (1) in Studio the first press on a Cards panel button (Lock, Equip) after picking a card is sometimes ignored until the pointer leaves and returns; not confirmed on a device. (2) card-screen flow checks count grid cells, but the grid now shows 24 per page: compare inventory totals instead. (3) squad power can read 10x an enemy's while the win estimate says you lose (World 2 boss). (4) the full screen check takes about 65 minutes per release.
 - Lessons (what failed, why, fix):
@@ -50,3 +60,4 @@ updated: 2026-12-16
 - 2026-12-16 version 78 (ceb1d2d): used player panel 4/4 (build fdbc6782), 68 unit suites, full Studio screen run of the same game files (205 of 206; the one miss was the checker reading a see-through glow as solid, re-run here); battle automation checks fail the same way on the live build; added to the playbook: late-game data on small phones found layout bugs no new-player playtest shows; flow checks need updating
 - 2026-12-16 version 79 (a933081): used live AUTO with SKIP probe (stalled after one fight before, seven fights after), 68 unit suites, battle screens at phone and desktop; card-screen flow checks still fail on counts and a first-press quirk; added to the playbook: record what the screen says before calling a failing check stale: one of these hid a real stall
 - 2026-12-16 version 80 (1d79038): used 23, 24, 35-release, verifier; added to the playbook: check a cold-review "close the popup then claim" path for every claim button; Studio pass-offer captures must clear the tester's owned passes (VerifySeed "wall"), because the creator account owns them and the offer hides.
+- 2026-12-17 version 81 (03cf227): Winter Solstice + Frost Gauntlet + Visual UI Overhaul live; Creator Hub icon/thumbs & live Tyche Discord updated; added to the playbook: `roblox_listing.py` icon/thumb Open Cloud upload only handles `creatorType == "Group"` right now so user-owned games (`Chrono_H3X`) upload media via Creator Hub background browser tab.

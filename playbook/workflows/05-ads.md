@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Ads and store art
@@ -45,6 +45,7 @@ A custom thumbnail is also required for Home: games with only the default one ge
 - Attach: the poster, a Studio screenshot of our own character, the fan art, and a top thumbnail from the same niche for style. When matching an attached style, ask for that style and add no style adjectives.
 - One readable idea per image. Fix a good one with an edit pass instead of starting over; when he asks for a redo, regenerate from scratch with the old image not attached (owner, 16 Dec; [game taste](../rules/game-taste.md)).
 - Before showing or launching: full-size review, a `150px` check for icons, compare beside references (`scripts/bar_check.py`), content safety. Reject glossy plastic 3D, unreadable text, broken faces and weak framing. Never ship a weak image live.
+- Validate the full launch package before release or live-ops spend: `python3 scripts/launch_package_gate.py audit --game-root <game> --json` (checks `512x512` icon, `6` `2+2+2` `1920x1080` graphics, `150px` legibility, `scripts/poster_dedupe_check.py` compliance, content-safety receipts, numeric claim truth, `scripts/gameplay_video.py` `>= 18` unique FPS / `<= 30 MB` silent preview, and `listing.json` `iconTest` + `homeThumbnails`). For batch image generation, route through `scripts/nb_batch_adapter.py` (ChatGPT primary, Nano Banana 3 batch queue fallback with manifest tracking).
 - Store descriptions and ad copy say "Community Server", never "Discord".
 
 ## Video and pacing

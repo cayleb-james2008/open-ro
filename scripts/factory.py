@@ -219,8 +219,8 @@ def source_id(repo: Path, game: dict, manifest: dict) -> str:
     return factory_gates.source_id(repo, game, manifest, root=ROOT)
 
 
-def gate_plan(manifest: dict, scope: str, key: str, repo: Path | None, game: dict) -> list:
-    return factory_gates.gate_plan(manifest, scope, key, repo, game, root=ROOT)
+def gate_plan(manifest: dict, scope: str, key: str, repo: Path | None, game: dict, *, stage: str | None = None) -> list:
+    return factory_gates.gate_plan(manifest, scope, key, repo, game, root=ROOT, stage=stage)
 
 
 def execute_gate(job, cwd: Path | None = None, timeout: int = GATE_TIMEOUT) -> dict:
@@ -232,10 +232,11 @@ def read_latest_gate(key: str) -> dict | None:
 
 
 def run_gate_set(manifest: dict, *, scope: str, key: str, repo_dir: Path | None,
-                 full_checks: list[str] | None = None, write: bool = True, game: dict | None = None) -> dict:
+                 full_checks: list[str] | None = None, write: bool = True, game: dict | None = None,
+                 stage: str | None = None) -> dict:
     return factory_gates.run_gate_set(
         manifest, scope=scope, key=key, repo_dir=repo_dir, full_checks=full_checks,
-        write=write, game=game, root=ROOT, home=HOME, write_fn=atomic_write,
+        write=write, game=game, root=ROOT, home=HOME, write_fn=atomic_write, stage=stage,
     )
 
 
@@ -646,7 +647,11 @@ def assess_game(manifest: dict, key: str, entry: dict) -> dict:
     elif not evidence["gate"]["ok"] and not evidence["gate"]["quality_only"]:
         failed = evidence["gate"]["failed"]
         details = evidence["gate"]["details"]
-        stage = "art" if "audio_suite" in failed or "release_parity" in failed else "verify"
+        stage = (
+            "live-ops" if "launch_package" in failed
+            else "art" if "audio_suite" in failed or "release_parity" in failed
+            else "verify"
+        )
         reason = "Fix " + ", ".join(failed) + (f": {details[0]}" if details else "")
         reason += f"; rerun python3 scripts/factory.py gate {key} --full"
     elif not entry.get("checks") or not entry.get("build"):
@@ -1285,9 +1290,11 @@ def cmd_gate(args: argparse.Namespace) -> int:
         checks = entry.get("checks") if args.full else None
         if args.full and not checks:
             die(f"{args.game} has no checks listed in playbook/games.json")
-        report = run_gate_set(manifest, scope="game", key=args.game, repo_dir=repo, full_checks=checks, game=entry)
+        stage = getattr(args, "stage", None)
+        report = run_gate_set(manifest, scope="game", key=args.game, repo_dir=repo, full_checks=checks, game=entry,
+                              write=not stage, stage=stage)
     else:
-        report = run_gate_set(manifest, scope="repo", key="pack", repo_dir=None)
+        report = run_gate_set(manifest, scope="repo", key="pack", repo_dir=None, stage=getattr(args, "stage", None))
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -1361,6 +1368,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("gate", help="run the deterministic gate stack (no game = pack gates)")
     p.add_argument("game", nargs="?")
+    p.add_argument("--stage", help="filter gates to one factory stage (e.g. live-ops)")
     p.add_argument("--full", action="store_true", help="also run the game's own checks from playbook/games.json")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_gate)

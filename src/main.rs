@@ -108,7 +108,7 @@ fn main() {
              Usage: openro-rs [OPTIONS]\n       \
              openro-rs watch-map --input <bundle.json> [--out-json <file>] [--out-md <file>] [--out-dir <dir>]\n       \
              openro-rs pixel-render --spec <spec.json> --out-dir <rel> [--mode pixelspec|rig|fx|autotile|parallax|svg|layout|ambient] [--scale 4..8]\n       \
-             openro-rs discord <digest|preview|apply> <data-dir>\n       \
+             openro-rs discord <digest|preview|apply|status|read-server|post|image|art> <data-dir> [flags]\n       \
              openro-rs pixel-slice --sheet <raw-4x2.png> --out-dir <rel> [--rows 2] [--cols 4] [--key-color auto|green|magenta] [--scale 4..8]\n\n\
              Options:\n  \
              --port <PORT>         Listen port (default: $OPENRO_PORT or 8077)\n  \

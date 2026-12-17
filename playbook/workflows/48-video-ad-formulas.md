@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Video ad formulas: In This Town, luck number, ranking moments
@@ -22,6 +22,7 @@ Three more "In this town" shorts by the same channel, measured the same way and 
 ## Ground rules (every ad)
 - **Real values only.** Every number on screen (luck, odds, counts, prices) comes from the game's own output, recorded in the real build. No invented player counts, milestones, timers or earnings.
 - **Story ads (A) live in their own town**, built in the game's blocky style: no game HUD, prompts, signs or nameplates in any frame. The cast is the game's own characters and one of its creatures as the monster. Never a franchise character, and never generated art or video of one.
+- **NO crude Blender primitive cube rigs (hard ban):** Never build `"In This Town"` Roblox characters as Blender box/cube primitives (`square eyes`, boxy primitive limbs) or cards/props as blank white rectangles. Story ads MUST use **Roblox Studio R6 `HumanoidDescription` avatars (`Players:CreateHumanoidModelFromDescriptionAsync`) + real textured card/item decals (`Decal` / `SurfaceGui` `ImageLabel`)** via `scripts/story_stage/` (`templates.luau`, `town.luau`, `director.luau`) or `town-story-engine` real Roblox catalog rigs ([12](12-short-form-and-attribution.md)).
 - **Gameplay ads (B, C) are real captures** with the game's own HUD. Use the launch build, so everything shown is in the game today.
 - **Frame it as the update**, not a release, when it is one (for the December 2026 game: "Christmas Update").
 - **Music is original or royalty free**, with the licence written into the run report. The commercial track under the luck short was identified (Shazam: "MONTAGEM URANIUM (Slowed)" by ZAYLO). It is not reproduced: same tempo and key, own arrangement.
@@ -48,7 +49,7 @@ Three more "In this town" shorts by the same channel, measured the same way and 
 
 **Camera and cut language.** One subject per shot. Close-ups on faces and objects, a low angle for the monster, wide establishing shots only at the start of a scene. A slow push-in of about 3.5% over each shot keeps stills alive. Night scenes are dark but readable.
 
-**Our adaptation.** Capture in Studio from a purpose-built town (street, houses, fences, lamps, big tree, hills, falling snow) with the real characters and one creature as the monster, then cut at the narration's word times (the shot list is generated from the aligned words, so each cut lands on its phrase). Local, free parts: Kokoro-82M narration (Apache-2.0, blended young voice), WhisperX word alignment on CPU. Bed: Carol of the Bells (public domain) as music box and pad at 123 BPM E minor. Light effects on beats (door, steps, thump, growl). The monster must be a creature from the game, and the plot must be relevant to the game (here: presents fall from the sky, the Kraken Emperor wants someone to open them with).
+**Our adaptation.** Capture in Studio from a purpose-built town (`scripts/story_stage/town.luau`: street, houses, fences, lamps, big tree, hills, falling snow) with real Roblox R6 `HumanoidDescription` characters + `FacePlate` expressions + textured card/item decals (`scripts/story_stage/templates.luau`, `director.luau`), then cut at the narration's word times (the shot list is generated from the aligned words, so each cut lands on its phrase). Local, free parts: Kokoro-82M narration (Apache-2.0, blended young voice), WhisperX word alignment on CPU. Bed: Carol of the Bells (public domain) as music box and pad at 123 BPM E minor. Light effects on beats (door, steps, thump, growl). The monster must be a creature or boss from the game, and the plot must be relevant to the game.
 
 ## B. Luck-number short (the "58,320,000 Luck" format)
 Layout: 1080x1920; the 16:9 gameplay sits in a **band at y 340 to 1580** (1080x1240); above and below it the same footage, zoomed and blurred. No text of its own: all numbers are the game's.
@@ -80,15 +81,17 @@ Moments are the game's own big-win screens, each 10 to 25 s in the original, ord
 **Our adaptation** (33 s): four real moments of the Christmas build, each introduced by a "Bro got ..." line: the golden Christmas gift shot in the village, a Titan pack, the impossible luck counter, the Secret creature. Shorter than the original because every moment is already a tight clip.
 
 ## Run it (one command)
-Everything is built in a run folder (scratch: `~/Work/scratch/iter-1216/ads/`). `scripts/make_ads.sh` renders the four 9:16 masters plus a 16:9 preview from the newest recordings; `scripts/make_ads.sh --capture` first rebuilds the recording places from the launch code (`main`), records both sets in Studio seat 2 and then renders. Studio: one job at a time, short and scripted; capture hooks live only in the generated recording place, never in the game repo.
-1. Narration and shot list: `story/*.json` through `narrate.py`, `align.py` (word times) and `storyboard.py` (shots on the words).
-2. Capture: story shots from the stage scripts (town, cast, camera director), gameplay from event-anchored cut lists (`cuts.py`), so a fresh recording re-cuts itself.
-3. Render: `render.py` (compositor, captions, layouts), `render_story.py`, `make_luck.py`, `make_rank.py`; sound from `music.py`, `sfx.py`, `mix.py` (loudness -14 for stories, about -9 for the luck short).
-4. QC: `qc.py` (size, length, fps, loudness), contact sheets per ad, side by side with the reference at the same instants.
-5. Cold judge: a fresh reviewer gets only the ask, the sheets and the beat table; fix the biggest gaps; log the round.
+Use the parameterized generator `scripts/video_ad_studio.py` driven by a per-game `ads.json` manifest (no game-specific paths or titles hardcoded):
+1. Initialize & validate config: `python3 scripts/video_ad_studio.py init-config --game <slug> --title "<Game Title>" --out ads.json` and `python3 scripts/video_ad_studio.py validate --config ads.json --check-files`.
+2. Render all 3 vertical formats + the silent 16:9 Roblox Home gameplay preview: `python3 scripts/video_ad_studio.py render --config ads.json [--only all|story|luck|ranking|preview]`.
+3. QC & launch-kit check: `python3 scripts/video_ad_studio.py qc out/*.mp4 --json`, verify the 16:9 preview with `scripts/gameplay_video.py`, and run `python3 scripts/launch_package_gate.py audit --game-root <game> --json`.
+4. Cold judge: a fresh reviewer gets only the ask, the contact sheets, and the beat table; fix the biggest gaps; log the round.
+
+*(Legacy scratch reference: `~/Work/scratch/iter-1216/ads/` held the initial prototype scripts `make_ads.sh`, `render.py`, `cuts.py`, `make_luck.py`, `make_rank.py`, `render_story.py`, `wide.py` before promotion to `scripts/video_ad_studio.py`.)*
 
 ## Checks before any ad goes anywhere
 - [ ] Beat table of the ad matches the format above (hook line, caption look, shot length, twist or tier order).
+- [ ] Story ads use Roblox Studio R6 `HumanoidDescription` avatars (`scripts/story_stage/`) or `town-story-engine` catalog rigs + real textured card/item decals (zero crude Blender cube rigs or blank white rectangles).
 - [ ] Side-by-side sheet against the reference exists and was judged by someone who did not make it.
 - [ ] Every number on screen can be found in the capture's event log.
 - [ ] No game HUD in story frames; only the game's own characters and creatures; no franchise character.

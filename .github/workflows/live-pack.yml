@@ -37,6 +37,8 @@ jobs:
       - name: Validate playbook pack integrity
         run: python3 scripts/validate_pack.py
       - run: python3 scripts/vault_lint.py
+      - name: Verify repo invariants (pack, vault, spine, ceiling, machine paths)
+        run: python3 scripts/verify_invariants.py --skip-games
       - name: Install the scripts' Python packages and ffmpeg
         run: |
           python3 -m venv .venv
@@ -62,3 +64,6 @@ jobs:
         run: |
           .venv/bin/python scripts/gameplay_video.py --help >/dev/null
           .venv/bin/python scripts/anime_art_forge.py --help >/dev/null
+          .venv/bin/python scripts/video_ad_studio.py --help >/dev/null
+          .venv/bin/python scripts/launch_package_gate.py --help >/dev/null
+          .venv/bin/python scripts/nb_batch_adapter.py --help >/dev/null

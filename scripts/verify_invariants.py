@@ -33,6 +33,10 @@ if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
 try:
+    import launch_package_gate as lpg
+except ImportError:  # pragma: no cover - module ships beside this file
+    lpg = None
+try:
     import roblox_deadline_audit as rda
 except ImportError:  # pragma: no cover - module ships beside this file
     rda = None
@@ -202,6 +206,52 @@ def _check_roblox_deadline_audit(root: Path, game_roots, skip_games: bool) -> di
                   skipped=missing)
 
 
+def _check_launch_package_audit(root: Path, game_roots, skip_games: bool) -> dict:
+    if lpg is None:
+        return _check("launch_package_audit", ["launch_package_gate module is unavailable"], skipped=[])
+    if skip_games:
+        return _check("launch_package_audit", [], "skipped (--skip-games)", skipped=[])
+    if game_roots is None:
+        games_json = root / "playbook" / "games.json"
+        if games_json.is_file():
+            if rda is None:
+                return _check("launch_package_audit", ["roblox_deadline_audit module is unavailable"], skipped=[])
+            try:
+                resolved = rda.active_game_roots(games_json)
+            except (OSError, ValueError, json.JSONDecodeError) as error:
+                return _check(
+                    "launch_package_audit",
+                    [f"cannot read {games_json.relative_to(root).as_posix()}: {error}"],
+                    skipped=[],
+                )
+        else:
+            resolved = []
+        existing = [p for p in resolved if p.is_dir()]
+        opted_in = [p for p in existing if lpg.has_launch_manifest(p)]
+        not_opted = [str(p) for p in existing if not lpg.has_launch_manifest(p)]
+        if not opted_in:
+            return _check("launch_package_audit", [],
+                          "no launch_package.json manifests on disk (all skipped)", skipped=not_opted)
+        problems: list[str] = []
+        for gdir in opted_in:
+            rep = lpg.audit_launch_package(gdir)
+            if not rep.get("ok"):
+                problems.extend(f"{gdir.name}: {err}" for err in rep.get("errors", []))
+        return _check("launch_package_audit", problems,
+                      f"audited {len(opted_in)} launch package(s)", skipped=not_opted)
+
+    resolved = [Path(p) for p in game_roots]
+    if not resolved:
+        return _check("launch_package_audit", [], "no explicit game roots supplied", skipped=[])
+    problems = []
+    for gdir in resolved:
+        rep = lpg.audit_launch_package(gdir)
+        if not rep.get("ok"):
+            problems.extend(f"{gdir.name}: {err}" for err in rep.get("errors", []))
+    return _check("launch_package_audit", problems,
+                  f"audited {len(resolved)} explicit launch package(s)", skipped=[])
+
+
 def check_all(root: Path, game_roots: list[Path] | None = None,
               skip_games: bool = False) -> dict:
     root = Path(root)
@@ -212,6 +262,7 @@ def check_all(root: Path, game_roots: list[Path] | None = None,
         _check_factory_line_ceiling(root),
         _check_no_machine_home_paths(root),
         _check_roblox_deadline_audit(root, game_roots, skip_games),
+        _check_launch_package_audit(root, game_roots, skip_games),
     ]
     errors = [f"[{c['id']}] {p}" for c in checks for p in c["problems"]]
     passed = sum(1 for c in checks if c["ok"])

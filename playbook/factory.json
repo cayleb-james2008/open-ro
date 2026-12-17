@@ -252,7 +252,8 @@
         "aura_textures.py",
         "official_rig.py",
         "roblox_art_test.py",
-        "roblox_mesh_export.py"
+        "roblox_mesh_export.py",
+        "nb_batch_adapter.py"
       ],
       "gates": [
         "audio_suite",
@@ -299,6 +300,7 @@
       ],
       "scripts": [
         "escaped_defect_audit.py",
+        "game_quality_audit.py",
         "luau_slop_audit.py",
         "test_suite_meta_audit.py",
         "verify_captures.py",
@@ -440,9 +442,13 @@
         "goal_report.py",
         "factory_metrics.py",
         "roblox_analytics.py",
-        "roblox_analytics_key.py"
+        "roblox_analytics_key.py",
+        "video_ad_studio.py",
+        "launch_package_gate.py"
       ],
-      "gates": [],
+      "gates": [
+        "launch_package"
+      ],
       "evidence": [
         "state/<game>.md updated numbers (CTR, bounce, D1/D7, session length)",
         "ads and thumbnails passing scripts/poster_dedupe_check.py",
@@ -655,6 +661,26 @@
       ],
       "blocking": true,
       "note": "2027 Roblox API deadlines: GetProductInfoAsync ProductId (2027-01-21), client cross-player PlayerOwnsBundleAsync (2027-01-15), client Character:Destroy (2027-01-12)."
+    },
+    {
+      "id": "launch_package",
+      "title": "Launch package and 2+2+2 ads gate",
+      "scope": "game",
+      "when": [
+        "launch_package.json",
+        ".openro/launch-package.json",
+        "art/store/launch_package.json"
+      ],
+      "command": [
+        "python3",
+        "scripts/launch_package_gate.py",
+        "audit",
+        "--game-root",
+        "{game_dir}",
+        "--json"
+      ],
+      "blocking": true,
+      "note": "Validates 512x512 icon, 6 2+2+2 ad graphics, 150px legibility, poster dedupe, content-safety receipts, numeric claim truth, >=18 unique FPS <=30MB gameplay video, and listing iconTest/homeThumbnails."
     }
   ],
   "templates": {

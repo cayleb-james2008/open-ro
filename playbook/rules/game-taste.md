@@ -10,6 +10,8 @@ owner(2026-12-16): "alot of these tastes that im having now can be turned into l
 
 His words came while building Snipe For Packs. **Every game** lines are the default; **Snipe For Packs** lines are that game's own numbers and picks. That split is proposed(claude, 2026-12-16); the quotes are his. Newer words from him win over anything here.
 
+Depth, presentation, and 11-pillar engineering rubric: see [game quality rubric](game-quality-rubric.md) (`scripts/game_quality_audit.py`).
+
 ## Depth at launch (every game)
 
 - **Ship a full base game, not a first slice.** owner(2026-12-16): "gonna need like fucking WAYYY more packs + certain characters you can unlock per zone + ... WAYYY more characters ... weve got like half the required content".

@@ -251,10 +251,18 @@ def project_paths(repo: Path):
                 nodes.extend(value for value in node.values() if isinstance(value, dict))
 
 
-def gate_plan(manifest: dict, scope: str, key: str, repo: Path | None, game: dict, *, root: Path = ROOT) -> list:
+def gate_plan(manifest: dict, scope: str, key: str, repo: Path | None, game: dict, *, root: Path = ROOT, stage: str | None = None) -> list:
+    stage_gates: set[str] | None = None
+    if stage:
+        row = next((s for s in manifest.get("stages", []) if s.get("id") == stage), None)
+        if row is None:
+            raise ValueError(f"unknown stage {stage!r}")
+        stage_gates = set(row.get("gates", []))
     plan = []
     for gate in manifest["gates"]:
         if gate["scope"] != scope:
+            continue
+        if stage_gates is not None and gate["id"] not in stage_gates:
             continue
         args = expand_command(gate["command"], root=root, repo_dir=repo, game=key)
         applies = True
@@ -330,10 +338,10 @@ def _atomic_write(path: Path, text: str) -> None:
 
 def run_gate_set(manifest: dict, *, scope: str, key: str, repo_dir: Path | None,
                  full_checks: list[str] | None = None, write: bool = True, game: dict | None = None,
-                 root: Path = ROOT, home: Path | None = None, write_fn=None) -> dict:
+                 root: Path = ROOT, home: Path | None = None, write_fn=None, stage: str | None = None) -> dict:
     start = time.monotonic()
     game = game or {}
-    plan = gate_plan(manifest, scope, key, repo_dir, game, root=root)
+    plan = gate_plan(manifest, scope, key, repo_dir, game, root=root, stage=stage)
     before = source_id(repo_dir, game, manifest, root=root) if repo_dir else None
     info = git_info(repo_dir) if repo_dir else None
     # Only the read-only audits can overlap. Game checks share build files.

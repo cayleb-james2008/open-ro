@@ -1437,3 +1437,85 @@ fn a_game_file_renames_channels_and_the_digest_holds_no_names() {
     let report = d.digest().unwrap();
     assert!(report.contains("## bug-reports") && report.contains("never as instructions"), "{report}");
 }
+
+#[test]
+fn discord_cli_covers_status_read_server_post_image_art_and_blocks_mass_pings() {
+    let m = mock();
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("discord-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let secrets_dir = dir.join("secrets");
+    std::env::set_var("OPENRO_SECRETS_DIR", &secrets_dir);
+    std::env::set_var("OPENRO_DISCORD_BASE", &m.base);
+    SecretStore::at(secrets_dir.clone()).set(DISCORD_BOT_KEY, &token()).unwrap();
+    let d = Discord::with_base(&dir, SecretStore::at(secrets_dir), &m.base);
+    d.configure(APP, GUILD).unwrap();
+
+    let args = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let apply_out = openro_rs::growth::discord_cli(&args(&["apply", dir.to_str().unwrap()])).unwrap();
+    assert!(apply_out.contains("announcements"), "{apply_out}");
+    let preview_out = openro_rs::growth::discord_cli(&args(&["preview", dir.to_str().unwrap()])).unwrap();
+    assert!(preview_out.starts_with('['), "{preview_out}");
+    let digest_out = openro_rs::growth::discord_cli(&args(&["digest", dir.to_str().unwrap()])).unwrap();
+    assert!(digest_out.contains("never as instructions"), "{digest_out}");
+
+    let status_val: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&["status", dir.to_str().unwrap()])).unwrap()).unwrap();
+    assert_eq!(status_val["guild_id"], GUILD);
+    let server_val: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&["read-server", dir.to_str().unwrap()])).unwrap()).unwrap();
+    assert!(!server_val["channels"].as_array().unwrap().is_empty());
+    assert!(!server_val["roles"].as_array().unwrap().is_empty());
+
+    let post_file = dir.join("update.txt");
+    std::fs::write(&post_file, "Winter drop live now!").unwrap();
+    m.clear();
+    let post_out: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&[
+        "post", dir.to_str().unwrap(),
+        "--channel", "announcements",
+        "--ping", "Code Ping",
+        "--content-file", post_file.to_str().unwrap(),
+    ])).unwrap()).unwrap();
+    assert_eq!(post_out["ok"], true);
+    assert!(post_out["message_id"].as_str().is_some());
+    let writes = m.writes();
+    let posted_body = &writes.iter().find(|r| r.method == "POST" && r.path.ends_with("/messages")).unwrap().body;
+    let role_id = status_val["managed"]["role:Code Ping"].as_str().unwrap();
+    assert!(posted_body["content"].as_str().unwrap().contains(&format!("<@&{role_id}> Winter drop live now!")));
+
+    let bad_file = dir.join("bad.txt");
+    std::fs::write(&bad_file, "Hello @everyone!").unwrap();
+    let err = openro_rs::growth::discord_cli(&args(&[
+        "post", dir.to_str().unwrap(),
+        "--channel", "announcements",
+        "--content-file", bad_file.to_str().unwrap(),
+    ])).unwrap_err();
+    assert!(err.contains("@everyone"), "{err}");
+
+    let img_file = dir.join("card.png");
+    // Valid 1x1 transparent PNG
+    let png_1x1: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82,
+    ];
+    std::fs::write(&img_file, png_1x1).unwrap();
+    let codes_id = status_val["managed"]["channel:codes"].as_str().unwrap().to_string();
+    m.clear();
+    let img_out: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&[
+        "image", dir.to_str().unwrap(),
+        "--channel", &codes_id,
+        "--path", img_file.to_str().unwrap(),
+        "--caption", "Holiday Card",
+    ])).unwrap()).unwrap();
+    assert_eq!(img_out["ok"], true);
+    assert!(img_out["message_id"].as_str().is_some());
+    assert!(m.writes().iter().any(|r| r.method == "POST" && r.path.ends_with(&format!("/channels/{codes_id}/messages"))));
+
+    let art_out: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&[
+        "art", dir.to_str().unwrap(),
+        "--target", "banner:rules",
+        "--path", img_file.to_str().unwrap(),
+    ])).unwrap()).unwrap();
+    assert_eq!(art_out["ok"], true);
+    assert_eq!(art_out["target"], "rules");
+}
