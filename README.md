@@ -1,8 +1,8 @@
 # <img src="docs/logo.svg" alt="" width="28" height="28" align="absmiddle" /> Open-Ro
 
-**Workflows, skills and scripts that let a coding agent make and grow Roblox games.**
+**Workflows, skills and scripts that let a coding agent make and grow Roblox games.** Work in progress.
 
-[start here](Home.md) &nbsp;·&nbsp; [playbook](playbook/PLAYBOOK.md) &nbsp;·&nbsp; [skills](skills/openro-quality/) &nbsp;·&nbsp; [checks](playbook/checks/README.md) &nbsp;·&nbsp; [website](https://cayleb-james2008.github.io/open-ro/) &nbsp;·&nbsp; MIT
+[start here](Home.md) &nbsp;·&nbsp; [playbook](playbook/PLAYBOOK.md) &nbsp;·&nbsp; [skills](skills/openro-quality/) &nbsp;·&nbsp; [checks](playbook/checks/README.md) &nbsp;·&nbsp; MIT
 
 Open-Ro is a playbook you hand to your own agent. Each method is written down as a note, and many come with code that does the work or checks it. The folder is also an [Obsidian](https://obsidian.md) vault, so you can read and edit it as linked notes.
 
