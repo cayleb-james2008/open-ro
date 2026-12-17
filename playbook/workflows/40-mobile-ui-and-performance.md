@@ -14,6 +14,7 @@ Design at 844x390 first, then 1920x1080.
 - Keep the thumbstick (bottom left) and jump button (bottom right) clear; respect the top bar and safe areas.
 - Thumb-sized buttons, readable text, one job per screen, everything else behind a tap. Layout and readability floors: [13](13-ui-taste-and-presets.md).
 - Every action works by touch; hotkeys are extra. Scale with layout objects, not fixed pixels.
+- Map action slots deliberately: slot 0 fills the next empty slot, slots 1-7 are the on-screen mobile buttons, and slots 8-11 spill into overflow. On a phone, check that every action is reachable from that layout.
 - `python3 scripts/ui_readability_check.py <game>` and captures through `scripts/verify_captures.py check`.
 
 ## Performance budget
