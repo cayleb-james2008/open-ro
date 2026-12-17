@@ -309,12 +309,15 @@ def main(argv):
     ap.add_argument("--source-leg", type=float, default=NOMINAL_LEG)
     ap.add_argument("--source-arm", type=float, default=NOMINAL_ARM)
     ap.add_argument("--smooth", type=int, default=3, help="direction smoothing window (1 = none, for sparse hand-keyed tracks)")
+    ap.add_argument("--json-out", help="also write the emitted keys as JSON (for tools/vox_mocap_correspond.py)")
     ap.add_argument("--demo", action="store_true")
     a = ap.parse_args(argv)
     track = demo_track() if a.demo else json.loads(Path(a.track).read_text())
     lens = resolve_lengths(a.to)
     keys, info = retarget(track, lens, a.source_leg, a.source_arm, a.keys, a.smooth)
     text = emit(track.get("id", "retargeted"), keys, bool(track.get("loop")), info, f"track {a.track or 'demo'} -> {a.to}")
+    if a.json_out:
+        Path(a.json_out).write_text(json.dumps({"id": track.get("id", "retargeted"), "keys": keys}, indent=1))
     if a.out:
         Path(a.out).write_text(text)
         print(a.out, info)
