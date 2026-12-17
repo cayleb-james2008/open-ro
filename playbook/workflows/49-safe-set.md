@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-16
+---
+
 # 49 - Safe set: a hot-swappable look-alike cast for a licensed-character game
 
 Use when a game's cards or characters are built on real IP and the owner wants to launch (or be able to relaunch) with
