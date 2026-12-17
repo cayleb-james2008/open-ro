@@ -30,3 +30,4 @@ List every currency with its **sources** (what gives it) and **sinks** (what tak
 
 ## Check
 A new player can say the loop in two sentences after one minute. A fresh reviewer names the next goal from any screen. If they cannot, cut or clarify before adding.
+- **First reward and first offer:** Play from a fresh start with real input. A visible reward must land within the first few turns, no prompt may block or repeat without a response, and the first shop view must show something affordable with the starting balance. Use one currency name and symbol from tutorial to shop, and label real-money prices as Robux. If the first reward never arrives or the cheapest offer is out of reach, fix that before adding layers.
