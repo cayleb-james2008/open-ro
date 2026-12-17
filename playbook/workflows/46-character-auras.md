@@ -99,7 +99,7 @@ A fresh judge compared each aura with the card and a show frame. What failed:
 - a thin single beam arched or looped round a figure (it reads as a wire hoop): use a thick band, two ribbons, or a chain of puffs;
 - smoke wide enough to drift onto the next stand, and floor rings wider than the pedestal;
 - an eye glow placed from the bounding box, which floats above the head on tall hair: put it on the `Head`;
-- smoke made of round puffs read as black balls, and thin swirls read as wind: use thick plumes of soft discs, black over a bright rim, climbing past the head;
+- smoke made of round puffs or discs read as black balls or bubbles, and thin swirls read as wind: use ragged wisps stretched upward, black over a bright edge, climbing past the head;
 - a flame shell thinned by the particle budget blinked out: keep a floor on its rate (and on circling orbs);
 - water as a smooth ribbon read as a sword slash: add curled foam and spray.
 
