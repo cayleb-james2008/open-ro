@@ -16,6 +16,7 @@ capable enough to play the game and actually truly walk through it."
 1. Build the place you are about to ship.
 2. `python3 scripts/player_panel.py run <game> --place <file.rbxlx> --models claude-agent/sonnet`. Default turns 30 per player. Without `--models` the free model plays, but it taps small phone buttons too low and reports working buttons as dead (measured 15 Dec 2026: 6-14 px under a 38 px button; Sonnet 0-1 px), so its report marks such complaints unconfirmed. Use a new run folder, or this game's earlier panel folder (its old output moves into `previous-*`).
 3. Read `REPORT.md`, look at `panel.png`, and open the frames behind the top fixes before trusting them.
+- Read the game's script errors from `REPORT.md` before the player complaints: the panel runs in a shared Studio seat, so a log check on the host's own seat finds nothing, and errors only show there. Run the panel on the exact build file you ship, not a dev copy: a playthrough of the shipped file finds what gates, specs and smoke tests miss. Check every player got past the first screen; a panel where nobody reaches the core loop found nothing about the game.
 4. Fix, rebuild, run again with the same players. Compare who left and when. Each fix carries a severity; polish does not hold a release. Check a finding before acting on it, and record a proven harness mistake in the proof folder's `triage.json` ([00](00-factory-loop.md)).
 
 It is required before he is shown a game or an update, at least twice: play, fix, build, play again
