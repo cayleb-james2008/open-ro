@@ -37,6 +37,18 @@ local SPREAD_R, SPREAD_L = aim({ 1, -0.2, 0.2 }, { 0.75, 0.55, 0.35 }), aim({ -1
 local CLAP_R, CLAP_L =
     reach({ 0.2, 0, 0.95 }, "chest", { 1, -0.3, -0.2 }), reach({ -0.2, 0, 0.95 }, "chest", { -1, -0.3, -0.2 })
 
+-- Generic actions every rigged voxel character can play (Moves/Actions), and where they play
+-- (Moves/ActionPlays). Loaded guarded: the offline pose evaluator has no require/script and
+-- simply leaves both empty.
+Library.actions = {}
+Library.plays = nil
+pcall(function()
+    Library.actions = require(script.Parent.Actions)
+end)
+pcall(function()
+    Library.plays = require(script.Parent.ActionPlays)
+end)
+
 Library.moves = {}
 
 -- Gojo, "Hollow Purple" (vs Hanami): steepled hands, red and blue held apart, clapped into

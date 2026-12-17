@@ -70,7 +70,7 @@ def metric(name, src_t, src_v, game_t, game_v, peak, duration):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--kind", choices=["attack", "victory"], required=True)
+    ap.add_argument("--kind", choices=["attack", "victory", "hurt", "reveal"], required=True)
     ap.add_argument("--source", required=True, help="extracted track JSON (trimmed cycle)")
     ap.add_argument("--action", required=True, help="retargeted keys JSON (--json-out sidecar)")
     ap.add_argument("--json-out")
@@ -97,7 +97,7 @@ def main(argv):
                 gt.append(k["t"])
                 gv.append(ang(arm["up"], arm["fore"]))
         rows.append(metric(f"punch extension bend ({side} arm)", st, sv, gt, gv, "min", dur))
-    else:
+    elif a.kind == "victory":
         def mean_up(f):
             ds = [f[k] for k in ("rUpper", "lUpper") if k in f]
             if not ds:
@@ -123,6 +123,65 @@ def main(argv):
                 gt2.append(k["t"])
                 gv2.append(-r["y"])
         rows.append(metric("crouch depth (-root_y)", st2, sv2, gt2, gv2, "max", dur))
+    elif a.kind == "hurt":
+        # recoil: signed torso pitch (forward +, recoil back -) and arms flail up (mean elevation)
+        st = [f["t"] for f in sf if "torso" in f]
+        sv = [round(math.degrees(math.atan2(f["torso"][2], f["torso"][1])), 1) for f in sf if "torso" in f]
+        gt, gv = [], []
+        for k in act["keys"]:
+            gt.append(k["t"])
+            gv.append((k["pose"].get("waist") or {}).get("lean", 0))
+        rows.append(metric("torso pitch (recoil)", st, sv, gt, gv, "min", dur))
+
+        st, sv = [], []
+        for f in sf:
+            es = [ang(f[k], [0, 1, 0]) for k in ("rUpper", "lUpper") if k in f]
+            if es:
+                st.append(f["t"])
+                sv.append(min(es))
+        gt, gv = [], []
+        for k in act["keys"]:
+            es = []
+            for side in ("rArm", "lArm"):
+                arm = k["pose"].get(side)
+                if arm:
+                    es.append(ang(arm["up"], [0, 1, 0]))
+            if es:
+                gt.append(k["t"])
+                gv.append(min(es))
+        rows.append(metric("arms-up angle (flail)", st, sv, gt, gv, "min", dur))
+    elif a.kind == "reveal":
+        # flourish: best (lowest) arms-up elevation over both arms; step: largest foot z offset
+        st, sv = [], []
+        for f in sf:
+            es = [ang(f[k], [0, 1, 0]) for k in ("rUpper", "lUpper") if k in f]
+            if es:
+                st.append(f["t"])
+                sv.append(min(es))
+        gt, gv = [], []
+        for k in act["keys"]:
+            es = []
+            for side in ("rArm", "lArm"):
+                arm = k["pose"].get(side)
+                if arm:
+                    es.append(ang(arm["up"], [0, 1, 0]))
+            if es:
+                gt.append(k["t"])
+                gv.append(min(es))
+        rows.append(metric("arms-up angle (flourish)", st, sv, gt, gv, "min", dur))
+        st = [f["t"] for f in sf if "rFoot" in f or "lFoot" in f]
+        sv = [max(abs(f.get("rFoot", [0, 0, 0])[2]), abs(f.get("lFoot", [0, 0, 0])[2])) for f in sf if "rFoot" in f or "lFoot" in f]
+        gt, gv = [], []
+        for k in act["keys"]:
+            zs = []
+            for side in ("rFoot", "lFoot"):
+                ft = k["pose"].get(side)
+                if ft:
+                    zs.append(abs(ft[2]))
+            if zs:
+                gt.append(k["t"])
+                gv.append(max(zs))
+        rows.append(metric("step forward (foot z)", st, sv, gt, gv, "max", dur))
     print(f"{'curve':28} {'corr':>6} {'peakoff_s':>9} {'max_err':>8} {'src_pk':>7} {'game_pk':>7}  pass")
     for r in rows:
         print(f"{r['curve']:28} {r['corr']:>6} {r['peak_offset_s']:>9} {r['max_err']:>8} {r['src_peak_t']:>7} {r['game_peak_t']:>7}  {'YES' if r['pass'] else 'no'}")

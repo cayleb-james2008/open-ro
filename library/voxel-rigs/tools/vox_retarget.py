@@ -202,6 +202,17 @@ def retarget(track, target_lengths, source_leg=NOMINAL_LEG, source_arm=NOMINAL_A
     # reduce to keys: uniform picks incl first/last, or every frame when fewer
     n = len(frames)
     picks = sorted({round(i * (n - 1) / max(keys - 1, 1)) for i in range(keys)}) if n > keys else list(range(n))
+    if n > keys:
+        # keep the action's peak frames through the reduction (punch extension, arms-up, crouch)
+        def _bend(f, uk, fk):
+            return angle(f[uk], f[fk]) if uk in f and fk in f else 999.0
+        extra = set()
+        for uk, fk in (("rUpper", "rFore"), ("lUpper", "lFore")):
+            extra.add(min(range(n), key=lambda i: _bend(frames[i], uk, fk)))
+        extra.add(min(range(n), key=lambda i: min([angle(frames[i][k], [0, 1, 0]) for k in ("rUpper", "lUpper") if k in frames[i]] or [999.0])))
+        extra.add(min(range(n), key=lambda i: frames[i].get("root_y", 0.0)))
+        extra.add(max(range(n), key=lambda i: frames[i].get("root_y", 0.0)))
+        picks = sorted(set(picks) | extra)
     out_keys = []
     for i in picks:
         f = frames[i]
