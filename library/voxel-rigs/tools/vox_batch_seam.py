@@ -147,6 +147,22 @@ def voxel_lane_spec(path):
     return spec["id"], cells, spec, {}
 
 
+def rows_spec(path):
+    """{spec, rows} from tools/vox_rig.py: cells are the row boxes grouped by their Joint column."""
+    data = json.loads(Path(path).read_text())
+    spec = data["spec"]
+    cells = {}
+    for row in data["rows"]:
+        part = vox_seam.SEGMENT_ALIASES.get(row[8], row[8])
+        if part not in vox_seam.PIECE_PARTS:
+            continue
+        cx, cy, cz, sx, sy, sz = row[0] / U, row[1] / U, row[2] / U, row[3] / U, row[4] / U, row[5] / U
+        box = [[cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2, cz - sz / 2, cz + sz / 2]]
+        pts = vox_seam._subcells(box)
+        cells[part] = np.unique(np.round(np.vstack([cells[part], pts]), 3), axis=0) if part in cells else pts
+    return spec["id"], cells, spec, {}
+
+
 def load_any(arg):
     """-> (id, cells, spec, seams) for a spec file, baserig type, or cube id."""
     p = Path(arg)
@@ -154,6 +170,8 @@ def load_any(arg):
         data = json.loads(p.read_text())
         if isinstance(data.get("segments"), dict):
             return voxel_lane_spec(str(p))
+        if "spec" in data and "rows" in data:
+            return rows_spec(str(p))
         cells, spec, seams, _h = vox_seam.load_segmented(str(p))
         return spec["id"], cells, spec, seams
     data = json.loads((ROOT / "art/voxel-chars/baserigs.json").read_text())
