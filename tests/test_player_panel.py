@@ -297,7 +297,7 @@ def cli(tmp_path, mode="ok", die="none", personas="01,07", turns="2", out="run",
         (root / "scripts").mkdir(parents=True)
         (root / "bin").mkdir()
         (tmp_path / "logs").mkdir()
-        for name in ("player_panel.py", "factory.py", "factory_metrics.py", "validate_pack.py"):
+        for name in ("player_panel.py", "factory.py", "factory_gates.py", "factory_metrics.py", "validate_pack.py"):
             if (REPO / "scripts" / name).is_file():
                 shutil.copy(REPO / "scripts" / name, root / "scripts")
         shutil.copytree(REPO / "playbook" / "personas", root / "playbook" / "personas")

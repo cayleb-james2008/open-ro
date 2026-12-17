@@ -1,14 +1,16 @@
 ---
 type: moc
 status: active
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Open-Ro vault home
 
 This folder is a GitHub repo and an Obsidian vault at the same time. Start here, then follow the links. Every link is a relative Markdown link, so this page also works on GitHub.
 
-Start: [Playbook](playbook/PLAYBOOK.md) - [standing rules](playbook/rules/standing-rules.md) - [game taste](playbook/rules/game-taste.md) - [decisions index](decisions/README.md) - [checks](playbook/checks/README.md) - [skills](skills/openro-quality/) - [how agents keep this vault](AGENTS.md)
+Start: [Playbook](playbook/PLAYBOOK.md) - [glossary](GLOSSARY.md) - [scope & deadlines](SCOPE.md) - [coding standards](CODING_STANDARDS.md) - [standing rules](playbook/rules/standing-rules.md) - [game taste](playbook/rules/game-taste.md) - [decisions index](decisions/README.md) - [checks](playbook/checks/README.md) - [skills](skills/openro-quality/) - [how agents keep this vault](AGENTS.md)
+
+Strategic spine & ADRs: [GLOSSARY.md](GLOSSARY.md) - [SCOPE.md](SCOPE.md) - [CODING_STANDARDS.md](CODING_STANDARDS.md) - [ADR-0001 Real IP & art](docs/adr/0001-real-ip-and-art-pipeline.md) - [ADR-0002 Studio seat & player panel](docs/adr/0002-studio-seat-and-player-panel-bar.md) - [ADR-0003 Trust ladder & factory decomposition](docs/adr/0003-trust-ladder-and-factory-decomposition.md)
 
 Moved notes: [Anime Pixel X features](playbook/references/anime-pixel-x-features.md), [older art text](playbook/references/anime-pixel-x-art-history.md), [APX history](playbook/state/history/anime-card-legends.md), [card game history](playbook/state/history/untitled-anime-card-game.md)
 
@@ -113,6 +115,9 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Gates before anything ships](playbook/checks/README.md) - Content safety. No blood, gore, wounds or substances (smoking, vaping, drugs), nudity or revealing outfits in any...
 - [Luau anti-slop and Studio-mock audit](playbook/checks/luau-quality/README.md) - Deterministic, read-only Trust Pyramid audit for Roblox/Luau game repositories (scripts/luau_slop_audit.py, Python 3...
 - [Project copy checks](playbook/checks/name-gate/README.md) - This optional helper checks project-configured copy terms and internal labels.
+- [Repo invariants gate](scripts/verify_invariants.py) - pack, vault, strategic spine, factory.py line ceiling (<=1550L), zero /home/<user> paths, and 2027 Roblox API deadline audit.
+- [Factory gate orchestration & freshness](scripts/factory_gates.py) - deep gate planning, execution, input hashing, JSON summarization, checksummed evidence, and freshness/readiness checks.
+- [2027 Roblox API deadline audit](scripts/roblox_deadline_audit.py) - static Luau gate for RejectCharacterDeletions, client cross-player PlayerOwnsBundleAsync, and GetProductInfoAsync.ProductId.
 
 ## Decisions
 

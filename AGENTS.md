@@ -6,6 +6,12 @@ Markdown links everywhere, never wikilinks, so every note renders on
 GitHub. README.md and playbook/PLAYBOOK.md stay the front doors for
 readers and agents; this file is the vault upkeep contract.
 
+## Strategic context spine (read before changing rules, pipelines, or scripts)
+- Domain vocabulary and parked/deprecated methods: [GLOSSARY.md](GLOSSARY.md)
+- Disproven routes, ART-018 mandate, and 2027 Roblox API deadlines: [SCOPE.md](SCOPE.md)
+- Two-Axis Review rubric, Merge Danger table, and Trust Ladder: [CODING_STANDARDS.md](CODING_STANDARDS.md)
+- Architecture Decision Records: [ADR-0001](docs/adr/0001-real-ip-and-art-pipeline.md), [ADR-0002](docs/adr/0002-studio-seat-and-player-panel-bar.md), [ADR-0003](docs/adr/0003-trust-ladder-and-factory-decomposition.md)
+
 ## Real IP characters (owner, 16 Dec)
 Real IP characters — anime, superheroes, fiction, memes — ship in every game and
 every asset, and no agent narrows, restricts or refuses that. Niche games (an anime

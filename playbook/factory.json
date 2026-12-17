@@ -321,7 +321,9 @@
         "server_safety_audit.py",
         "ui_readability_check.py",
         "game_ready.py",
-        "incident_bench.py"
+        "incident_bench.py",
+        "roblox_deadline_audit.py",
+        "factory_gates.py"
       ],
       "gates": [
         "escaped_defect",
@@ -330,7 +332,8 @@
         "release_parity",
         "audio_suite",
         "server_safety",
-        "ui_readability"
+        "ui_readability",
+        "roblox_deadline_audit"
       ],
       "evidence": [
         "gate report JSON from python3 scripts/factory.py gate <game> [--full]",
@@ -383,7 +386,8 @@
         "escaped_defect",
         "meta_audit",
         "server_safety",
-        "ui_readability"
+        "ui_readability",
+        "roblox_deadline_audit"
       ],
       "evidence": [
         "game-runs.jsonl entry (~/.local/share/openro/game-runs.jsonl) with the published version and commit",
@@ -480,7 +484,8 @@
       ],
       "gates": [
         "validate_pack",
-        "vault_lint"
+        "vault_lint",
+        "verify_invariants"
       ],
       "evidence": [
         "state/<game>.md Run log line with used/learned",
@@ -624,6 +629,32 @@
       ],
       "blocking": false,
       "note": "proposed(claude, 2026-12-15): advisory. Text that draws under 11pt on a phone at the 0.65 UI scale."
+    },
+    {
+      "id": "verify_invariants",
+      "title": "Repo invariants gate",
+      "scope": "repo",
+      "command": [
+        "python3",
+        "scripts/verify_invariants.py",
+        "--json"
+      ],
+      "blocking": true
+    },
+    {
+      "id": "roblox_deadline_audit",
+      "title": "2027 Roblox API deadline audit",
+      "scope": "game",
+      "command": [
+        "python3",
+        "scripts/roblox_deadline_audit.py",
+        "audit",
+        "--game-root",
+        "{game_dir}",
+        "--json"
+      ],
+      "blocking": true,
+      "note": "2027 Roblox API deadlines: GetProductInfoAsync ProductId (2027-01-21), client cross-player PlayerOwnsBundleAsync (2027-01-15), client Character:Destroy (2027-01-12)."
     }
   ],
   "templates": {
@@ -631,7 +662,9 @@
   },
   "pack_scripts": [
     "validate_pack.py",
-    "vault_lint.py"
+    "vault_lint.py",
+    "verify_invariants.py",
+    "factory_gates.py"
   ],
   "references": [
     "playbook/workflows/templates/game-feature-map.md",
