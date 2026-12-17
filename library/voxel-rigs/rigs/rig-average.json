@@ -1,0 +1,3348 @@
+{
+ "rig": "average base rig (proof), neutral A-pose rest",
+ "axes": {
+  "x": "character right (+x)",
+  "y": "up, feet at y=0",
+  "z": "back (+z); character faces -Z (front at negative z)"
+ },
+ "scale": {
+  "cell_studs": 0.1,
+  "model_height_cells": 46,
+  "model_height_studs": 4.6,
+  "note": "1 cell = 0.25 units x 0.4 studs/unit = 0.1 stud (A/A2 scale)"
+ },
+ "rest_pose": {
+  "arm_out_deg_from_torso": 20.0,
+  "arms": "hanging straight, rotated 20 degrees out about the shoulder pivot (z axis)",
+  "hands": "open (texture art; box fist carried over from voxel build)",
+  "legs": "straight, feet flat"
+ },
+ "joint_limits_deg": {
+  "neck": 75,
+  "waist": 55,
+  "elbow": 160,
+  "knee": 160,
+  "hip": 125,
+  "ankle": 70,
+  "wrist": 80,
+  "shoulder": "free (aimed)"
+ },
+ "segment_order": [
+  "LowerTorso",
+  "UpperTorso",
+  "Head",
+  "RightUpperArm",
+  "RightLowerArm",
+  "RightHand",
+  "LeftUpperArm",
+  "LeftLowerArm",
+  "LeftHand",
+  "RightUpperLeg",
+  "RightLowerLeg",
+  "RightFoot",
+  "LeftUpperLeg",
+  "LeftLowerLeg",
+  "LeftFoot",
+  "Hair",
+  "Cape",
+  "Wings",
+  "Tail",
+  "Badge",
+  "PropR",
+  "PropL"
+ ],
+ "fixed_atlas": {
+  "size_px": [
+   2048,
+   2048
+  ],
+  "pad_texels": 4,
+  "layout_rule": "shelf-pack in segment_order x (front,back,right,left,top,bottom), PAD gutters; identical for every type and character",
+  "uv_convention": "spec uv rects are top-left origin (u right, v down the image); OBJ vt uses v=1 at image top"
+ },
+ "sleeve_sizing_attempts": [
+  {
+   "cross_extra_cells": 2,
+   "sleeve_len_cells": 6,
+   "worst_gap_studs": 0.0
+  }
+ ],
+ "sleeve_chosen": {
+  "cross_extra_cells": 2,
+  "length_cells": 6
+ },
+ "segments": {
+  "LowerTorso": {
+   "parent": "HumanoidRootPart",
+   "joint": "Root",
+   "pivot_studs": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "box_size_studs": [
+    1.2,
+    0.3,
+    0.9
+   ],
+   "box_size_cells": [
+    12,
+    3,
+    9
+   ],
+   "rest_centre_studs": [
+    0.0,
+    1.05,
+    0.05
+   ],
+   "rest_centre_cells": [
+    0.0,
+    10.5,
+    0.5
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/LowerTorso.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      4,
+      4,
+      12,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.001953,
+      0.001953,
+      0.007812,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      24,
+      4,
+      12,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.011719,
+      0.001953,
+      0.017578,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      44,
+      4,
+      9,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.021484,
+      0.001953,
+      0.025879,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      61,
+      4,
+      9,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.029785,
+      0.001953,
+      0.03418,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      78,
+      4,
+      12,
+      9
+     ],
+     "uv_top_left_origin": [
+      0.038086,
+      0.001953,
+      0.043945,
+      0.006348
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      98,
+      4,
+      12,
+      9
+     ],
+     "uv_top_left_origin": [
+      0.047852,
+      0.001953,
+      0.053711,
+      0.006348
+     ]
+    }
+   }
+  },
+  "UpperTorso": {
+   "parent": "LowerTorso",
+   "joint": "Waist",
+   "pivot_studs": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "box_size_studs": [
+    1.4,
+    1.2,
+    0.8
+   ],
+   "box_size_cells": [
+    14,
+    12,
+    8
+   ],
+   "rest_centre_studs": [
+    0.0,
+    1.8,
+    0.0
+   ],
+   "rest_centre_cells": [
+    0.0,
+    18.0,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/UpperTorso.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      118,
+      4,
+      14,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.057617,
+      0.001953,
+      0.064453,
+      0.007812
+     ]
+    },
+    "back": {
+     "pixels": [
+      140,
+      4,
+      14,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.068359,
+      0.001953,
+      0.075195,
+      0.007812
+     ]
+    },
+    "right": {
+     "pixels": [
+      162,
+      4,
+      8,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.079102,
+      0.001953,
+      0.083008,
+      0.007812
+     ]
+    },
+    "left": {
+     "pixels": [
+      178,
+      4,
+      8,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.086914,
+      0.001953,
+      0.09082,
+      0.007812
+     ]
+    },
+    "top": {
+     "pixels": [
+      194,
+      4,
+      14,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.094727,
+      0.001953,
+      0.101562,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      216,
+      4,
+      14,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.105469,
+      0.001953,
+      0.112305,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     1.6,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     16,
+     6,
+     10
+    ],
+    "belongs_to": "child segment UpperTorso",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "Head": {
+   "parent": "UpperTorso",
+   "joint": "Neck",
+   "pivot_studs": [
+    0.0,
+    2.4,
+    0.0
+   ],
+   "box_size_studs": [
+    1.6,
+    1.6,
+    1.4
+   ],
+   "box_size_cells": [
+    16,
+    16,
+    14
+   ],
+   "rest_centre_studs": [
+    0.0,
+    3.2,
+    0.0
+   ],
+   "rest_centre_cells": [
+    0.0,
+    32.0,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/Head.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      238,
+      4,
+      16,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.116211,
+      0.001953,
+      0.124023,
+      0.009766
+     ]
+    },
+    "back": {
+     "pixels": [
+      262,
+      4,
+      16,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.12793,
+      0.001953,
+      0.135742,
+      0.009766
+     ]
+    },
+    "right": {
+     "pixels": [
+      286,
+      4,
+      14,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.139648,
+      0.001953,
+      0.146484,
+      0.009766
+     ]
+    },
+    "left": {
+     "pixels": [
+      308,
+      4,
+      14,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.150391,
+      0.001953,
+      0.157227,
+      0.009766
+     ]
+    },
+    "top": {
+     "pixels": [
+      330,
+      4,
+      16,
+      14
+     ],
+     "uv_top_left_origin": [
+      0.161133,
+      0.001953,
+      0.168945,
+      0.008789
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      354,
+      4,
+      16,
+      14
+     ],
+     "uv_top_left_origin": [
+      0.172852,
+      0.001953,
+      0.180664,
+      0.008789
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     1.8,
+     0.6,
+     1.6
+    ],
+    "size_cells": [
+     18,
+     6,
+     16
+    ],
+    "belongs_to": "child segment Head",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "RightUpperArm": {
+   "parent": "UpperTorso",
+   "joint": "RightShoulder",
+   "pivot_studs": [
+    0.8,
+    2.2,
+    0.0
+   ],
+   "box_size_studs": [
+    0.4,
+    0.7,
+    0.4
+   ],
+   "box_size_cells": [
+    4,
+    7,
+    4
+   ],
+   "rest_centre_studs": [
+    0.9197,
+    1.8711,
+    0.0
+   ],
+   "rest_centre_cells": [
+    9.197,
+    18.711,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": 20.0
+   },
+   "mesh_file": "meshes/RightUpperArm.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      378,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.18457,
+      0.001953,
+      0.186523,
+      0.005371
+     ]
+    },
+    "back": {
+     "pixels": [
+      390,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.19043,
+      0.001953,
+      0.192383,
+      0.005371
+     ]
+    },
+    "right": {
+     "pixels": [
+      402,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.196289,
+      0.001953,
+      0.198242,
+      0.005371
+     ]
+    },
+    "left": {
+     "pixels": [
+      414,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.202148,
+      0.001953,
+      0.204102,
+      0.005371
+     ]
+    },
+    "top": {
+     "pixels": [
+      426,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.208008,
+      0.001953,
+      0.209961,
+      0.003906
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      438,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.213867,
+      0.001953,
+      0.21582,
+      0.003906
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.6,
+     0.6,
+     0.6
+    ],
+    "size_cells": [
+     6,
+     6,
+     6
+    ],
+    "belongs_to": "child segment RightUpperArm",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "RightLowerArm": {
+   "parent": "RightUpperArm",
+   "joint": "RightElbow",
+   "pivot_studs": [
+    1.0394,
+    1.5422,
+    0.0
+   ],
+   "box_size_studs": [
+    0.4,
+    0.6,
+    0.4
+   ],
+   "box_size_cells": [
+    4,
+    6,
+    4
+   ],
+   "rest_centre_studs": [
+    1.142,
+    1.2603,
+    0.0
+   ],
+   "rest_centre_cells": [
+    11.42,
+    12.603,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": 20.0
+   },
+   "mesh_file": "meshes/RightLowerArm.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      450,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.219727,
+      0.001953,
+      0.22168,
+      0.004883
+     ]
+    },
+    "back": {
+     "pixels": [
+      462,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.225586,
+      0.001953,
+      0.227539,
+      0.004883
+     ]
+    },
+    "right": {
+     "pixels": [
+      474,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.231445,
+      0.001953,
+      0.233398,
+      0.004883
+     ]
+    },
+    "left": {
+     "pixels": [
+      486,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.237305,
+      0.001953,
+      0.239258,
+      0.004883
+     ]
+    },
+    "top": {
+     "pixels": [
+      498,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.243164,
+      0.001953,
+      0.245117,
+      0.003906
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      510,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.249023,
+      0.001953,
+      0.250977,
+      0.003906
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.6,
+     0.6,
+     0.6
+    ],
+    "size_cells": [
+     6,
+     6,
+     6
+    ],
+    "belongs_to": "child segment RightLowerArm",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "RightHand": {
+   "parent": "RightLowerArm",
+   "joint": "RightWrist",
+   "pivot_studs": [
+    1.2446,
+    0.9784,
+    0.0
+   ],
+   "box_size_studs": [
+    0.5,
+    0.5,
+    0.6
+   ],
+   "box_size_cells": [
+    5,
+    5,
+    6
+   ],
+   "rest_centre_studs": [
+    1.3301,
+    0.7435,
+    0.0
+   ],
+   "rest_centre_cells": [
+    13.301,
+    7.435,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": 20.0
+   },
+   "mesh_file": "meshes/RightHand.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      522,
+      4,
+      5,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.254883,
+      0.001953,
+      0.257324,
+      0.004395
+     ]
+    },
+    "back": {
+     "pixels": [
+      535,
+      4,
+      5,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.26123,
+      0.001953,
+      0.263672,
+      0.004395
+     ]
+    },
+    "right": {
+     "pixels": [
+      548,
+      4,
+      6,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.267578,
+      0.001953,
+      0.270508,
+      0.004395
+     ]
+    },
+    "left": {
+     "pixels": [
+      562,
+      4,
+      6,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.274414,
+      0.001953,
+      0.277344,
+      0.004395
+     ]
+    },
+    "top": {
+     "pixels": [
+      576,
+      4,
+      5,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.28125,
+      0.001953,
+      0.283691,
+      0.004883
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      589,
+      4,
+      5,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.287598,
+      0.001953,
+      0.290039,
+      0.004883
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.7,
+     0.6,
+     0.8
+    ],
+    "size_cells": [
+     7,
+     6,
+     8
+    ],
+    "belongs_to": "child segment RightHand",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "LeftUpperArm": {
+   "parent": "UpperTorso",
+   "joint": "LeftShoulder",
+   "pivot_studs": [
+    -0.8,
+    2.2,
+    0.0
+   ],
+   "box_size_studs": [
+    0.4,
+    0.7,
+    0.4
+   ],
+   "box_size_cells": [
+    4,
+    7,
+    4
+   ],
+   "rest_centre_studs": [
+    -0.9197,
+    1.8711,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -9.197,
+    18.711,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": -20.0
+   },
+   "mesh_file": "meshes/LeftUpperArm.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      602,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.293945,
+      0.001953,
+      0.295898,
+      0.005371
+     ]
+    },
+    "back": {
+     "pixels": [
+      614,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.299805,
+      0.001953,
+      0.301758,
+      0.005371
+     ]
+    },
+    "right": {
+     "pixels": [
+      626,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.305664,
+      0.001953,
+      0.307617,
+      0.005371
+     ]
+    },
+    "left": {
+     "pixels": [
+      638,
+      4,
+      4,
+      7
+     ],
+     "uv_top_left_origin": [
+      0.311523,
+      0.001953,
+      0.313477,
+      0.005371
+     ]
+    },
+    "top": {
+     "pixels": [
+      650,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.317383,
+      0.001953,
+      0.319336,
+      0.003906
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      662,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.323242,
+      0.001953,
+      0.325195,
+      0.003906
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.6,
+     0.6,
+     0.6
+    ],
+    "size_cells": [
+     6,
+     6,
+     6
+    ],
+    "belongs_to": "child segment LeftUpperArm",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "LeftLowerArm": {
+   "parent": "LeftUpperArm",
+   "joint": "LeftElbow",
+   "pivot_studs": [
+    -1.0394,
+    1.5422,
+    0.0
+   ],
+   "box_size_studs": [
+    0.4,
+    0.6,
+    0.4
+   ],
+   "box_size_cells": [
+    4,
+    6,
+    4
+   ],
+   "rest_centre_studs": [
+    -1.142,
+    1.2603,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -11.42,
+    12.603,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": -20.0
+   },
+   "mesh_file": "meshes/LeftLowerArm.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      674,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.329102,
+      0.001953,
+      0.331055,
+      0.004883
+     ]
+    },
+    "back": {
+     "pixels": [
+      686,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.334961,
+      0.001953,
+      0.336914,
+      0.004883
+     ]
+    },
+    "right": {
+     "pixels": [
+      698,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.34082,
+      0.001953,
+      0.342773,
+      0.004883
+     ]
+    },
+    "left": {
+     "pixels": [
+      710,
+      4,
+      4,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.34668,
+      0.001953,
+      0.348633,
+      0.004883
+     ]
+    },
+    "top": {
+     "pixels": [
+      722,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.352539,
+      0.001953,
+      0.354492,
+      0.003906
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      734,
+      4,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.358398,
+      0.001953,
+      0.360352,
+      0.003906
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.6,
+     0.6,
+     0.6
+    ],
+    "size_cells": [
+     6,
+     6,
+     6
+    ],
+    "belongs_to": "child segment LeftLowerArm",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "LeftHand": {
+   "parent": "LeftLowerArm",
+   "joint": "LeftWrist",
+   "pivot_studs": [
+    -1.2446,
+    0.9784,
+    0.0
+   ],
+   "box_size_studs": [
+    0.5,
+    0.5,
+    0.6
+   ],
+   "box_size_cells": [
+    5,
+    5,
+    6
+   ],
+   "rest_centre_studs": [
+    -1.3301,
+    0.7435,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -13.301,
+    7.435,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": -20.0
+   },
+   "mesh_file": "meshes/LeftHand.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      746,
+      4,
+      5,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.364258,
+      0.001953,
+      0.366699,
+      0.004395
+     ]
+    },
+    "back": {
+     "pixels": [
+      759,
+      4,
+      5,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.370605,
+      0.001953,
+      0.373047,
+      0.004395
+     ]
+    },
+    "right": {
+     "pixels": [
+      772,
+      4,
+      6,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.376953,
+      0.001953,
+      0.379883,
+      0.004395
+     ]
+    },
+    "left": {
+     "pixels": [
+      786,
+      4,
+      6,
+      5
+     ],
+     "uv_top_left_origin": [
+      0.383789,
+      0.001953,
+      0.386719,
+      0.004395
+     ]
+    },
+    "top": {
+     "pixels": [
+      800,
+      4,
+      5,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.390625,
+      0.001953,
+      0.393066,
+      0.004883
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      813,
+      4,
+      5,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.396973,
+      0.001953,
+      0.399414,
+      0.004883
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.7,
+     0.6,
+     0.8
+    ],
+    "size_cells": [
+     7,
+     6,
+     8
+    ],
+    "belongs_to": "child segment LeftHand",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "RightUpperLeg": {
+   "parent": "LowerTorso",
+   "joint": "RightHip",
+   "pivot_studs": [
+    0.35,
+    0.9,
+    0.0
+   ],
+   "box_size_studs": [
+    0.6,
+    0.3,
+    0.8
+   ],
+   "box_size_cells": [
+    6,
+    3,
+    8
+   ],
+   "rest_centre_studs": [
+    0.4,
+    0.75,
+    0.0
+   ],
+   "rest_centre_cells": [
+    4.0,
+    7.5,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/RightUpperLeg.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      826,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.40332,
+      0.001953,
+      0.40625,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      840,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.410156,
+      0.001953,
+      0.413086,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      854,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.416992,
+      0.001953,
+      0.420898,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      870,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.424805,
+      0.001953,
+      0.428711,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      886,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.432617,
+      0.001953,
+      0.435547,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      900,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.439453,
+      0.001953,
+      0.442383,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.8,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     8,
+     6,
+     10
+    ],
+    "belongs_to": "child segment RightUpperLeg",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "RightLowerLeg": {
+   "parent": "RightUpperLeg",
+   "joint": "RightKnee",
+   "pivot_studs": [
+    0.35,
+    0.6,
+    0.0
+   ],
+   "box_size_studs": [
+    0.6,
+    0.3,
+    0.8
+   ],
+   "box_size_cells": [
+    6,
+    3,
+    8
+   ],
+   "rest_centre_studs": [
+    0.4,
+    0.45,
+    0.0
+   ],
+   "rest_centre_cells": [
+    4.0,
+    4.5,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/RightLowerLeg.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      914,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.446289,
+      0.001953,
+      0.449219,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      928,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.453125,
+      0.001953,
+      0.456055,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      942,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.459961,
+      0.001953,
+      0.463867,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      958,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.467773,
+      0.001953,
+      0.47168,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      974,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.475586,
+      0.001953,
+      0.478516,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      988,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.482422,
+      0.001953,
+      0.485352,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.8,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     8,
+     6,
+     10
+    ],
+    "belongs_to": "child segment RightLowerLeg",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "RightFoot": {
+   "parent": "RightLowerLeg",
+   "joint": "RightAnkle",
+   "pivot_studs": [
+    0.35,
+    0.3,
+    0.0
+   ],
+   "box_size_studs": [
+    0.5,
+    0.3,
+    0.8
+   ],
+   "box_size_cells": [
+    5,
+    3,
+    8
+   ],
+   "rest_centre_studs": [
+    0.35,
+    0.15,
+    0.0
+   ],
+   "rest_centre_cells": [
+    3.5,
+    1.5,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/RightFoot.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1002,
+      4,
+      5,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.489258,
+      0.001953,
+      0.491699,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      1015,
+      4,
+      5,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.495605,
+      0.001953,
+      0.498047,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      1028,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.501953,
+      0.001953,
+      0.505859,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      1044,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.509766,
+      0.001953,
+      0.513672,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      1060,
+      4,
+      5,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.517578,
+      0.001953,
+      0.52002,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1073,
+      4,
+      5,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.523926,
+      0.001953,
+      0.526367,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.7,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     7,
+     6,
+     10
+    ],
+    "belongs_to": "child segment RightFoot",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "LeftUpperLeg": {
+   "parent": "LowerTorso",
+   "joint": "LeftHip",
+   "pivot_studs": [
+    -0.35,
+    0.9,
+    0.0
+   ],
+   "box_size_studs": [
+    0.6,
+    0.3,
+    0.8
+   ],
+   "box_size_cells": [
+    6,
+    3,
+    8
+   ],
+   "rest_centre_studs": [
+    -0.4,
+    0.75,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -4.0,
+    7.5,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/LeftUpperLeg.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1086,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.530273,
+      0.001953,
+      0.533203,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      1100,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.537109,
+      0.001953,
+      0.540039,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      1114,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.543945,
+      0.001953,
+      0.547852,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      1130,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.551758,
+      0.001953,
+      0.555664,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      1146,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.55957,
+      0.001953,
+      0.5625,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1160,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.566406,
+      0.001953,
+      0.569336,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.8,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     8,
+     6,
+     10
+    ],
+    "belongs_to": "child segment LeftUpperLeg",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "LeftLowerLeg": {
+   "parent": "LeftUpperLeg",
+   "joint": "LeftKnee",
+   "pivot_studs": [
+    -0.35,
+    0.6,
+    0.0
+   ],
+   "box_size_studs": [
+    0.6,
+    0.3,
+    0.8
+   ],
+   "box_size_cells": [
+    6,
+    3,
+    8
+   ],
+   "rest_centre_studs": [
+    -0.4,
+    0.45,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -4.0,
+    4.5,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/LeftLowerLeg.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1174,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.573242,
+      0.001953,
+      0.576172,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      1188,
+      4,
+      6,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.580078,
+      0.001953,
+      0.583008,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      1202,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.586914,
+      0.001953,
+      0.59082,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      1218,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.594727,
+      0.001953,
+      0.598633,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      1234,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.602539,
+      0.001953,
+      0.605469,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1248,
+      4,
+      6,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.609375,
+      0.001953,
+      0.612305,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.8,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     8,
+     6,
+     10
+    ],
+    "belongs_to": "child segment LeftLowerLeg",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "LeftFoot": {
+   "parent": "LeftLowerLeg",
+   "joint": "LeftAnkle",
+   "pivot_studs": [
+    -0.35,
+    0.3,
+    0.0
+   ],
+   "box_size_studs": [
+    0.5,
+    0.3,
+    0.8
+   ],
+   "box_size_cells": [
+    5,
+    3,
+    8
+   ],
+   "rest_centre_studs": [
+    -0.45,
+    0.15,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -4.5,
+    1.5,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/LeftFoot.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1262,
+      4,
+      5,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.616211,
+      0.001953,
+      0.618652,
+      0.003418
+     ]
+    },
+    "back": {
+     "pixels": [
+      1275,
+      4,
+      5,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.622559,
+      0.001953,
+      0.625,
+      0.003418
+     ]
+    },
+    "right": {
+     "pixels": [
+      1288,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.628906,
+      0.001953,
+      0.632812,
+      0.003418
+     ]
+    },
+    "left": {
+     "pixels": [
+      1304,
+      4,
+      8,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.636719,
+      0.001953,
+      0.640625,
+      0.003418
+     ]
+    },
+    "top": {
+     "pixels": [
+      1320,
+      4,
+      5,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.644531,
+      0.001953,
+      0.646973,
+      0.005859
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1333,
+      4,
+      5,
+      8
+     ],
+     "uv_top_left_origin": [
+      0.650879,
+      0.001953,
+      0.65332,
+      0.005859
+     ]
+    }
+   },
+   "sleeve": {
+    "size_studs": [
+     0.7,
+     0.6,
+     1.0
+    ],
+    "size_cells": [
+     7,
+     6,
+     10
+    ],
+    "belongs_to": "child segment LeftFoot",
+    "uv_faces_sample": "child segment front slot (documented stretch)"
+   }
+  },
+  "Hair": {
+   "parent": "Head",
+   "joint": "Neck",
+   "pivot_studs": [
+    0.0,
+    2.4,
+    0.0
+   ],
+   "box_size_studs": [
+    1.8,
+    1.8,
+    1.6
+   ],
+   "box_size_cells": [
+    18,
+    18,
+    16
+   ],
+   "rest_centre_studs": [
+    0.0,
+    3.7,
+    0.0
+   ],
+   "rest_centre_cells": [
+    0.0,
+    37.0,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/Hair.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1346,
+      4,
+      18,
+      18
+     ],
+     "uv_top_left_origin": [
+      0.657227,
+      0.001953,
+      0.666016,
+      0.010742
+     ]
+    },
+    "back": {
+     "pixels": [
+      1372,
+      4,
+      18,
+      18
+     ],
+     "uv_top_left_origin": [
+      0.669922,
+      0.001953,
+      0.678711,
+      0.010742
+     ]
+    },
+    "right": {
+     "pixels": [
+      1398,
+      4,
+      16,
+      18
+     ],
+     "uv_top_left_origin": [
+      0.682617,
+      0.001953,
+      0.69043,
+      0.010742
+     ]
+    },
+    "left": {
+     "pixels": [
+      1422,
+      4,
+      16,
+      18
+     ],
+     "uv_top_left_origin": [
+      0.694336,
+      0.001953,
+      0.702148,
+      0.010742
+     ]
+    },
+    "top": {
+     "pixels": [
+      1446,
+      4,
+      18,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.706055,
+      0.001953,
+      0.714844,
+      0.009766
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1472,
+      4,
+      18,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.71875,
+      0.001953,
+      0.727539,
+      0.009766
+     ]
+    }
+   },
+   "mesh_note": "two boxes in one OBJ: cap box (18x8x16 cells at y38..46) + back-slab box (14x10x1 cells at z7..8, y28..38); a single combined-bbox box would put a solid front face over the face. Slot texel dims remain the combined bbox (18x18x16)."
+  },
+  "Cape": {
+   "parent": "UpperTorso",
+   "joint": "Waist",
+   "pivot_studs": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "box_size_studs": [
+    2.4,
+    2.1,
+    1.1
+   ],
+   "box_size_cells": [
+    24,
+    21,
+    11
+   ],
+   "rest_centre_studs": [
+    0.0,
+    1.35,
+    0.45
+   ],
+   "rest_centre_cells": [
+    0.0,
+    13.5,
+    4.5
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/Cape.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1498,
+      4,
+      24,
+      21
+     ],
+     "uv_top_left_origin": [
+      0.731445,
+      0.001953,
+      0.743164,
+      0.012207
+     ]
+    },
+    "back": {
+     "pixels": [
+      1530,
+      4,
+      24,
+      21
+     ],
+     "uv_top_left_origin": [
+      0.74707,
+      0.001953,
+      0.758789,
+      0.012207
+     ]
+    },
+    "right": {
+     "pixels": [
+      1562,
+      4,
+      11,
+      21
+     ],
+     "uv_top_left_origin": [
+      0.762695,
+      0.001953,
+      0.768066,
+      0.012207
+     ]
+    },
+    "left": {
+     "pixels": [
+      1581,
+      4,
+      11,
+      21
+     ],
+     "uv_top_left_origin": [
+      0.771973,
+      0.001953,
+      0.777344,
+      0.012207
+     ]
+    },
+    "top": {
+     "pixels": [
+      1600,
+      4,
+      24,
+      11
+     ],
+     "uv_top_left_origin": [
+      0.78125,
+      0.001953,
+      0.792969,
+      0.007324
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1632,
+      4,
+      24,
+      11
+     ],
+     "uv_top_left_origin": [
+      0.796875,
+      0.001953,
+      0.808594,
+      0.007324
+     ]
+    }
+   }
+  },
+  "Wings": {
+   "parent": "UpperTorso",
+   "joint": "Waist",
+   "pivot_studs": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "box_size_studs": [
+    4.4,
+    1.6,
+    0.2
+   ],
+   "box_size_cells": [
+    44,
+    16,
+    2
+   ],
+   "rest_centre_studs": [
+    0.0,
+    2.0,
+    0.5
+   ],
+   "rest_centre_cells": [
+    0.0,
+    20.0,
+    5.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/Wings.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1664,
+      4,
+      44,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.8125,
+      0.001953,
+      0.833984,
+      0.009766
+     ]
+    },
+    "back": {
+     "pixels": [
+      1716,
+      4,
+      44,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.837891,
+      0.001953,
+      0.859375,
+      0.009766
+     ]
+    },
+    "right": {
+     "pixels": [
+      1768,
+      4,
+      2,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.863281,
+      0.001953,
+      0.864258,
+      0.009766
+     ]
+    },
+    "left": {
+     "pixels": [
+      1778,
+      4,
+      2,
+      16
+     ],
+     "uv_top_left_origin": [
+      0.868164,
+      0.001953,
+      0.869141,
+      0.009766
+     ]
+    },
+    "top": {
+     "pixels": [
+      1788,
+      4,
+      44,
+      2
+     ],
+     "uv_top_left_origin": [
+      0.873047,
+      0.001953,
+      0.894531,
+      0.00293
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1840,
+      4,
+      44,
+      2
+     ],
+     "uv_top_left_origin": [
+      0.898438,
+      0.001953,
+      0.919922,
+      0.00293
+     ]
+    }
+   }
+  },
+  "Tail": {
+   "parent": "LowerTorso",
+   "joint": "Root",
+   "pivot_studs": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "box_size_studs": [
+    0.6,
+    1.2,
+    0.6
+   ],
+   "box_size_cells": [
+    6,
+    12,
+    6
+   ],
+   "rest_centre_studs": [
+    0.0,
+    0.8,
+    0.6
+   ],
+   "rest_centre_cells": [
+    0.0,
+    8.0,
+    6.0
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/Tail.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1892,
+      4,
+      6,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.923828,
+      0.001953,
+      0.926758,
+      0.007812
+     ]
+    },
+    "back": {
+     "pixels": [
+      1906,
+      4,
+      6,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.930664,
+      0.001953,
+      0.933594,
+      0.007812
+     ]
+    },
+    "right": {
+     "pixels": [
+      1920,
+      4,
+      6,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.9375,
+      0.001953,
+      0.94043,
+      0.007812
+     ]
+    },
+    "left": {
+     "pixels": [
+      1934,
+      4,
+      6,
+      12
+     ],
+     "uv_top_left_origin": [
+      0.944336,
+      0.001953,
+      0.947266,
+      0.007812
+     ]
+    },
+    "top": {
+     "pixels": [
+      1948,
+      4,
+      6,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.951172,
+      0.001953,
+      0.954102,
+      0.004883
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      1962,
+      4,
+      6,
+      6
+     ],
+     "uv_top_left_origin": [
+      0.958008,
+      0.001953,
+      0.960938,
+      0.004883
+     ]
+    }
+   }
+  },
+  "Badge": {
+   "parent": "UpperTorso",
+   "joint": "Waist",
+   "pivot_studs": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "box_size_studs": [
+    1.6,
+    1.1,
+    0.3
+   ],
+   "box_size_cells": [
+    16,
+    11,
+    3
+   ],
+   "rest_centre_studs": [
+    0.0,
+    1.75,
+    -0.55
+   ],
+   "rest_centre_cells": [
+    0.0,
+    17.5,
+    -5.5
+   ],
+   "rest_rotation": {
+    "axis": null,
+    "deg": 0.0
+   },
+   "mesh_file": "meshes/Badge.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      1976,
+      4,
+      16,
+      11
+     ],
+     "uv_top_left_origin": [
+      0.964844,
+      0.001953,
+      0.972656,
+      0.007324
+     ]
+    },
+    "back": {
+     "pixels": [
+      2000,
+      4,
+      16,
+      11
+     ],
+     "uv_top_left_origin": [
+      0.976562,
+      0.001953,
+      0.984375,
+      0.007324
+     ]
+    },
+    "right": {
+     "pixels": [
+      2024,
+      4,
+      3,
+      11
+     ],
+     "uv_top_left_origin": [
+      0.988281,
+      0.001953,
+      0.989746,
+      0.007324
+     ]
+    },
+    "left": {
+     "pixels": [
+      2035,
+      4,
+      3,
+      11
+     ],
+     "uv_top_left_origin": [
+      0.993652,
+      0.001953,
+      0.995117,
+      0.007324
+     ]
+    },
+    "top": {
+     "pixels": [
+      4,
+      33,
+      16,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.001953,
+      0.016113,
+      0.009766,
+      0.017578
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      28,
+      33,
+      16,
+      3
+     ],
+     "uv_top_left_origin": [
+      0.013672,
+      0.016113,
+      0.021484,
+      0.017578
+     ]
+    }
+   }
+  },
+  "PropR": {
+   "parent": "RightHand",
+   "joint": "RightWrist",
+   "pivot_studs": [
+    1.2446,
+    0.9784,
+    0.0
+   ],
+   "box_size_studs": [
+    0.4,
+    1.0,
+    0.4
+   ],
+   "box_size_cells": [
+    4,
+    10,
+    4
+   ],
+   "rest_centre_studs": [
+    1.4156,
+    0.5086,
+    0.0
+   ],
+   "rest_centre_cells": [
+    14.156,
+    5.086,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": 20.0
+   },
+   "mesh_file": "meshes/PropR.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      52,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.025391,
+      0.016113,
+      0.027344,
+      0.020996
+     ]
+    },
+    "back": {
+     "pixels": [
+      64,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.03125,
+      0.016113,
+      0.033203,
+      0.020996
+     ]
+    },
+    "right": {
+     "pixels": [
+      76,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.037109,
+      0.016113,
+      0.039062,
+      0.020996
+     ]
+    },
+    "left": {
+     "pixels": [
+      88,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.042969,
+      0.016113,
+      0.044922,
+      0.020996
+     ]
+    },
+    "top": {
+     "pixels": [
+      100,
+      33,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.048828,
+      0.016113,
+      0.050781,
+      0.018066
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      112,
+      33,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.054688,
+      0.016113,
+      0.056641,
+      0.018066
+     ]
+    }
+   }
+  },
+  "PropL": {
+   "parent": "LeftHand",
+   "joint": "LeftWrist",
+   "pivot_studs": [
+    -1.2446,
+    0.9784,
+    0.0
+   ],
+   "box_size_studs": [
+    0.4,
+    1.0,
+    0.4
+   ],
+   "box_size_cells": [
+    4,
+    10,
+    4
+   ],
+   "rest_centre_studs": [
+    -1.4156,
+    0.5086,
+    0.0
+   ],
+   "rest_centre_cells": [
+    -14.156,
+    5.086,
+    0.0
+   ],
+   "rest_rotation": {
+    "axis": "z",
+    "deg": -20.0
+   },
+   "mesh_file": "meshes/PropL.obj",
+   "uv_slots": {
+    "front": {
+     "pixels": [
+      124,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.060547,
+      0.016113,
+      0.0625,
+      0.020996
+     ]
+    },
+    "back": {
+     "pixels": [
+      136,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.066406,
+      0.016113,
+      0.068359,
+      0.020996
+     ]
+    },
+    "right": {
+     "pixels": [
+      148,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.072266,
+      0.016113,
+      0.074219,
+      0.020996
+     ]
+    },
+    "left": {
+     "pixels": [
+      160,
+      33,
+      4,
+      10
+     ],
+     "uv_top_left_origin": [
+      0.078125,
+      0.016113,
+      0.080078,
+      0.020996
+     ]
+    },
+    "top": {
+     "pixels": [
+      172,
+      33,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.083984,
+      0.016113,
+      0.085938,
+      0.018066
+     ]
+    },
+    "bottom": {
+     "pixels": [
+      184,
+      33,
+      4,
+      4
+     ],
+     "uv_top_left_origin": [
+      0.089844,
+      0.016113,
+      0.091797,
+      0.018066
+     ]
+    }
+   }
+  }
+ },
+ "seam_test": {
+  "method": "OBB surface sampling pitch 0.05 stud (0.5 cell); gap = min surface distance, 0 when volume overlap > 0; overlap volume by 0.05-stud grid sampling; joint rotated rigidly (child+sleeve) to the contract limit",
+  "results": [
+   {
+    "joint": "Neck +75",
+    "child": "Head",
+    "parent": "UpperTorso",
+    "interface_gap_studs_no_sleeve": 0.6835,
+    "interface_gap_studs_with_sleeve": 0.7297,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 75,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.931,
+    "overlap_volume_cells3_with_sleeve": 931.0,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "Neck -75",
+    "child": "Head",
+    "parent": "UpperTorso",
+    "interface_gap_studs_no_sleeve": 0.6835,
+    "interface_gap_studs_with_sleeve": 0.7297,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": -75,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.931,
+    "overlap_volume_cells3_with_sleeve": 931.0,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "Waist +55",
+    "child": "UpperTorso",
+    "parent": "LowerTorso",
+    "interface_gap_studs_no_sleeve": 0.3426,
+    "interface_gap_studs_with_sleeve": 0.3454,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 55,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.381,
+    "overlap_volume_cells3_with_sleeve": 381.0,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "Waist -55",
+    "child": "UpperTorso",
+    "parent": "LowerTorso",
+    "interface_gap_studs_no_sleeve": 0.3426,
+    "interface_gap_studs_with_sleeve": 0.3454,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": -55,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.339,
+    "overlap_volume_cells3_with_sleeve": 339.0,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightShoulder raise90",
+    "child": "RightUpperArm",
+    "parent": "UpperTorso",
+    "interface_gap_studs_no_sleeve": 0.1684,
+    "interface_gap_studs_with_sleeve": 0.1684,
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 90,
+    "gap_studs_no_sleeve": 0.0338,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.0645,
+    "overlap_volume_cells3_with_sleeve": 64.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightShoulder forward90",
+    "child": "RightUpperArm",
+    "parent": "UpperTorso",
+    "interface_gap_studs_no_sleeve": 0.2879,
+    "interface_gap_studs_with_sleeve": 0.2967,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90,
+    "gap_studs_no_sleeve": 0.0041,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.06375,
+    "overlap_volume_cells3_with_sleeve": 63.8,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightElbow flex160",
+    "child": "RightLowerArm",
+    "parent": "RightUpperArm",
+    "interface_gap_studs_no_sleeve": 0.0684,
+    "interface_gap_studs_with_sleeve": 0.3973,
+    "axis": [
+     0.9397,
+     0.342,
+     0.0
+    ],
+    "angle_deg": -160,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.121,
+    "overlap_volume_cells3_with_sleeve": 121.0,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightWrist flex80",
+    "child": "RightHand",
+    "parent": "RightLowerArm",
+    "interface_gap_studs_no_sleeve": 0.2996,
+    "interface_gap_studs_with_sleeve": 0.4081,
+    "axis": [
+     0.9397,
+     0.342,
+     0.0
+    ],
+    "angle_deg": -80,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.085,
+    "overlap_volume_cells3_with_sleeve": 85.0,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightHip flex125",
+    "child": "RightUpperLeg",
+    "parent": "LowerTorso",
+    "interface_gap_studs_no_sleeve": 0.2234,
+    "interface_gap_studs_with_sleeve": 0.3191,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 125,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.1935,
+    "overlap_volume_cells3_with_sleeve": 193.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightKnee flex160",
+    "child": "RightLowerLeg",
+    "parent": "RightUpperLeg",
+    "interface_gap_studs_no_sleeve": 0.1187,
+    "interface_gap_studs_with_sleeve": 0.2286,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": -160,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.2385,
+    "overlap_volume_cells3_with_sleeve": 238.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightAnkle toeup70",
+    "child": "RightFoot",
+    "parent": "RightLowerLeg",
+    "interface_gap_studs_no_sleeve": 0.4785,
+    "interface_gap_studs_with_sleeve": 0.5811,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 70,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.1615,
+    "overlap_volume_cells3_with_sleeve": 161.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "RightAnkle toedown70",
+    "child": "RightFoot",
+    "parent": "RightLowerLeg",
+    "interface_gap_studs_no_sleeve": 0.4785,
+    "interface_gap_studs_with_sleeve": 0.5811,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": -70,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.1615,
+    "overlap_volume_cells3_with_sleeve": 161.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftShoulder raise90",
+    "child": "LeftUpperArm",
+    "parent": "UpperTorso",
+    "interface_gap_studs_no_sleeve": 0.1684,
+    "interface_gap_studs_with_sleeve": 0.1684,
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": -90,
+    "gap_studs_no_sleeve": 0.0338,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.0645,
+    "overlap_volume_cells3_with_sleeve": 64.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftShoulder forward90",
+    "child": "LeftUpperArm",
+    "parent": "UpperTorso",
+    "interface_gap_studs_no_sleeve": 0.2879,
+    "interface_gap_studs_with_sleeve": 0.2967,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90,
+    "gap_studs_no_sleeve": 0.0041,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.06375,
+    "overlap_volume_cells3_with_sleeve": 63.8,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftElbow flex160",
+    "child": "LeftLowerArm",
+    "parent": "LeftUpperArm",
+    "interface_gap_studs_no_sleeve": 0.2434,
+    "interface_gap_studs_with_sleeve": 0.4171,
+    "axis": [
+     0.9397,
+     0.342,
+     0.0
+    ],
+    "angle_deg": -160,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.06675,
+    "overlap_volume_cells3_with_sleeve": 66.8,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftWrist flex80",
+    "child": "LeftHand",
+    "parent": "LeftLowerArm",
+    "interface_gap_studs_no_sleeve": 0.3282,
+    "interface_gap_studs_with_sleeve": 0.4297,
+    "axis": [
+     0.9397,
+     0.342,
+     0.0
+    ],
+    "angle_deg": -80,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.07925,
+    "overlap_volume_cells3_with_sleeve": 79.2,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftHip flex125",
+    "child": "LeftUpperLeg",
+    "parent": "LowerTorso",
+    "interface_gap_studs_no_sleeve": 0.2234,
+    "interface_gap_studs_with_sleeve": 0.3191,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 125,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.1935,
+    "overlap_volume_cells3_with_sleeve": 193.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftKnee flex160",
+    "child": "LeftLowerLeg",
+    "parent": "LeftUpperLeg",
+    "interface_gap_studs_no_sleeve": 0.1187,
+    "interface_gap_studs_with_sleeve": 0.2286,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": -160,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.2385,
+    "overlap_volume_cells3_with_sleeve": 238.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftAnkle toeup70",
+    "child": "LeftFoot",
+    "parent": "LeftLowerLeg",
+    "interface_gap_studs_no_sleeve": 0.4785,
+    "interface_gap_studs_with_sleeve": 0.5811,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 70,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.1615,
+    "overlap_volume_cells3_with_sleeve": 161.5,
+    "sleeve_covers": false
+   },
+   {
+    "joint": "LeftAnkle toedown70",
+    "child": "LeftFoot",
+    "parent": "LeftLowerLeg",
+    "interface_gap_studs_no_sleeve": 0.4785,
+    "interface_gap_studs_with_sleeve": 0.5811,
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": -70,
+    "gap_studs_no_sleeve": 0.0,
+    "gap_studs_with_sleeve": 0.0,
+    "gap_cells_with_sleeve": 0.0,
+    "overlap_volume_studs3_with_sleeve": 0.1615,
+    "overlap_volume_cells3_with_sleeve": 161.5,
+    "sleeve_covers": false
+   }
+  ]
+ },
+ "preview_files": {
+  "preview-front-1024.png": [
+   735,
+   1024
+  ],
+  "preview-front-256.png": [
+   184,
+   256
+  ],
+  "preview-front-128.png": [
+   92,
+   128
+  ],
+  "preview-front-64.png": [
+   46,
+   64
+  ],
+  "preview-q34-1024.png": [
+   915,
+   1024
+  ],
+  "preview-q34-256.png": [
+   229,
+   256
+  ],
+  "preview-q34-128.png": [
+   114,
+   128
+  ],
+  "preview-q34-64.png": [
+   57,
+   64
+  ],
+  "preview-back-1024.png": [
+   735,
+   1024
+  ],
+  "preview-back-256.png": [
+   184,
+   256
+  ],
+  "preview-back-128.png": [
+   92,
+   128
+  ],
+  "preview-back-64.png": [
+   46,
+   64
+  ]
+ }
+}
