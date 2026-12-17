@@ -170,13 +170,13 @@ def lean_turn(d):
     return round(lean, 1), round(max(-80.0, min(80.0, turn)), 1)
 
 
-def retarget(track, target_lengths, source_leg=NOMINAL_LEG, source_arm=NOMINAL_ARM, keys=10):
+def retarget(track, target_lengths, source_leg=NOMINAL_LEG, source_arm=NOMINAL_ARM, keys=10, smooth_window=3):
     leg, arm = target_lengths
     src_scale = source_leg / NOMINAL_LEG
     src_arm_scale = source_arm / NOMINAL_ARM
     dir_keys = ["rUpper", "rFore", "lUpper", "lFore", "rThigh", "rShin", "lThigh", "lShin", "torso", "head", "rFootDir", "lFootDir"]
     frames = [dict(f) for f in track["frames"]]
-    frames = smooth(frames, dir_keys)
+    frames = smooth(frames, dir_keys, smooth_window) if smooth_window > 1 else frames
     # joint-limit clamps (directions only; lengths never enter)
     for f in frames:
         if "rFore" in f and "rUpper" in f:
@@ -192,7 +192,7 @@ def retarget(track, target_lengths, source_leg=NOMINAL_LEG, source_arm=NOMINAL_A
         if "lThigh" in f:
             f["lThigh"] = clamp_dir(f["lThigh"], [0, -1, 0], LIMITS["hip"])
         if "torso" in f:
-            f["torso"] = clamp_dir(f["torso"], [0, 1, 0], LIMITS["waist"] + 25)
+            f["torso"] = clamp_dir(f["torso"], [0, 1, 0], LIMITS["waist"])
         if "head" in f and "torso" in f:
             f["head"] = clamp_dir(f["head"], f["torso"], LIMITS["neck"])
         if "rFootDir" in f and "rShin" in f:
@@ -211,14 +211,23 @@ def retarget(track, target_lengths, source_leg=NOMINAL_LEG, source_arm=NOMINAL_A
             root["y"] = round(f["root_y"] / src_scale, 3)
         if "root_f" in f:
             root["f"] = round(f["root_f"] / src_scale, 3)
+        if "root_turn" in f:
+            root["turn"] = round(float(f["root_turn"]), 1)  # degrees, character-space yaw (profile punch reads side-on)
         if root:
             pose["root"] = root
         if "torso" in f:
             lean, turn = lean_turn(f["torso"])
             pose["waist"] = {"lean": lean, "turn": turn}
         if "head" in f:
-            base = f.get("torso", [0, 1, 0])
-            nod = round(math.degrees(math.atan2(f["head"][2] - base[2], f["head"][1])), 1) if "torso" in f else lean_turn(f["head"])[0]
+            if "torso" in f:
+                # signed pitch of head dir vs torso dir about the right-hand x axis (forward nod positive);
+                # safe when the head dir points down (face-down kneel), unlike an atan2 on raw components.
+                hd, bd = v3(f["head"]), v3(f["torso"])
+                dot = max(-1.0, min(1.0, sum(hd[i] * bd[i] for i in range(3))))
+                cross_x = bd[1] * hd[2] - bd[2] * hd[1]
+                nod = round(math.degrees(math.atan2(cross_x, dot)), 1)
+            else:
+                nod = lean_turn(f["head"])[0]
             pose["head"] = {"nod": nod}
         for side, up_k, fore_k in (("r", "rUpper", "rFore"), ("l", "lUpper", "lFore")):
             if up_k in f or fore_k in f:
@@ -299,11 +308,12 @@ def main(argv):
     ap.add_argument("--keys", type=int, default=10)
     ap.add_argument("--source-leg", type=float, default=NOMINAL_LEG)
     ap.add_argument("--source-arm", type=float, default=NOMINAL_ARM)
+    ap.add_argument("--smooth", type=int, default=3, help="direction smoothing window (1 = none, for sparse hand-keyed tracks)")
     ap.add_argument("--demo", action="store_true")
     a = ap.parse_args(argv)
     track = demo_track() if a.demo else json.loads(Path(a.track).read_text())
     lens = resolve_lengths(a.to)
-    keys, info = retarget(track, lens, a.source_leg, a.source_arm, a.keys)
+    keys, info = retarget(track, lens, a.source_leg, a.source_arm, a.keys, a.smooth)
     text = emit(track.get("id", "retargeted"), keys, bool(track.get("loop")), info, f"track {a.track or 'demo'} -> {a.to}")
     if a.out:
         Path(a.out).write_text(text)
