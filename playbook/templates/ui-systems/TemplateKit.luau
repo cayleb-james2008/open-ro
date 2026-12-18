@@ -543,14 +543,15 @@ function Kit.viewport(parent: Instance, theme: any, kind: string, r: { number },
 	return vf
 end
 
---[[ Axial hex-grid skill tree: image-generated hexagon sockets snapped to an
-     equidistant honeycomb with straight center-to-center lit/unlit energy bridges
-     rendered behind the hexes (0°, 60°, -60°).
+--[[ Flush edge-to-edge polygonal skill tree: tight-cropped image-generated
+     hexagon / pentagon / octagon button sockets interlocked on an axial lattice
+     with zero spacing gaps between connected nodes, subtle lit energy seams
+     behind kissing bevels, unique bespoke skill icons, and tucked rank pills.
      opts = {
        nodes = { { id, q, r, name, art, state ("unlocked"|"available"|"locked"),
                    rank?, color?, keystone?, selected? } },
        edges = { { fromId, toId } },
-       orientation = "pointy" | "flat",
+       orientation = "pointy"?,
        maxRadius = number?,
        onSelect = ((node) -> ())?,
      } ]]
@@ -562,19 +563,17 @@ function Kit.hexSkillTree(parent: Instance, theme: any, r: { number }, opts: { [
 		return canvas
 	end
 
-	local flat = opts.orientation == "flat"
+	local hexKey = theme.hexNode or "t1_hex_node"
+	local isPentagon = string.find(hexKey, "pentagon", 1, true) ~= nil
+	local isOctagon = string.find(hexKey, "octagon", 1, true) ~= nil
+
+	-- Pointy-top axial lattice aligns every tight-cropped polygon (hex, pentagon, octagon) flush edge-to-edge
 	local SQRT3 = math.sqrt(3)
 	local posById: { [string]: { ux: number, uy: number, cx: number, cy: number, node: any } } = {}
 	local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
 	for _, n in nodes do
-		local ux, uy
-		if flat then
-			ux = 1.5 * n.q
-			uy = SQRT3 * (n.r + n.q * 0.5)
-		else
-			ux = SQRT3 * (n.q + n.r * 0.5)
-			uy = 1.5 * n.r
-		end
+		local ux = SQRT3 * (n.q + n.r * 0.5)
+		local uy = 1.5 * n.r
 		posById[n.id] = { ux = ux, uy = uy, cx = 0, cy = 0, node = n }
 		minX = math.min(minX, ux)
 		maxX = math.max(maxX, ux)
@@ -582,21 +581,39 @@ function Kit.hexSkillTree(parent: Instance, theme: any, r: { number }, opts: { [
 		maxY = math.max(maxY, uy)
 	end
 
-	local padX, padY = 24, 22
-	local spanX = (maxX - minX) + 2.35
-	local spanY = (maxY - minY) + 2.45
-	local size = math.min(opts.maxRadius or 46, (w - padX * 2) / math.max(2.35, spanX), (h - padY * 2) / math.max(2.45, spanY))
-	size = math.max(22, size)
+	local padX, padY = 18, 16
+	local tileSpanX = if isPentagon then 2.18 elseif isOctagon then 1.92 else 1.88
+	local tileSpanY = if isPentagon then 2.08 elseif isOctagon then 1.92 else 2.14
+	local spanX = (maxX - minX) + tileSpanX
+	local spanY = (maxY - minY) + tileSpanY
+	local size = math.min(opts.maxRadius or 52, (w - padX * 2) / math.max(tileSpanX, spanX), (h - padY * 2) / math.max(tileSpanY, spanY))
+	size = math.max(24, size)
+
+	local tileW, tileH
+	if isPentagon then
+		tileW = math.ceil(size * 2.04) + 1
+		tileH = math.ceil(tileW / 1.049)
+	elseif isOctagon then
+		tileW = math.ceil(size * SQRT3) + 4
+		tileH = tileW
+	else
+		tileW = math.ceil(size * SQRT3) + 2
+		tileH = math.ceil(size * 2.0) + 2
+	end
+
 	local midX, midY = (minX + maxX) * 0.5, (minY + maxY) * 0.5
 	for _, p in posById do
 		p.cx = w * 0.5 + (p.ux - midX) * size
-		p.cy = h * 0.5 + (p.uy - midY) * size - 3
+		p.cy = h * 0.5 + (p.uy - midY) * size
 	end
 
-	-- 1. Energy bridge connectors BEHIND hex nodes
+	-- 1. Lit energy seam glow directly behind flush-kissing polygon joints (no empty-void sticks)
 	local litDefault = Kit.tok(theme, "currency")
 	local availCol = Kit.tok(theme, "positive")
-	for i, edge in opts.edges or {} do
+	local edges = opts.edges or {}
+	canvas:SetAttribute("HexEdgeCount", #edges)
+	for i, edge in edges do
+		canvas:SetAttribute("HexEdge_" .. i, `{edge[1]}:{edge[2]}`)
 		local a, b = posById[edge[1]], posById[edge[2]]
 		if a and b then
 			local dx, dy = b.cx - a.cx, b.cy - a.cy
@@ -606,68 +623,57 @@ function Kit.hexSkillTree(parent: Instance, theme: any, r: { number }, opts: { [
 			local unlocked = (sa == "unlocked" and sb == "unlocked")
 			local available = (sa == "unlocked" and sb == "available") or (sb == "unlocked" and sa == "available")
 			local branchCol = b.node.color or a.node.color or litDefault
-			local barH = if unlocked then 9 elseif available then 7 else 5
+			local barH = if unlocked then 14 elseif available then 10 else 6
 			local link = make("Frame", {
 				Name = "HexLink_" .. i,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromOffset(math.round((a.cx + b.cx) * 0.5), math.round((a.cy + b.cy) * 0.5)),
-				Size = UDim2.fromOffset(math.max(4, math.round(len)), barH),
+				Size = UDim2.fromOffset(math.max(4, math.round(len * 0.72)), barH),
 				Rotation = deg,
 				BackgroundColor3 = if unlocked then branchCol elseif available then availCol else theme.strokeHairline,
-				BackgroundTransparency = if unlocked then 0.08 elseif available then 0.18 else 0.58,
+				BackgroundTransparency = if unlocked then 0.05 elseif available then 0.22 else 0.65,
 				ZIndex = 5,
 				Parent = canvas,
 			}, { Kit.round() })
 			link:SetAttribute("AllowRotation", true)
 			Kit.allowOverflow(link)
-			if unlocked then
-				local core = make("Frame", {
-					Name = "Core",
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.fromScale(0.5, 0.5),
-					Size = UDim2.new(1, -8, 0, 3),
-					BackgroundColor3 = WHITE,
-					BackgroundTransparency = 0.25,
-					ZIndex = 6,
-					Parent = link,
-				}, { Kit.round() })
-				core:SetAttribute("AllowRotation", true)
-				Kit.allowOverflow(core)
-			end
 		end
 	end
 
-	-- 2. Image-generated transparent hex node sockets + skill icons + rank pills
-	local hexKey = theme.hexNode or "t1_hex_node"
+	-- 2. Flush edge-to-edge tight-cropped polygon buttons + bespoke skill icons + tucked rank pills
 	for _, n in nodes do
 		local p = posById[n.id]
-		local d = math.floor(size * (if n.keystone then 1.94 else 1.70))
-		local x0 = math.round(p.cx - d * 0.5)
-		local y0 = math.round(p.cy - d * 0.5)
+		local x0 = math.round(p.cx - tileW * 0.5)
+		local y0 = math.round(p.cy - tileH * 0.5)
 		local col = n.color or litDefault
 		local isLocked = n.state == "locked"
 		local isAvail = n.state == "available"
+		local nodeZ = if n.selected then 10 elseif n.keystone then 9 elseif n.state == "unlocked" then 8 else 7
 
 		if n.selected then
 			local halo = make("Frame", {
 				Name = "HexSelectHalo",
-				Position = UDim2.fromOffset(x0 - 5, y0 - 5),
-				Size = UDim2.fromOffset(d + 10, d + 10),
+				Position = UDim2.fromOffset(x0 - 4, y0 - 4),
+				Size = UDim2.fromOffset(tileW + 8, tileH + 8),
 				BackgroundColor3 = col,
-				BackgroundTransparency = 0.72,
+				BackgroundTransparency = 0.74,
 				ZIndex = 6,
 				Parent = canvas,
-			}, { Kit.round(), Kit.stroke(WHITE, 2.2, 0.1, true) })
+			}, { Kit.round(), Kit.stroke(WHITE, 2.2, 0.12, true) })
 			Kit.allowOverflow(halo)
 		end
 
-		local tintColor = if isLocked then rgb(120, 128, 146) elseif isAvail then lighter(col, 0.45) else WHITE
-		local btn = Kit.imagePiece(canvas, theme, "ImageButton", hexKey, { x0, y0, d, d }, {
+		local tintColor = if isLocked then rgb(118, 126, 146) elseif isAvail then lighter(col, 0.45) else WHITE
+		local btn = Kit.imagePiece(canvas, theme, "ImageButton", hexKey, { x0, y0, tileW, tileH }, {
 			Name = "HexNode_" .. n.id,
 			ImageColor3 = tintColor,
-			ZIndex = 7,
+			ZIndex = nodeZ,
 		})
-		btn.ScaleType = Enum.ScaleType.Fit
+		btn.ScaleType = Enum.ScaleType.Stretch
+		btn:SetAttribute("FlushTile", true)
+		btn:SetAttribute("HexId", n.id)
+		btn:SetAttribute("HexQ", n.q)
+		btn:SetAttribute("HexR", n.r)
 		Kit.bindMotion(btn)
 		btn.Activated:Connect(function()
 			if opts.onSelect then
@@ -675,25 +681,26 @@ function Kit.hexSkillTree(parent: Instance, theme: any, r: { number }, opts: { [
 			end
 		end)
 
-		local iconS = math.max(18, math.floor(d * 0.48))
+		local minDim = math.min(tileW, tileH)
+		local iconS = math.max(18, math.floor(minDim * (if n.keystone then 0.50 else 0.44)))
 		local icon = Kit.art(btn, theme, n.art or "skill_sword_strike", {
-			math.floor((d - iconS) * 0.5),
-			math.floor((d - iconS) * 0.44),
+			math.floor((tileW - iconS) * 0.5),
+			math.floor((tileH - iconS) * (if isPentagon then 0.44 else 0.39)),
 			iconS,
 			iconS,
-		}, col, { z = 8, name = "SkillIcon" })
+		}, col, { z = nodeZ + 1, name = "SkillIcon" })
 		if isLocked then
-			icon.ImageTransparency = 0.38
+			icon.ImageTransparency = 0.40
 		end
 
-		if n.rank and d >= 50 then
-			local pillW = math.min(d + 4, 46)
+		if n.rank and minDim >= 52 then
+			local pillW = math.min(tileW - 14, 44)
 			local pillBg = if n.state == "unlocked" then darker(col, 0.35) elseif isAvail then theme.buttons.primary else theme.insetBg
-			Kit.pill(btn, theme, n.rank, pillBg, { math.floor((d - pillW) * 0.5), d - 18, pillW, 18 }, {
+			Kit.pill(btn, theme, n.rank, pillBg, { math.floor((tileW - pillW) * 0.5), tileH - 22, pillW, 17 }, {
 				size = 12,
 				overflow = true,
 				strokeColor = if n.state == "unlocked" then col else theme.strokeDark,
-				z = 10,
+				z = nodeZ + 2,
 				name = "Rank",
 			})
 		end

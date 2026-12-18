@@ -17,7 +17,7 @@ Grounded in the **Open-Ro Default Anime Reborn UI Principles** ([29-Screen Refer
   1. Image-generate its **own unique transparent PNG top-left header plaque & top-right close badge** (`titleSafeRect` pixel-calibrated so panel title words center cleanly with zero emblem overlap) plus bespoke item/currency icons (zero SVG/code-drawn art).
   2. Vary its **button construction (`buttonStyle`)** — silhouette, outer rim, bevel lip, accent laser/rivets/comic-shadow treatment, and typography weight — so each game's controls feel handcrafted for that genre rather than cloned chrome.
   3. Preserve **Anime Reborn word clarity & hierarchy** (`1–2` word plaque nouns, `1`-word tabs, 3-beat card copy `Title -> Subline -> Verb/Cost CTA`, comma-formatted numerals, bold outlined numerals/CTAs, zero text walls or truncated tags), `>= 10px` button gaps, `>= 85%` full-band container fill, and dark obsidian anchor restraint.
-  4. Build skill trees as **connected polygonal node webs** (`5`-sided pentagons, `6`-sided hexagons, `8`-sided octagons matched to tree branches via image-generated transparent polygon sockets + `60°/-60°/0°` lit energy bridges) with a **unique custom image-generated icon on every single skill tree button** (zero duplicate icons inside a tree, enforced by `verify_templates.luau`).
+  4. Build skill trees as **edge-to-edge flush-connected polygonal buttons with zero spacing gaps** (`5`-sided pentagons, `6`-sided hexagons, `8`-sided octagons matched to tree branches via tight-cropped image-generated transparent polygon sockets + lit seam glow behind kissing joints) with a **unique custom image-generated icon on every single skill tree button** (zero duplicate icons and flush edge contact enforced by `verify_templates.luau`).
 
 ## Initial Showcase Mapping (`owner, 2026-12-17`)
 - **Snipe For Packs (`T1_TacticalSniperCrest` + `L1`):** Custom gunmetal & amber tactical crosshair top-left plaque, beveled diamond close badge, `tactical_chamfer` matte notched buttons, tactical corner rails, and `L1` layouts.
@@ -68,7 +68,7 @@ lune run verify_templates.luau -- --previews # renders all 5x showcase contact s
 Contact sheets in `previews/` (every sheet pairs `(T1+L1) .. (T5+L5)` — zero same-layout color swaps):
 - `previews/plaque_alignment_5x.png` — Zoomed 2× plaque title-alignment proof (`T1..T5` × 5 title lengths centered inside pixel-measured `titleSafeRect`)
 - `previews/templates_5x_showcase.png` — Flagship 5-style × 5-layout showcase across Shop, Craft/Evolve, Sell/Inventory, Quests, Skill Tree
-- `previews/skill_tree_hex_5x.png` — Polygonal Skill Tree (`SkillTreePage`, pentagon/hexagon/octagon sockets + lit 60° bridges + unique custom icon per node) `T1+L1 .. T5+L5`
+- `previews/skill_tree_hex_5x.png` — Flush Edge-to-Edge Polygonal Skill Tree (`SkillTreePage`, interlocking pentagon/hexagon/octagon buttons with zero spacing gaps + unique custom icon per node) `T1+L1 .. T5+L5`
 - `previews/shop_layouts_5x.png` — Shop (`MerchantShopPage`) `T1+L1 .. T5+L5`
 - `previews/craft_evolve_layouts_5x.png` — Craft / Evolve (`EvolvePage`) `T1+L1 .. T5+L5`
 - `previews/sell_inventory_layouts_5x.png` — Sell / Inventory (`SellPage`) `T1+L1 .. T5+L5`

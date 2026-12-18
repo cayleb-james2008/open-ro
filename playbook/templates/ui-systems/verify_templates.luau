@@ -371,10 +371,11 @@ for _, pageKey in pageKeys do
 				end
 			end
 
-			-- skill-tree unique icon gate (zero duplicate icons inside any single HexSkillTree)
+			-- skill-tree unique icon + flush edge-to-edge connection gate
 			for _, e in entries do
 				if e.inst.Name == "HexSkillTree" then
 					local seenIcons = {}
+					local nodesById = {}
 					for _, child in e.inst:GetChildren() do
 						if string.sub(child.Name, 1, 8) == "HexNode_" then
 							local ico = child:FindFirstChild("SkillIcon")
@@ -385,6 +386,38 @@ for _, pageKey in pageKeys do
 								fail("skillicons", `{tag}: duplicate skill icon "{kind}" on {child.Name} and {seenIcons[kind]}`)
 							else
 								seenIcons[kind] = child.Name
+							end
+							if not child:GetAttribute("FlushTile") then
+								fail("hexflush", `{tag}: {child.Name} missing FlushTile attribute`)
+							end
+							local id = child:GetAttribute("HexId")
+							if id and byInst[child] then
+								nodesById[id] = { inst = child, entry = byInst[child], q = child:GetAttribute("HexQ"), r = child:GetAttribute("HexR") }
+							end
+						end
+					end
+					local edgeCount = e.inst:GetAttribute("HexEdgeCount") or 0
+					for idx = 1, edgeCount do
+						local pair = e.inst:GetAttribute("HexEdge_" .. idx)
+						if type(pair) == "string" then
+							local idA, idB = string.match(pair, "^([^:]+):(.+)$")
+							local a, b = nodesById[idA], nodesById[idB]
+							if not a or not b then
+								fail("hexflush", `{tag}: edge {pair} references missing node`)
+							else
+								local dq = (b.q or 0) - (a.q or 0)
+								local dr = (b.r or 0) - (a.r or 0)
+								local axialDist = (math.abs(dq) + math.abs(dr) + math.abs(dq + dr)) / 2
+								if axialDist ~= 1 then
+									fail("hexflush", `{tag}: edge {pair} has axialDist={axialDist} (must be 1 for flush tiles)`)
+								end
+								local ae, be = a.entry, b.entry
+								local gx = math.max(ae.x - (be.x + be.w), be.x - (ae.x + ae.w))
+								local gy = math.max(ae.y - (be.y + be.h), be.y - (ae.y + ae.h))
+								local boxGap = math.max(gx, gy)
+								if boxGap > 4 then
+									fail("hexflush", string.format("%s: edge %s tiles have %.1fpx gap (> 4px flush limit)", tag, pair, boxGap))
+								end
 							end
 						end
 					end
@@ -416,7 +449,7 @@ for _, pageKey in pageKeys do
 			local btnsByParent = {}
 			for _, e in entries do
 				local inst = e.inst
-				if inst:IsA("GuiButton") and inst:FindFirstChild("Face") and inst.Name ~= "CloseBadge" then
+				if inst:IsA("GuiButton") and inst:FindFirstChild("Face") and inst.Name ~= "CloseBadge" and not inst:GetAttribute("FlushTile") then
 					local p = inst.Parent
 					btnsByParent[p] = btnsByParent[p] or {}
 					table.insert(btnsByParent[p], e)

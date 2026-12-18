@@ -71,7 +71,7 @@ local function graphFor(variant: string?): ({ any }, { { string } }, string)
 			{ "root", "m1" }, { "m1", "m2" }, { "m2", "m3" }, { "o2", "m3" },
 			{ "root", "u1" }, { "u1", "u2" }, { "u2", "u3" }, { "m2", "u3" },
 			{ "root", "l1" }, { "l1", "l2" }, { "l1", "l3" }, { "l3", "u1" },
-		}, "flat"
+		}, "pointy"
 	elseif variant == "dualwing" then
 		-- L4 twin wings converging on central Keystone (13 nodes, 13 unique skill_* icons)
 		return {
@@ -96,7 +96,7 @@ local function graphFor(variant: string?): ({ any }, { { string } }, string)
 			{ "lo1", "key" }, { "lo2", "key" },
 			{ "key", "ru1" }, { "key", "ru2" }, { "ru1", "ru2" }, { "ru1", "ru3" }, { "ru2", "ru4" }, { "ru3", "ru5" }, { "ru4", "ru5" },
 			{ "key", "tm" }, { "key", "bm" },
-		}, "flat"
+		}, "pointy"
 	elseif variant == "tiered" then
 		-- L5 ascending left-to-right tiers (9 nodes, 9 unique skill_* icons)
 		return {
@@ -113,7 +113,7 @@ local function graphFor(variant: string?): ({ any }, { { string } }, string)
 			{ "t1a", "t2a" }, { "t1a", "t2b" }, { "t1b", "t2b" }, { "t1b", "t2c" },
 			{ "t2a", "t3a" }, { "t2b", "t3a" }, { "t2b", "t3b" }, { "t2c", "t3b" }, { "t2c", "t3c" },
 			{ "t3a", "t4a" }, { "t3b", "t4a" },
-		}, "flat"
+		}, "pointy"
 	elseif variant == "vertical" then
 		-- L3 vertical honeycomb tree (9 nodes, 9 unique skill_* icons)
 		return {
@@ -163,7 +163,7 @@ function fill.canvas(zone, ctx)
 		nodes = nodes,
 		edges = edges,
 		orientation = orient,
-		maxRadius = if ctx.variant == "wide" or ctx.variant == "dualwing" then 42 else 46,
+		maxRadius = 56,
 		onSelect = cb.onSelectNode,
 	})
 	Kit.pill(tree, theme, d.points, Kit.tok(theme, "currency"), { 12, 10, 126, 26 }, {

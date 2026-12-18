@@ -99,8 +99,8 @@ function fill.rows(zone, ctx)
 		Kit.hexSkillTree(zone, theme, { 0, 0, w, h }, {
 			nodes = nodes,
 			edges = edges,
-			orientation = "flat",
-			maxRadius = 46,
+			orientation = "pointy",
+			maxRadius = 52,
 			onSelect = cb.onUpgrade,
 		})
 		return

@@ -25,14 +25,14 @@ Generated via Gemini Agent (`nb_batch.sh --chunk 5 --mode inline`, `transparent:
 | `t4_close_badge.png` | 256×256 RGBA | `48f78d65e293baaf` | **T4 Arcade Close Button:** chunky circular cel-shaded starburst coral-red close button with thick comic outline and white X. | 2026-12-17 |
 | `t5_header_plaque.png` | 1024×220 RGBA | `0e090b5603d10e53` | **T5 Arcane Relic Banner (Fantasy / Dungeon RPG):** carved dark emerald-slate stone plate with antique bronze riveted corner brackets and faceted glowing emerald gem cap on left, blank interior. | 2026-12-17 |
 | `t5_close_badge.png` | 256×256 RGBA | `9d6712fc80d503ab` | **T5 Arcane Close Seal:** circular antique-gold riveted relic medallion with emerald rim accents, faceted ruby core, and bold white X. | 2026-12-17 |
-| `t1_hex_node.png` | 256×256 RGBA | `bea2a2ac609bf16d` | **T1 Tactical Hexagon Socket (6-sided):** brushed gunmetal steel hexagon bezel, glowing amber inner rim, 6 vertex rivets, blank recessed well. | 2026-12-17 |
-| `t2_hex_node.png` | 256×256 RGBA | `8acb586c117118a5` | **T2 Imperial Hexagon Socket (6-sided):** sculpted antique-gold filigree hexagon bezel with crimson inner trim, blank recessed well. | 2026-12-17 |
-| `t2_pentagon_node.png` | 256×256 RGBA | `512c75abd8bc53ff` | **T2 Imperial Pentagon Socket (5-sided):** sculpted antique-gold filigree 5-sided pentagon bezel with crimson rim, blank recessed well. | 2026-12-17 |
-| `t3_hex_node.png` | 256×256 RGBA | `0df0bb6aff43cc94` | **T3 Cyber Hexagon Socket (6-sided):** chamfered midnight-navy holographic hex cell with electric cyan/violet border, blank center. | 2026-12-17 |
-| `t4_hex_node.png` | 256×256 RGBA | `7ac73424a39974db` | **T4 Arcade Hexagon Socket (6-sided):** chunky cel-shaded coral/cobalt comic-ink hexagon tile, blank dark indigo well. | 2026-12-17 |
-| `t4_pentagon_node.png` | 256×256 RGBA | `d31e46897a766a0d` | **T4 Arcade Pentagon Socket (5-sided):** chunky cel-shaded coral/cobalt comic-ink 5-sided pentagon tile, blank dark indigo well. | 2026-12-17 |
-| `t5_hex_node.png` | 256×256 RGBA | `b103885366edd4fe` | **T5 Arcane Hexagon Socket (6-sided):** carved dark emerald-slate stone hexagon clamped by bronze brackets + emerald vertex gems, blank center. | 2026-12-17 |
-| `t5_octagon_node.png` | 256×256 RGBA | `8d576bf95257d809` | **T5 Arcane Octagon Socket (8-sided):** carved dark emerald-slate stone 8-sided octagon clamped by bronze brackets + emerald gems, blank center. | 2026-12-17 |
+| `t1_hex_node.png` | 222×256 RGBA | `0876a91229e2bcb8` | **T1 Tactical Hexagon Socket (6-sided, tight-cropped):** brushed gunmetal steel hexagon bezel, glowing amber inner rim, 6 vertex rivets, blank recessed well. | 2026-12-17 |
+| `t2_hex_node.png` | 219×256 RGBA | `43ef7f30708eccea` | **T2 Imperial Hexagon Socket (6-sided, tight-cropped):** sculpted antique-gold filigree hexagon bezel with crimson inner trim, blank recessed well. | 2026-12-17 |
+| `t2_pentagon_node.png` | 256×244 RGBA | `07fecfb03796a750` | **T2 Imperial Pentagon Socket (5-sided, tight-cropped):** sculpted antique-gold filigree 5-sided pentagon bezel with crimson rim, blank recessed well. | 2026-12-17 |
+| `t3_hex_node.png` | 222×256 RGBA | `b28d84792e073bfa` | **T3 Cyber Hexagon Socket (6-sided, tight-cropped):** chamfered midnight-navy holographic hex cell with electric cyan/violet border, blank center. | 2026-12-17 |
+| `t4_hex_node.png` | 223×256 RGBA | `559e54b85848adfa` | **T4 Arcade Hexagon Socket (6-sided, tight-cropped):** chunky cel-shaded coral/cobalt comic-ink hexagon tile, blank dark indigo well. | 2026-12-17 |
+| `t4_pentagon_node.png` | 256×244 RGBA | `b85deb1a5b9f30b6` | **T4 Arcade Pentagon Socket (5-sided, tight-cropped):** chunky cel-shaded coral/cobalt comic-ink 5-sided pentagon tile, blank dark indigo well. | 2026-12-17 |
+| `t5_hex_node.png` | 222×256 RGBA | `f5b5d36d38187a49` | **T5 Arcane Hexagon Socket (6-sided, tight-cropped):** carved dark emerald-slate stone hexagon clamped by bronze brackets + emerald vertex gems, blank center. | 2026-12-17 |
+| `t5_octagon_node.png` | 256×256 RGBA | `4af0722b1c8de097` | **T5 Arcane Octagon Socket (8-sided, tight-cropped):** carved dark emerald-slate stone 8-sided octagon clamped by bronze brackets + emerald gems, blank center. | 2026-12-17 |
 
 ## Icons (`assets/icons/`)
 
