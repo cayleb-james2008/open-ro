@@ -39,6 +39,11 @@ python3 scripts/feel_gate.py moments.json --out ~/Work/scratch/<game>-feel
 ```
 
 Take each pair tightly around one tap, the after within a second: with auto-fight running, a late picture adds gold and gems the tap did not give and fails the "what I got" mark for nothing. The format is at the top of [feel_gate.py](../../scripts/feel_gate.py). It first checks the model can read a test picture, and exits 1 while any tap fails. The script is a screening aid, not yet a proof: two runs on the same five Anime Pixel X pairs on 2026-12-14 disagreed on 5 of 15 marks. A fail is a lead to check, a pass proves little, and the owner's own play outranks both. It has not yet been run on a tap the owner called silent (Ascend).
+- Drive each tap with real player input: click it, walk to it, or press the prompt the way a player does. A shortcut or scripted call can make a dead control look alive, so remove it and replay the manual path before marking the row pass.
+- A tap that lands near a control and changes nothing reads as broken controls, not a missed tap. Mark it fail.
+- A dismiss tap that brings back the same dialog, or a dialog that repeats unchanged on the next action, is a fail.
+- If the player panel ran, read its report first: it lists the game's script errors that a host-side log misses.
+- Every reward named on a win, claim or shop screen shows its amount and what it is for, or the player cannot judge the win.
 
 ## What a strong first five minutes looks like
 One game, Anime Pixel Legends, from an edited public review ([robXizz](https://www.youtube.com/watch?v=3U8NAcMVvUo), watched 2026-12-14). The marks are video time, not play time:
