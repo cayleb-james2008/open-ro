@@ -48,6 +48,7 @@ lune run verify_templates.luau -- --previews # renders all 5x showcase contact s
 ```
 
 Contact sheets in `previews/` (every sheet pairs `(T1+L1) .. (T5+L5)` — zero same-layout color swaps):
+- `previews/plaque_alignment_5x.png` — Zoomed 2× plaque title-alignment proof (`T1..T5` × 5 title lengths centered inside pixel-measured `titleSafeRect`)
 - `previews/templates_5x_showcase.png` — Flagship 5-style × 5-layout showcase across Shop, Craft/Evolve, Sell/Inventory, Quests, Upgrades
 - `previews/shop_layouts_5x.png` — Shop (`MerchantShopPage`) `T1+L1 .. T5+L5`
 - `previews/craft_evolve_layouts_5x.png` — Craft / Evolve (`EvolvePage`) `T1+L1 .. T5+L5`

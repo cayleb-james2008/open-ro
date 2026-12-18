@@ -155,24 +155,27 @@ function fill.actions(zone, ctx)
 	local w, h = ctx.w, ctx.h
 	local primaryText = if d.ready then "Confirm" else "Missing Items"
 	local primaryColor = if d.ready then theme.buttons.primary else theme.buttons.secondary
+	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { fill = "inset", name = "ActionBox" })
 	if h >= 120 then
-		local bw = math.floor((w - 12) / 2)
-		Kit.button(zone, theme, primaryText, primaryColor, { 0, 8, bw, 56 }, call(cb, "onConfirm"), { name = "Confirm" })
-		Kit.button(zone, theme, "Cancel", theme.buttons.secondary, { bw + 12, 8, bw, 56 }, call(cb, "onCancel"), { name = "Cancel" })
+		local gap = 14
+		local bw = math.floor((w - 24 - gap) / 2)
+		Kit.button(p, theme, primaryText, primaryColor, { 12, 16, bw, 56 }, call(cb, "onConfirm"), { name = "Confirm" })
+		Kit.button(p, theme, "Cancel", theme.buttons.secondary, { 12 + bw + gap, 16, bw, 56 }, call(cb, "onCancel"), { name = "Cancel" })
 		if not d.ready then
-			Kit.label(zone, theme, d.missing, { 0, 74, w, 22 }, { size = 14, color = Kit.tok(theme, "negative"), x = "Center", name = "MissingNote" })
+			Kit.label(p, theme, d.missing, { 12, 86, w - 24, 24 }, { size = 14, color = Kit.tok(theme, "negative"), x = "Center", name = "MissingNote" })
 		end
 	elseif w >= 500 then
-		local bw = 170
+		local bw, gap = 164, 14
 		if not d.ready then
-			Kit.label(zone, theme, d.missing, { 4, 0, w - bw * 2 - 32, h }, { size = 15, color = Kit.tok(theme, "negative"), name = "MissingNote" })
+			Kit.label(p, theme, d.missing, { 14, 0, w - bw * 2 - gap - 40, h }, { size = 15, color = Kit.tok(theme, "negative"), name = "MissingNote" })
 		end
-		Kit.button(zone, theme, primaryText, primaryColor, { w - bw * 2 - 12, math.floor((h - 52) / 2), bw, 52 }, call(cb, "onConfirm"), { name = "Confirm" })
-		Kit.button(zone, theme, "Cancel", theme.buttons.secondary, { w - bw, math.floor((h - 52) / 2), bw, 52 }, call(cb, "onCancel"), { name = "Cancel" })
+		Kit.button(p, theme, primaryText, primaryColor, { w - bw * 2 - gap - 12, math.floor((h - 50) / 2), bw, 50 }, call(cb, "onConfirm"), { name = "Confirm" })
+		Kit.button(p, theme, "Cancel", theme.buttons.secondary, { w - bw - 12, math.floor((h - 50) / 2), bw, 50 }, call(cb, "onCancel"), { name = "Cancel" })
 	else
-		local bw = math.floor((w - 10) / 2)
-		Kit.button(zone, theme, primaryText, primaryColor, { 0, 0, bw, h }, call(cb, "onConfirm"), { name = "Confirm" })
-		Kit.button(zone, theme, "Cancel", theme.buttons.secondary, { bw + 10, 0, bw, h }, call(cb, "onCancel"), { name = "Cancel" })
+		local gap = 12
+		local bw = math.floor((w - 20 - gap) / 2)
+		Kit.button(p, theme, primaryText, primaryColor, { 10, 8, bw, h - 16 }, call(cb, "onConfirm"), { name = "Confirm" })
+		Kit.button(p, theme, "Cancel", theme.buttons.secondary, { 10 + bw + gap, 8, bw, h - 16 }, call(cb, "onCancel"), { name = "Cancel" })
 	end
 end
 

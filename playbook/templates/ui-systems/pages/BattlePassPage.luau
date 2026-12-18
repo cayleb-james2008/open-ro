@@ -79,9 +79,9 @@ function fill.hero(zone, ctx)
 			Kit.button(p, theme, "Unlock Premium", theme.buttons.cta, { 12, h - 108, w - 24, 44 }, call(cb, "onBuyPremium"), { textSize = 17, name = "BuyPremium" })
 			Kit.button(p, theme, "Claim All", theme.buttons.primary, { 12, h - 56, w - 24, 44 }, call(cb, "onClaimAll"), { textSize = 17, name = "ClaimAll" })
 		else
-			local bw = math.floor((w - 32) / 2)
+			local bw = math.floor((w - 36) / 2)
 			Kit.button(p, theme, "Premium", theme.buttons.cta, { 12, h - 58, bw, 46 }, call(cb, "onBuyPremium"), { textSize = 16, name = "BuyPremium" })
-			Kit.button(p, theme, "Gift", theme.buttons.accent, { 20 + bw, h - 58, bw, 46 }, call(cb, "onGift"), { textSize = 16, name = "Gift" })
+			Kit.button(p, theme, "Gift", theme.buttons.accent, { 24 + bw, h - 58, bw, 46 }, call(cb, "onGift"), { textSize = 16, name = "Gift" })
 		end
 	end
 end
@@ -172,7 +172,7 @@ function fill.track(zone, ctx)
 			Kit.itemTile(col, theme, t.free, { tx, 34, tile, tile }, { showName = false })
 			Kit.itemTile(col, theme, t.prem, { tx, 34 + tile + 12, tile, tile }, { showName = false })
 			if t.ready then
-				Kit.button(col, theme, "Claim", theme.buttons.primary, { 8, ch - 30, cw - 16, 24 }, call(cb, "onClaimTier", t), { textSize = 12, name = "Claim" })
+				Kit.button(col, theme, "Claim", theme.buttons.primary, { 8, ch - 32, cw - 16, 24 }, call(cb, "onClaimTier", t), { textSize = 12, name = "Claim" })
 			else
 				Kit.label(col, theme, if t.current then "Next" else "Locked", { 8, ch - 28, cw - 16, 22 }, { size = 12, x = "Center", color = theme.textMuted })
 			end

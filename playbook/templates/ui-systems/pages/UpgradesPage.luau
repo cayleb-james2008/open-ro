@@ -57,7 +57,7 @@ function fill.trainer(zone, ctx)
 		Kit.speech(p, theme, d.trainer.line, { x, 42, 220, 44 })
 		Kit.progress(p, theme, { x, h - 32, 340, 20 }, d.trainer.restockFrac, accent, `Total Boost · {d.trainer.restock}`, { textSize = 12 })
 		Kit.wallet(p, theme, { w - 370, 12, 354, 40 }, { { art = "coin", value = d.trainer.owned }, { art = "star", value = "27/55 Lv" } })
-		Kit.button(p, theme, "Switch Trainer", theme.buttons.cta, { w - 370, h - 54, 170, 42 }, call(cb, "onSwitchNpc"), { textSize = 15, name = "Switch" })
+		Kit.button(p, theme, "Switch Trainer", theme.buttons.cta, { w - 374, h - 54, 170, 42 }, call(cb, "onSwitchNpc"), { textSize = 15, name = "Switch" })
 		Kit.button(p, theme, "Buy Best", theme.buttons.primary, { w - 190, h - 54, 174, 42 }, call(cb, "onBuyBest"), { textSize = 16, name = "BuyBest" })
 	else
 		Kit.npcStage(zone, theme, { 0, 0, w, h }, d.trainer, cb)
@@ -105,46 +105,50 @@ function fill.rows(zone, ctx)
 	end
 
 	if ctx.variant == "cards" then
-		-- L2 / L4: grid of upgrade cards
+		-- L2: grid of upgrade cards filling vertical space cleanly
 		local well = Kit.panel(zone, theme, { 0, 0, w, h }, { fill = "inset", name = "UpgradeGridWell" })
+		local cellH = math.max(138, math.floor((h - 24 - 12) / 2))
 		Kit.grid(well, theme, { 0, 0, w, h }, {
 			minW = if w >= 800 then 280 else 270,
-			cellH = 148,
-			gap = 10,
+			cellH = cellH,
+			gap = 12,
 			count = #d.upgrades,
 			build = function(cell, i, cw, ch)
 				local u = d.upgrades[i]
 				local col = Kit.rarity(theme, u.rarity)
 				local card = Kit.panel(cell, theme, { 0, 0, cw, ch }, { accent = col, name = "UpgradeCard" })
-				Kit.itemTile(card, theme, { art = u.art, rarity = u.rarity }, { 10, 10, 62, 62 }, { showName = false })
-				Kit.label(card, theme, u.name, { 82, 10, cw - 150, 24 }, { size = 17, name = "Name" })
-				Kit.pill(card, theme, u.bonus, Kit.tok(theme, "positive"), { cw - 66, 10, 56, 22 }, { size = 12, name = "Bonus" })
-				Kit.label(card, theme, u.desc, { 82, 36, cw - 92, 22 }, { size = 12, font = "medium", color = theme.textMuted })
-				Kit.progress(card, theme, { 10, 78, cw - 20, 16 }, u.level / u.max, col, `Lv {u.level}/{u.max}`, { textSize = 12 })
-				Kit.button(card, theme, u.cost, theme.buttons.primary, { 10, ch - 44, cw - 20, 36 }, call(cb, "onUpgrade", u), { icon = "coin", textSize = 15, name = "Buy" })
+				Kit.itemTile(card, theme, { art = u.art, rarity = u.rarity }, { 12, 10, 56, 56 }, { showName = false })
+				Kit.label(card, theme, u.name, { 78, 10, cw - 148, 24 }, { size = 17, name = "Name" })
+				Kit.pill(card, theme, u.bonus, Kit.tok(theme, "positive"), { cw - 68, 10, 56, 22 }, { size = 12, name = "Bonus" })
+				Kit.label(card, theme, u.desc, { 78, 36, cw - 90, 20 }, { size = 12, font = "medium", color = theme.textMuted })
+				Kit.progress(card, theme, { 12, ch - 68, cw - 24, 16 }, u.level / u.max, col, `Lv {u.level}/{u.max}`, { textSize = 12 })
+				Kit.button(card, theme, u.cost, theme.buttons.primary, { 12, ch - 46, cw - 24, 36 }, call(cb, "onUpgrade", u), { icon = "coin", textSize = 15, name = "Buy" })
 			end,
 		})
 		return
 	end
 
-	-- L1 / L5: vertical upgrade rows
+	-- L1 / L4 / L5: vertical upgrade rows with clean 10px rhythm & button inset
 	local well = Kit.panel(zone, theme, { 0, 0, w, h }, { fill = "inset", name = "UpgradeListWell" })
+	local visRows = if h >= 480 then 6 elseif h >= 380 then 5 else 4
+	local itemH = math.max(70, math.floor((h - 20 - (visRows - 1) * 10) / visRows))
 	Kit.list(well, theme, { 0, 0, w, h }, {
-		itemH = 76,
-		gap = 8,
+		itemH = itemH,
+		gap = 10,
 		count = #d.upgrades,
 		build = function(cell, i, cw, ch)
 			local u = d.upgrades[i]
 			local col = Kit.rarity(theme, u.rarity)
 			local row = Kit.panel(cell, theme, { 0, 0, cw, ch }, { accent = col, name = "UpgradeRow" })
-			Kit.itemTile(row, theme, { art = u.art, rarity = u.rarity }, { 8, 8, ch - 16, ch - 16 }, { showName = false })
-			local x = ch + 4
-			local btnW = 136
-			local midW = cw - x - btnW - 18
-			Kit.label(row, theme, `{u.name}  ({u.bonus})`, { x, 8, midW, 24 }, { size = 17, name = "Name" })
-			Kit.label(row, theme, u.desc, { x, 31, midW, 16 }, { size = 12, font = "medium", color = theme.textMuted })
-			Kit.progress(row, theme, { x, ch - 24, midW, 16 }, u.level / u.max, accent, `Lv {u.level}/{u.max}`, { textSize = 12 })
-			Kit.button(row, theme, u.cost, theme.buttons.primary, { cw - btnW - 10, math.floor((ch - 44) / 2), btnW, 44 }, call(cb, "onUpgrade", u), { icon = "coin", textSize = 16, name = "Buy" })
+			Kit.itemTile(row, theme, { art = u.art, rarity = u.rarity }, { 10, 8, ch - 16, ch - 16 }, { showName = false })
+			local x = ch + 6
+			local btnW = 138
+			local midW = cw - x - btnW - 22
+			Kit.label(row, theme, `{u.name}  ({u.bonus})`, { x, 8, midW, 22 }, { size = 17, name = "Name" })
+			Kit.label(row, theme, u.desc, { x, 30, midW, 16 }, { size = 12, font = "medium", color = theme.textMuted })
+			Kit.progress(row, theme, { x, ch - 22, midW, 14 }, u.level / u.max, accent, `Lv {u.level}/{u.max}`, { textSize = 12 })
+			local bh = math.min(44, ch - 16)
+			Kit.button(row, theme, u.cost, theme.buttons.primary, { cw - btnW - 12, math.floor((ch - bh) / 2), btnW, bh }, call(cb, "onUpgrade", u), { icon = "coin", textSize = 16, name = "Buy" })
 		end,
 	})
 end
@@ -183,7 +187,7 @@ function fill.buybar(zone, ctx)
 	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { fill = "inset", name = "BuyBar" })
 	Kit.label(p, theme, "Buy Amount", { 14, 0, 108, h }, { size = 15, color = theme.textMuted })
 	local mults = { "x1", "x5", "x10", "MAX" }
-	Kit.tabs(p, theme, { 126, math.floor((h - 44) / 2), 300, 44 }, mults, d.buyMult, { onSelect = cb.onBuyAmount, textSize = 15 })
+	Kit.tabs(p, theme, { 126, math.floor((h - 44) / 2), 340, 44 }, mults, d.buyMult, { onSelect = cb.onBuyAmount, textSize = 15 })
 	Kit.button(p, theme, "Buy Best", theme.buttons.cta, { w - 204, math.floor((h - 52) / 2), 192, 52 }, call(cb, "onBuyBest"), { textSize = 18, name = "BuyBest" })
 end
 

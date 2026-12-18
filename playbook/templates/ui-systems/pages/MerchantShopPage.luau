@@ -213,7 +213,7 @@ return Kit.definePage({
 			for i, n in names do
 				items[i] = { text = n, count = counts[i] }
 			end
-			Kit.tabs(p, theme, { 10, 42, w - 20, 6 * 46 + 5 * 6 }, items, d.activeCategory, { vertical = true, rowH = 46, onSelect = ctx.cb.onCategory })
+			Kit.tabs(p, theme, { 10, 42, w - 20, h - 104 }, items, d.activeCategory, { vertical = true, rowH = 52, onSelect = ctx.cb.onCategory })
 			Kit.wallet(p, theme, { 10, h - 50, w - 20, 40 }, { d.wallet[1] })
 		end,
 
@@ -232,7 +232,7 @@ return Kit.definePage({
 			y += 42
 			Kit.pill(p, theme, item.stock, theme.insetBg, { 12, y, 110, 24 }, { size = 13, name = "Stock" })
 			-- quantity stepper
-			local stepY = h - 104
+			local stepY = h - 108
 			Kit.button(p, theme, "-", theme.buttons.secondary, { 12, stepY, 44, 40 }, cb.onQuantityDown, { name = "QtyDown" })
 			Kit.label(p, theme, "x1", { 60, stepY, w - 120, 40 }, { size = 20, x = "Center", name = "Qty" })
 			Kit.button(p, theme, "+", theme.buttons.secondary, { w - 56, stepY, 44, 40 }, cb.onQuantityUp, { name = "QtyUp" })

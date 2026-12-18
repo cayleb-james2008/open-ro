@@ -72,20 +72,21 @@ function fill.list(zone, ctx)
 	local well = Kit.panel(zone, theme, { 0, 0, w, h }, { fill = "inset", name = "QuestWell" })
 
 	if ctx.variant == "cards" then
+		local cellH = math.max(138, math.floor((h - 24 - 12) / 2))
 		Kit.grid(well, theme, { 0, 0, w, h }, {
 			minW = 280,
-			cellH = 152,
-			gap = 10,
+			cellH = cellH,
+			gap = 12,
 			count = #d.quests,
 			build = function(cell, i, cw, ch)
 				local q = d.quests[i]
 				local col = if q.ready then Kit.tok(theme, "positive") else Kit.rarity(theme, q.reward.rarity)
 				local card = Kit.panel(cell, theme, { 0, 0, cw, ch }, { accent = col, glow = q.ready, name = "QuestCard" })
-				Kit.itemTile(card, theme, q.reward, { 10, 10, 62, 62 }, { showName = false })
-				Kit.label(card, theme, q.name, { 82, 10, cw - 92, 24 }, { size = 16 })
-				Kit.label(card, theme, q.desc, { 82, 34, cw - 92, 34 }, { size = 12, font = "medium", color = theme.textMuted, wrap = true })
-				Kit.progress(card, theme, { 10, 80, cw - 20, 16 }, q.have / q.need, col, `{q.have}/{q.need}`, { textSize = 12 })
-				Kit.button(card, theme, if q.ready then "Claim" else "In Progress", if q.ready then theme.buttons.primary else theme.buttons.secondary, { 10, ch - 46, cw - 20, 36 }, call(cb, "onClaim", q), { textSize = 15, name = "Claim" })
+				Kit.itemTile(card, theme, q.reward, { 12, 10, 58, 58 }, { showName = false })
+				Kit.label(card, theme, q.name, { 80, 10, cw - 92, 24 }, { size = 16 })
+				Kit.label(card, theme, q.desc, { 80, 34, cw - 92, 32 }, { size = 12, font = "medium", color = theme.textMuted, wrap = true })
+				Kit.progress(card, theme, { 12, ch - 68, cw - 24, 16 }, q.have / q.need, col, `{q.have}/{q.need}`, { textSize = 12 })
+				Kit.button(card, theme, if q.ready then "Claim" else "In Progress", if q.ready then theme.buttons.primary else theme.buttons.secondary, { 12, ch - 46, cw - 24, 36 }, call(cb, "onClaim", q), { textSize = 15, name = "Claim" })
 			end,
 		})
 		return
@@ -159,16 +160,24 @@ function fill.streak(zone, ctx)
 	local w, h = ctx.w, ctx.h
 	local accent = Kit.accent(theme, "quests")
 	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = accent, name = "MilestoneTrack" })
-	Kit.section(p, theme, `Daily Milestones · {d.streakPts}/{d.streakMax} pts`, { 14, 8, 340, 26 })
-	local barY = h - 30
-	Kit.progress(p, theme, { 14, barY, w - 28, 18 }, d.streakPts / d.streakMax, accent, `{d.streakPts} / {d.streakMax}`, { textSize = 12, segments = 5 })
+	Kit.section(p, theme, `Daily Milestones · {d.streakPts}/{d.streakMax} pts`, { 14, 8, 340, 24 })
+	local barY = h - 26
+	Kit.progress(p, theme, { 14, barY, w - 28, 16 }, d.streakPts / d.streakMax, accent, `{d.streakPts} / {d.streakMax}`, { textSize = 12, segments = 5 })
+	-- 5 evenly spaced full-width milestone reward cards above the progress track (zero dead void!)
 	local n = #d.chests
-	local slot = math.min(66, barY - 40)
+	local gap = 12
+	local cw = math.floor((w - 28 - (n - 1) * gap) / n)
+	local ch = barY - 40
 	for i, c in d.chests do
-		local cx = math.floor(14 + (w - 28 - slot) * (i / n))
+		local cx = 14 + (i - 1) * (cw + gap)
 		local col = if c.ready then Kit.tok(theme, "positive") else Kit.rarity(theme, c.rarity)
-		Kit.itemTile(p, theme, { art = "chest", rarity = c.rarity, countText = c.pts }, { cx, barY - slot - 6, slot, slot }, { showName = false, selected = c.ready, name = "Chest" .. i })
-		local hit = Kit.make("TextButton", { Name = "OpenChest" .. i, Position = UDim2.fromOffset(cx, barY - slot - 6), Size = UDim2.fromOffset(slot, slot), BackgroundTransparency = 1, Text = "", ZIndex = 11, Parent = p })
+		local card = Kit.panel(p, theme, { cx, 34, cw, ch }, { fill = "inset", accent = col, glow = c.ready, name = "ChestCard" .. i })
+		local tile = math.min(ch - 12, 54)
+		Kit.itemTile(card, theme, { art = "chest", rarity = c.rarity }, { 8, math.floor((ch - tile) / 2), tile, tile }, { showName = false, name = "Chest" .. i })
+		local tx = tile + 16
+		Kit.label(card, theme, c.pts .. " pts", { tx, 6, cw - tx - 8, 20 }, { size = 14, color = col })
+		Kit.label(card, theme, if c.claimed then "Claimed" elseif c.ready then "Ready!" else c.rarity, { tx, ch - 26, cw - tx - 8, 18 }, { size = 12, color = if c.ready then Kit.tok(theme, "positive") else theme.textMuted })
+		local hit = Kit.make("TextButton", { Name = "OpenChest" .. i, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 11, Parent = card })
 		Kit.bindMotion(hit)
 		hit.Activated:Connect(call(cb, "onClaimChest", c))
 	end

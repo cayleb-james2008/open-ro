@@ -87,8 +87,8 @@ local CRAFT = {
 	}),
 	L("L2", "RecipeTreeSplit", "Ref 25 evolutions index, recipe list on the right", "recipes", {
 		z("result", 0, 0, 600, 240),
-		z("ingredients", 0, 252, 600, 164, { fill = "reqs" }),
-		z("actions", 0, 428, 600, 88),
+		z("ingredients", 0, 252, 600, 174, { fill = "reqs" }),
+		z("actions", 0, 438, 600, 78),
 		z("recipes", 612, 0, 352, 516),
 	}),
 	L("L3", "RadialCatalystAltar", "Ref 12 centre orb stage as a catalyst ring", "altar", {
@@ -246,10 +246,10 @@ local QUESTS = {
 		z("tabs", 0, 0, 170, 516),
 		z("list", 182, 0, 782, 516, { variant = "wide" }),
 	}),
-	L("L4", "DailyBoardCards", "Daily board cards + streak track", "list", {
+	L("L4", "DailyBoardCards", "Daily board cards + full-width milestone rewards track", "list", {
 		z("search", 0, 0, 964, 44),
-		z("list", 0, 56, 964, 340, { variant = "cards" }),
-		z("streak", 0, 408, 964, 108),
+		z("list", 0, 56, 964, 324, { variant = "cards" }),
+		z("streak", 0, 392, 964, 124),
 	}),
 	L("L5", "MilestoneTrack", "Milestone chest track over tabs + rows", "streak", {
 		z("streak", 0, 0, 964, 150),

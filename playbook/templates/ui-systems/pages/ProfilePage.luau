@@ -76,11 +76,11 @@ function fill.banner(zone, ctx)
 		Kit.pill(p, theme, d.titleTag, theme.buttons.cta, { x, 40, math.min(tw, 150), 22 }, { size = 12 })
 		Kit.progress(p, theme, { x, 70, tw, 18 }, d.xpFrac, accent, `Lv {d.level}`, { textSize = 12 })
 		if withActions then
-			local bw = math.floor((tw - 8) / 2)
+			local bw = math.floor((tw - 10) / 2)
 			for i, a in d.actions do
 				local col = (i - 1) % 2
 				local row = (i - 1) // 2
-				Kit.button(p, theme, a.text, theme.buttons[a.color] or theme.buttons.secondary, { x + col * (bw + 8), h - 86 + row * 40, bw, 34 }, call(cb, a.cb), { textSize = 13, name = "Act" .. i })
+				Kit.button(p, theme, a.text, theme.buttons[a.color] or theme.buttons.secondary, { x + col * (bw + 10), h - 86 + row * 42, bw, 32 }, call(cb, a.cb), { textSize = 13, name = "Act" .. i })
 			end
 		end
 	else
@@ -98,7 +98,7 @@ function fill.banner(zone, ctx)
 			for i, a in d.actions do
 				local col = (i - 1) % 2
 				local row = (i - 1) // 2
-				Kit.button(p, theme, a.text, theme.buttons[a.color] or theme.buttons.secondary, { 12 + col * (bw + 12), h - 94 + row * 44, bw, 38 }, call(cb, a.cb), { textSize = 14, name = "Act" .. i })
+				Kit.button(p, theme, a.text, theme.buttons[a.color] or theme.buttons.secondary, { 12 + col * (bw + 12), h - 96 + row * 46, bw, 36 }, call(cb, a.cb), { textSize = 14, name = "Act" .. i })
 			end
 		end
 	end

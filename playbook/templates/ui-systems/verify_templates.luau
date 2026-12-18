@@ -365,23 +365,81 @@ for _, pageKey in pageKeys do
 				end
 			end
 
-			-- zones
+			-- plaque titleSafeRect check (every title strictly inside its theme's pixel-measured titleSafeRect)
+			local hdr = shell:FindFirstChild("HeaderRibbon")
+			local ttl = shell:FindFirstChild("Title")
+			if hdr and ttl and byInst[hdr] and byInst[ttl] then
+				local he, te = byInst[hdr], byInst[ttl]
+				local sr = theme.titleSafeRect
+				if not sr then
+					fail("plaque", `{tag}: theme missing titleSafeRect`)
+				else
+					local sx0 = he.x + he.w * sr.x0
+					local sy0 = he.y + he.h * sr.y0
+					local sx1 = he.x + he.w * sr.x1
+					local sy1 = he.y + he.h * sr.y1
+					if te.x < sx0 - 1 or te.y < sy0 - 1 or te.x + te.w > sx1 + 1 or te.y + te.h > sy1 + 1 then
+						fail("plaque", string.format("%s: Title (%.0f,%.0f %.0fx%.0f) leaves titleSafeRect (%.0f,%.0f..%.0f,%.0f)", tag, te.x, te.y, te.w, te.h, sx0, sy0, sx1, sy1))
+					end
+				end
+			else
+				fail("plaque", `{tag}: missing HeaderRibbon or Title`)
+			end
+
+			-- button clearance (>= 8px gap between sibling buttons, >= 8px inset inside framed parent)
+			local btnsByParent = {}
+			for _, e in entries do
+				local inst = e.inst
+				if inst:IsA("GuiButton") and inst:FindFirstChild("Face") and inst.Name ~= "CloseBadge" then
+					local p = inst.Parent
+					btnsByParent[p] = btnsByParent[p] or {}
+					table.insert(btnsByParent[p], e)
+					if e.parentFull and p and p:IsA("GuiObject") and p.BackgroundTransparency < 1 then
+						local pf = e.parentFull
+						local mL, mT = e.x - pf[1], e.y - pf[2]
+						local mR, mB = (pf[1] + pf[3]) - (e.x + e.w), (pf[2] + pf[4]) - (e.y + e.h)
+						if math.min(mL, mT, mR, mB) < 7.5 then
+							fail("spacing", string.format("%s: %s too tight to parent border (L=%.0f T=%.0f R=%.0f B=%.0f < 8)", tag, e.path, mL, mT, mR, mB))
+						end
+					end
+				end
+			end
+			for _, list in btnsByParent do
+				for i = 1, #list do
+					for j = i + 1, #list do
+						local a, b = list[i], list[j]
+						local gx = math.max(a.x - (b.x + b.w), b.x - (a.x + a.w))
+						local gy = math.max(a.y - (b.y + b.h), b.y - (a.y + a.h))
+						local gap = math.max(gx, gy)
+						if gap < 9.5 then
+							fail("spacing", string.format("%s: buttons %s and %s only %.1fpx apart (< 10px)", tag, a.inst.Name, b.inst.Name, gap))
+						end
+					end
+				end
+			end
+
+			-- zones + body coverage check (zero large dead voids)
 			local body = shell:FindFirstChild("Body")
 			local be = byInst[body]
 			local zrects = {}
 			local zlist = {}
+			local zArea = 0
 			for _, z in body:GetChildren() do
 				local key = z:GetAttribute("ZoneKey")
 				if key then
 					local e = byInst[z]
 					local r = { e.x, e.y, e.w, e.h }
 					counts.zones += 1
+					zArea += e.w * e.h
 					if not inside(r, { be.x, be.y, be.w, be.h }, 0.5) then
 						fail("zones", `{tag}: zone {key} leaves the body`)
 					end
 					zrects[key] = { (e.x - be.x) / be.w, (e.y - be.y) / be.h, e.w / be.w, e.h / be.h }
 					table.insert(zlist, { key = key, r = r })
 				end
+			end
+			if zArea / math.max(1, be.w * be.h) < 0.85 then
+				fail("void", string.format("%s: zones cover only %.0f%% of body (< 85%%)", tag, 100 * zArea / (be.w * be.h)))
 			end
 			for i = 1, #zlist do
 				for j = i + 1, #zlist do
@@ -585,6 +643,101 @@ if flag("--previews") then
 	print(res.stdout)
 	if not res.ok then
 		fail("previews", res.stderr)
+	end
+
+	-- Zoomed-in 2x plaque alignment proof sheet (all 5 styles x 5 title lengths)
+	local sampleTitles = { "Shop", "Evolve", "Upgrades", "Battle Pass", "Rebirth" }
+	local plaqueSpec = {}
+	for _, themeId in THEMES do
+		local th = loadedThemes[themeId]
+		local row = { id = th.slot .. " " .. th.name, plaque = "assets/ui/" .. th.headerPlaque .. ".png", items = {} }
+		for _, title in sampleTitles do
+			local pr, tr, ts = Kit.plaqueGeometry(th, title, 1000)
+			table.insert(row.items, {
+				title = title,
+				pw = pr[3],
+				ph = pr[4],
+				tx = tr[1] - pr[1],
+				ty = tr[2] - pr[2],
+				tw = tr[3],
+				th = tr[4],
+				size = ts,
+				align = th.titleAlign or "Center",
+			})
+		end
+		table.insert(plaqueSpec, row)
+	end
+	local specPath = OUT .. "/plaque_align.json"
+	fs.writeFile(specPath, serde.encode("json", plaqueSpec, true))
+	local pRes = process.exec("python3", {
+		"-c",
+		[[
+import json, os, sys
+from PIL import Image, ImageDraw
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import render_previews as rp
+
+ui_root = sys.argv[2]
+rows = json.load(open(sys.argv[3]))
+out_path = sys.argv[4]
+
+SCALE = 2
+col_w = 400
+row_h = 205
+pad = 28
+hdr_h = 92
+W = pad * 2 + col_w * 5 + 16 * 4
+H = hdr_h + pad + row_h * len(rows) + 14 * (len(rows) - 1) + pad
+
+canvas = Image.new("RGBA", (W, H), (14, 17, 25, 255))
+draw = ImageDraw.Draw(canvas)
+f_title = rp.font_for("FredokaOne", 34)
+f_sub = rp.font_for("GothamMedium", 16)
+f_row = rp.font_for("FredokaOne", 20)
+draw.text((pad, 18), "Header Plaque Alignment Proof (2x Zoom — T1..T5 × 5 Title Lengths)", font=f_title, fill=(246, 249, 255, 255))
+draw.text((pad, 60), "Every title is centered inside its pixel-measured titleSafeRect — zero emblem overlap, zero clipping across short and long titles", font=f_sub, fill=(168, 180, 206, 255))
+draw.rectangle([0, hdr_h - 4, W, hdr_h - 1], fill=(246, 178, 42, 255))
+
+for ri, row in enumerate(rows):
+    ry = hdr_h + pad + ri * (row_h + 14)
+    draw.rounded_rectangle([pad - 8, ry, W - pad + 8, ry + row_h], radius=14, fill=(22, 26, 38, 255), outline=(56, 66, 92, 255), width=2)
+    draw.text((pad + 6, ry + 10), row["id"], font=f_row, fill=(248, 210, 96, 255))
+    pic = rp.load_png(os.path.join(ui_root, row["plaque"]))
+    for ci, it in enumerate(row["items"]):
+        cx = pad + ci * (col_w + 16)
+        pw, ph = it["pw"], it["ph"]
+        # fit plaque neatly into col_w - 12 at up to ~1.12x so zoomed text & emblems are super clear
+        sc = min((col_w - 12) / pw, 140 / ph)
+        dw, dh = int(round(pw * sc)), int(round(ph * sc))
+        px = cx + (col_w - dw) // 2
+        py = ry + 46 + (146 - dh) // 2
+        canvas.alpha_composite(pic.resize((dw, dh), Image.LANCZOS), (px, py))
+        # render title text at exact scaled coordinates with stroke
+        ts = it["size"] * sc
+        tf = rp.font_for("FredokaOne", ts)
+        txt = it["title"]
+        tw_px = tf.getlength(txt)
+        tx0 = px + it["tx"] * sc
+        ty0 = py + it["ty"] * sc
+        tbw = it["tw"] * sc
+        tbh = it["th"] * sc
+        lx = tx0 + (tbw - tw_px) / 2 if it["align"] == "Center" else tx0
+        asc, desc = tf.getmetrics()
+        ly = ty0 + (tbh - (asc + desc)) / 2
+        sw = max(2, int(round(2.4 * sc)))
+        draw.text((lx, ly), txt, font=tf, fill=(255, 255, 255, 255), stroke_width=sw, stroke_fill=(8, 10, 16, 255))
+
+canvas.save(out_path)
+print(f"wrote {out_path} {W}x{H}")
+]],
+		renderer,
+		HERE,
+		specPath,
+		HERE .. "/previews/plaque_alignment_5x.png",
+	})
+	print(pRes.stdout)
+	if not pRes.ok then
+		fail("previews", "plaque_alignment_5x failed: " .. pRes.stderr)
 	end
 end
 

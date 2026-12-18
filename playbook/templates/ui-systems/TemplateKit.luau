@@ -24,8 +24,26 @@ Kit.Catalog = Catalog
 Kit.Assets = Assets
 Kit.MIN_TEXT = 12
 Kit.MOTION = { hover = 1.04, press = 0.95, time = 0.08 }
--- Default top-left header plaque placement (shell px) and text-safe box (fractions; each theme overrides plaqueSafe).
-Kit.RIBBON = { x = -18, y = -28, w = 328, h = 76, charW = 15, textX = 0.14, textY = 0.24, textW = 0.64, textH = 0.56, textSize = 24 }
+-- Top-left header plaque geometry (shell px). Each theme provides exact pixel-measured titleSafeRect = { x0, y0, x1, y1 }.
+Kit.RIBBON = { x = -16, y = -28, minW = 336, h = 76, charW = 15.5, padX = 28 }
+
+--- Compute plaque rect {x,y,w,h} and inner title rect {x,y,w,h} + font size strictly inside theme.titleSafeRect.
+function Kit.plaqueGeometry(theme: any, title: string, shellW: number?): ({ number }, { number }, number)
+	local R = Kit.RIBBON
+	local safe = theme.titleSafeRect or { x0 = 0.14, y0 = 0.24, x1 = 0.86, y1 = 0.76 }
+	local safeWFrac = math.max(0.4, safe.x1 - safe.x0)
+	local needTextW = #title * R.charW + R.padX
+	local maxW = if shellW then math.max(R.minW, shellW - 140) else 520
+	local w = math.clamp(math.ceil(needTextW / safeWFrac), R.minW, maxW)
+	local h = R.h
+	local plaque = { R.x, R.y, w, h }
+	local tx = R.x + math.ceil(w * safe.x0)
+	local ty = R.y + math.ceil(h * safe.y0)
+	local tw = math.floor(w * safe.x1) - math.ceil(w * safe.x0)
+	local th = math.floor(h * safe.y1) - math.ceil(h * safe.y0)
+	local textSize = math.clamp(math.floor(th * 0.64), 19, 24)
+	return plaque, { tx, ty, tw, th }, textSize
+end
 
 local rgb = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
@@ -700,22 +718,22 @@ function Kit.shell(parent: Instance, theme: any, accentKey: string, title: strin
 	Kit.frameTrim(panel, theme, accent, W, H)
 
 	-- Unique per-template image-generated top-left header plaque (full color, never a single tinted ribbon)
-	local R = Kit.RIBBON
-	local safe = theme.plaqueSafe or { x = R.textX, y = R.textY, w = R.textW, h = R.textH }
-	local ribbonW = math.max(R.w, math.floor(#title * R.charW + R.w * (1 - safe.w)))
+	local plaqueRect, titleRect, titleSize = Kit.plaqueGeometry(theme, title, W)
 	local plaqueKey = theme.headerPlaque or "t1_header_plaque"
-	local ribbon = Kit.imagePiece(shell, theme, "ImageLabel", plaqueKey, { R.x, R.y, ribbonW, R.h }, {
+	local ribbon = Kit.imagePiece(shell, theme, "ImageLabel", plaqueKey, plaqueRect, {
 		Name = "HeaderRibbon",
 		ImageColor3 = WHITE,
 		ZIndex = 20,
 	})
 	Kit.allowOverflow(ribbon)
-	local titleLabel = Kit.label(shell, theme, title, {
-		R.x + math.floor(ribbonW * safe.x),
-		R.y + math.floor(R.h * safe.y),
-		math.floor(ribbonW * safe.w),
-		math.floor(R.h * safe.h),
-	}, { size = R.textSize, z = 22, name = "Title", stroke = 2.6 })
+	local titleLabel = Kit.label(shell, theme, title, titleRect, {
+		size = titleSize,
+		x = theme.titleAlign or "Center",
+		y = "Center",
+		z = 22,
+		name = "Title",
+		stroke = 2.6,
+	})
 	Kit.allowOverflow(titleLabel)
 
 	-- Unique per-template image-generated close badge paired with "<" chevron
@@ -830,14 +848,15 @@ function Kit.tabs(parent: Instance, theme: any, r: { number }, items: { any }, a
 		Parent = parent,
 	})
 	local n = #items
-	local gap = 6
+	local gap = o.gap or 10
 	for i, it in items do
 		local text = if type(it) == "table" then it.text else it
 		local isActive = text == active
 		local color = if isActive then theme.buttons.cta else theme.buttons.secondary
 		local cell
 		if o.vertical then
-			local rowH = o.rowH or math.min(48, math.floor((r[4] - gap * (n - 1)) / n))
+			local maxRowH = math.floor((r[4] - gap * (n - 1)) / n)
+			local rowH = math.min(o.rowH or 48, maxRowH)
 			cell = { 0, (i - 1) * (rowH + gap), r[3], rowH }
 		else
 			local w = math.floor((r[3] - gap * (n - 1)) / n)
@@ -1005,7 +1024,7 @@ function Kit.shopCard(parent: Instance, theme: any, item: any, r: { number }, on
 			name = "Desc",
 		})
 	end
-	Kit.button(card, theme, item.price or "100", theme.buttons.primary, { 10, h - btnH - 8, w - 20, btnH }, onBuy, {
+	Kit.button(card, theme, item.price or "100", theme.buttons.primary, { 10, h - btnH - 10, w - 20, btnH }, onBuy, {
 		icon = item.currency or "goldbar",
 		name = "Buy",
 	})
@@ -1043,7 +1062,7 @@ function Kit.dealCard(parent: Instance, theme: any, deal: any, r: { number }, on
 	if deal.bonus and deal.bonus ~= "" then
 		Kit.label(card, theme, deal.bonus, { tx, 30, tw, 16 }, { size = 12, z = 8, name = "Bonus" })
 	end
-	Kit.button(card, theme, deal.price, theme.buttons.primary, { tx, h - btnH - 8, math.min(tw, 110), btnH }, onBuy, {
+	Kit.button(card, theme, deal.price, theme.buttons.primary, { tx, h - btnH - 10, math.min(tw, 110), btnH }, onBuy, {
 		textSize = 14,
 		name = "Buy",
 	})

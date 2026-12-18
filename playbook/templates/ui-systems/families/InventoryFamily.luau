@@ -83,9 +83,11 @@ function Family.define(mode: any)
 				Kit.label(p, theme, note, { x, h - 42, midW, 28 }, { size = 13, font = "medium", color = theme.textMuted, name = "Note" })
 			end
 			local bx = w - btnColW - 14
-			Kit.button(p, theme, mode.primary.text, colorOf(theme, mode.primary.color), { bx, 18, btnColW, 46 }, call(cb, mode.primary.callback, e), { textSize = 18, name = "Primary" })
-			Kit.button(p, theme, mode.secondary.text, colorOf(theme, mode.secondary.color), { bx, 74, btnColW, 42 }, call(cb, mode.secondary.callback, e), { textSize = 16, name = "Secondary" })
-			Kit.button(p, theme, mode.danger.text, theme.buttons.danger, { bx, h - 56, btnColW, 44 }, call(cb, mode.danger.callback, e), { textSize = 17, name = "Danger" })
+			local bh, bgap = 46, 12
+			local by0 = math.floor((h - (bh * 3 + bgap * 2)) / 2)
+			Kit.button(p, theme, mode.primary.text, colorOf(theme, mode.primary.color), { bx, by0, btnColW, bh }, call(cb, mode.primary.callback, e), { textSize = 18, name = "Primary" })
+			Kit.button(p, theme, mode.secondary.text, colorOf(theme, mode.secondary.color), { bx, by0 + bh + bgap, btnColW, bh }, call(cb, mode.secondary.callback, e), { textSize = 16, name = "Secondary" })
+			Kit.button(p, theme, mode.danger.text, theme.buttons.danger, { bx, by0 + (bh + bgap) * 2, btnColW, bh }, call(cb, mode.danger.callback, e), { textSize = 17, name = "Danger" })
 			return
 		end
 		Kit.label(p, theme, e.name, { 12, 10, w - 24, 28 }, { size = 20, name = "EntryName" })
@@ -105,9 +107,9 @@ function Family.define(mode: any)
 		if noteH > 0 then
 			Kit.label(p, theme, note, { 12, y + fit * (rowH + gap), w - 24, noteH }, { size = 12, font = "medium", color = theme.textMuted, wrap = true, name = "Note" })
 		end
-		local bw = math.floor((w - 24 - 10) / 2)
-		Kit.button(p, theme, mode.primary.text, colorOf(theme, mode.primary.color), { 12, h - 54, bw, 44 }, call(cb, mode.primary.callback, e), { name = "Primary" })
-		Kit.button(p, theme, mode.danger.text, theme.buttons.danger, { 22 + bw, h - 54, bw, 44 }, call(cb, mode.danger.callback, e), { name = "Danger" })
+		local bw = math.floor((w - 24 - 12) / 2)
+		Kit.button(p, theme, mode.primary.text, colorOf(theme, mode.primary.color), { 12, h - 56, bw, 44 }, call(cb, mode.primary.callback, e), { name = "Primary" })
+		Kit.button(p, theme, mode.danger.text, theme.buttons.danger, { 24 + bw, h - 56, bw, 44 }, call(cb, mode.danger.callback, e), { name = "Danger" })
 	end
 
 	function fill.toolbar(zone, ctx)
@@ -121,14 +123,14 @@ function Family.define(mode: any)
 			local y = 90
 			for i, t in mode.toolbar do
 				Kit.button(p, theme, t.text, colorOf(theme, t.color), { 10, y, w - 20, 42 }, call(cb, t.callback), { textSize = 15, name = "Tool" .. i })
-				y += 50
+				y += 54
 			end
 			local full = d.capacityFull == true
 			Kit.pill(p, theme, d.capacity, if full then theme.buttons.danger else theme.insetBg, { 10, h - 46, w - 20, 36 }, { size = 15, strokeColor = if full then theme.buttons.danger else theme.strokeHairline, name = "Capacity" })
 			return
 		end
 		local capW = 104
-		local bw, gap = 118, 8
+		local bw, gap = 116, 10
 		local n = math.min(#mode.toolbar, math.max(0, math.floor((w - capW - 180 - gap) / (bw + gap))))
 		local searchW = w - capW - gap - n * (bw + gap)
 		Kit.searchBox(zone, theme, { 0, 0, searchW, h }, "Search " .. string.lower(mode.title) .. "...", cb.onSearch)
@@ -192,12 +194,12 @@ function Family.define(mode: any)
 		local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = Kit.accent(theme, mode.accent), name = "BulkBar" })
 		Kit.label(p, theme, bar.summary(d), { 16, 0, 270, h }, { size = 18, wrap = true, name = "Summary" })
 		local chips = bar.chips
-		local cw, gap = 104, 8
+		local cw, gap = 102, 10
 		for i, chip in chips do
 			local on = i <= 2
-			Kit.button(p, theme, chip, if on then Kit.rarity(theme, chip) else theme.buttons.secondary, { 296 + (i - 1) * (cw + gap), math.floor((h - 40) / 2), cw, 40 }, call(cb, "onToggleRarity", chip), { textSize = 14, name = "Chip" .. i })
+			Kit.button(p, theme, chip, if on then Kit.rarity(theme, chip) else theme.buttons.secondary, { 290 + (i - 1) * (cw + gap), math.floor((h - 40) / 2), cw, 40 }, call(cb, "onToggleRarity", chip), { textSize = 14, name = "Chip" .. i })
 		end
-		local ax = 296 + #chips * (cw + gap) + 6
+		local ax = 290 + #chips * (cw + gap) + 6
 		Kit.button(p, theme, bar.action.text, colorOf(theme, bar.action.color), { ax, math.floor((h - 56) / 2), w - ax - 14, 56 }, call(cb, bar.action.callback), { textSize = 20, name = "BulkAction" })
 	end
 
@@ -229,11 +231,11 @@ function Family.define(mode: any)
 		local e = selected(d)
 		local w, h = ctx.w, ctx.h
 		local list = { mode.primary, mode.secondary, mode.danger }
-		local gap = 10
+		local gap = 12
 		local bw = math.floor((w - gap * 2) / 3)
 		for i, a in list do
 			local color = if a == mode.danger then theme.buttons.danger else colorOf(theme, a.color)
-			Kit.button(zone, theme, a.text, color, { (i - 1) * (bw + gap), 4, bw, h - 8 }, call(cb, a.callback, e), { textSize = 18, name = "Action" .. i })
+			Kit.button(zone, theme, a.text, color, { (i - 1) * (bw + gap), 8, bw, h - 16 }, call(cb, a.callback, e), { textSize = 18, name = "Action" .. i })
 		end
 	end
 
