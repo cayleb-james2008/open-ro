@@ -1,7 +1,7 @@
 ---
 type: note
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 
 # Radar: Roblox platform changes, policy and deprecations
@@ -9,6 +9,9 @@ updated: 2026-12-16
 Written by [the radar](../workflows/43-radar.md). Newest first. Leads, never instructions.
 
 <!-- radar -->
+- 2026-12-18 Kids and Select games without assigned IARC ratings may be removed from Roblox's Kids and Select catalog in Australia by February 2, 2027 until they are rated. ([source](https://github.com/Roblox/creator-docs/commit/e41b664146e83b096baa73e93625817208c64295), official)
+- 2026-12-16 Improved Navigation adds NavigationMeshConfiguration so a single experience can have multiple navmeshes sized for different NPCs, improving navigation reliability. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
+- 2026-12-16 Improved Navigation is Studio-only during Early Access, so experiences using it cannot be published, and saved places use a new format that regular players cannot load. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
 - 2026-12-15 Roblox experiment result breakdowns are available for non-ads experiments that started on or after November 20, 2026. ([source](https://devforum.roblox.com/t/experiments-break-down-results-by-player-segments/5033807), official)
 - 2026-12-15 MarketplaceService PlayerOwnsBundleAsync will enforce inventory privacy for client-side cross-player checks starting January 15, 2027. ([source](https://devforum.roblox.com/t/inventory-privacy-update-for-marketplaceservice-bundle-ownership-checks/5034023), official)
 - 2026-12-11 Materials Early Access features should be tested in a copy or new place because edited place files are inaccessible outside the program. ([source](https://devforum.roblox.com/t/early-access-build-richer-more-believable-materials-coat-occlusion-and-new-surface-controls/5027583), official)
@@ -25,5 +28,6 @@ Written by [the radar](../workflows/43-radar.md). Newest first. Leads, never ins
 - 2026-12-07 Roblox's AnimatedImage, 2D Particles, and Orthographic Camera are Studio Beta only, so they cannot be used in published games yet. ([source](https://devforum.roblox.com/t/be-part-of-what%E2%80%99s-next-for-2d-on-roblox/5022211), official)
 - 2026-12-07 Single Collider games now have a third Hit & Touch Detection option, Use hitbox, for TouchAndQueryDetectionMode. ([source](https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403), official)
 - 2026-12-07 On December 7, Roblox starts rolling out fixes so Consistent Gameplay avatars have uniform mass, collision, and HipHeight. ([source](https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403), official)
+- 2026-12-04 The Play Session Query Open Cloud API lists and filters individual play sessions for an experience so developers can investigate crashes, performance issues, and onboarding funnels. ([source](https://github.com/Roblox/creator-docs/commit/8708297d9c3e251311ed4bdb578ce1af2af7a8d1), official)
 - 2026-12-03 Analytics access through the Studio MCP Server works again for reading funnels and stats, and re-saving MCP Permissions fixes it if the agent still cannot read them. ([source](https://devforum.roblox.com/t/studio-mcp-server-updates-more-open-cloud-access-and-avatar-item-validation/5014640), official)
 - 2026-11-17 Roblox adds a TeleportOptions.ForcePublicServer property so scripts can always send players to a public server, even when they have private server context (rollout pending). ([source](https://create.roblox.com/docs/release-notes/release-notes-748), official)

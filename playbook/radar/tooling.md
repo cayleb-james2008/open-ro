@@ -1,7 +1,7 @@
 ---
 type: note
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 
 # Radar: Project tools: Rojo, Lune, Wally, Luau LSP, linters, Studio plugins
@@ -9,6 +9,11 @@ updated: 2026-12-16
 Written by [the radar](../workflows/43-radar.md). Newest first. Leads, never instructions.
 
 <!-- radar -->
+- 2026-12-17 Studio's audio viewport visualizations show where each Sound and AudioEmitter sits in 3D, with its hearing range and output level, in both edit and play mode. ([source](https://github.com/Roblox/creator-docs/commit/f54a821307bbfd88e3fdc561bc32e3d145ea8716), official)
+- 2026-12-17 Roblox Open Cloud APIs can now be called through the Roblox Studio MCP for game workflow automation. ([source](https://devforum.roblox.com/t/new-open-cloud-apis-for-automating-your-game-workflows/5035761), official)
+- 2026-12-16 Roblox Studio is launching an MCP capability that lets AI agents build, test, and fix plugins in a single session. ([source](https://devforum.roblox.com/t/studio-updates-better-studio-performance-and-new-mcp-capabilities/5035671), official)
+- 2026-12-16 Roblox Studio now lets MCP agents work from the Start Page, so an agent no longer needs an already-open place to work over MCP. ([source](https://devforum.roblox.com/t/studio-updates-better-studio-performance-and-new-mcp-capabilities/5035671), official)
+- 2026-12-16 Agents connected through Studio MCP can now start, stop, list, and join Team Tests through the get_studio_state and start_stop_play tools. ([source](https://devforum.roblox.com/t/run-more-than-one-team-test-for-a-place/5035727), official)
 - 2026-12-16 Rojo upload no longer requires the universe ID to be specified. ([source](https://github.com/rojo-rbx/rojo/releases/tag/v7.8.0), official)
 - 2026-12-15 The revamped OBJ Exporter in Roblox Studio is now an opt-out Studio Beta with improved stability, progress tracking, and cancellation for exports. ([source](https://devforum.roblox.com/t/studio-beta-export-large-scenes-to-obj-with-the-revamped-exporter/5033771), official)
 - 2026-12-15 Roblox Creator Hub Experiments now lets you break down results by player segments including age bracket, gender, and new versus returning players. ([source](https://devforum.roblox.com/t/experiments-break-down-results-by-player-segments/5033807), official)
