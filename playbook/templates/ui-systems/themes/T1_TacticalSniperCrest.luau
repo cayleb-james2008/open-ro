@@ -11,6 +11,7 @@ return {
 	closeBadge = "t1_close_badge",
 	backdropKind = "bokeh",
 	frameTrim = "tactical_rails",
+	buttonStyle = "tactical_chamfer",
 	titleSafeRect = { x0 = 0.12, y0 = 0.23, x1 = 0.88, y1 = 0.78 },
 	titleAlign = "Center",
 	panelBg = Color3.fromRGB(13, 16, 24),

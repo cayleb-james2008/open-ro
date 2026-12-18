@@ -1,9 +1,16 @@
+---
+type: reference
+status: active
+updated: 2026-12-17
+---
+
 # Open-Ro Default UI Complexity Bar — Anime Reborn 29-Screen Reference Pack
 
 **Owner directives (2026-12-17):**
-- Reference ALL 29 screenshots in this folder as the **default layout complexity and visual polish bar** for Open-Ro games and all future UI screens.
-- Build **5 genuinely distinct visual style templates (`T1..T5`)** × **5 non-mirrored structural layout iterations (`L1..L5`)** per page in `playbook/templates/ui-systems/` (`LayoutCatalog.luau` + `TemplateKit.luau` + `themes/T1..T5*.luau` + all 16 `pages/*.luau` including dedicated `SellPage.luau`) — never same-layout color swaps and never left/right mirror copies: `T1_TacticalSniperCrest` + `L1` maps to **Snipe For Packs** (custom tactical crosshair top-left plaque) and `T2_ImperialForgeCrest` + `L2` maps to **Untitled Anime Card Game** (custom imperial gold-wing plaque).
-- Keep clean panels, borders, tabs, grids, and meters as native Roblox `GuiObject` chrome, while **image-generating detailed icons and unique per-template decorative UI flourishes** (5 distinct blank top-left header plaques `t1..t5_header_plaque.png` + 5 distinct close badges `t1..t5_close_badge.png` in `playbook/templates/ui-systems/assets/ui/`) — never one shared tinted ribbon and never SVG/procedurally drawn icons.
+- Reference ALL 29 screenshots in this folder as the **default Open-Ro UI principles, word hierarchy, and visual craft bar**.
+- Build **5 showcase starter styles (`T1..T5`) × 5 non-mirrored structural layout skeletons (`L1..L5`)** per page in [`../../templates/ui-systems/README.md`](../../templates/ui-systems/README.md) (`T1_TacticalSniperCrest` + `L1` for **Snipe For Packs**, `T2_ImperialForgeCrest` + `L2` for **Untitled Anime Card Game**).
+- **Per-game visual identity rule (never freeze styles):** `T1..T5` are starter examples — **never copy the same top-left plaque graphic or button build into new games**. Every new Open-Ro game inherits Anime Reborn's underlying layout/copy/contrast principles while generating its **own bespoke top-left plaque art, close badge art, custom icons, and distinct button silhouette/construction** matching that game's world.
+- Keep panels, borders, tabs, grids, and meters as native Roblox `GuiObject` chrome, while **image-generating detailed icons and unique per-game decorative UI flourishes** (never SVG or code-drawn icons).
 
 ## Screen Catalog
 | # | File | Screen / Pattern | Key Structural & Visual Traits |
@@ -38,11 +45,25 @@
 | 28 | `28_wiki_elements_grid.jpg` | Wiki: Elements & Units | Left damage-type & element filter cards with unit counts; right element header + dense 12-col rarity-bordered unit grid. |
 | 29 | `29_wiki_souls_detail.jpg` | Wiki: Souls / Relics Detail | Left rarity-grouped list with element pill tags; right header + `Find in Caverns` CTA + `fits` unit preview + stacked passive/active effect cards + drop rates footer. |
 
-## Non-Negotiable UI Rules Derived From This Reference Set
-1. **Master-detail splits over vertical text dumps.**
-2. **Dark obsidian `#0D1019`–`#161A26` layered surfaces + subtle bokeh dot pattern + crisp hairline strokes**, reserving saturated color for rarity borders, skewed header ribbons, progress fills, and glossy beveled CTA buttons.
-3. **Every item, material, relic, and unit renders with illustrated artwork or crisp 3D ViewportFrame**, never bare text lists or crude rotated squares.
-4. **Live Roblox Avatar NPCs** (with speech bubbles & `Switch`) anchor Shop & Upgrades interfaces and in-world stalls — zero blocky primitive dummies.
-5. **Deals (`2x Training`, `Super Snipe`, currency packs) are strictly contextual** to the active screen/activity; Gifts sit cleanly on the opposite rail.
-6. **Zero gimmicky hover animations** (no spinning Settings icon on hover, no nervous HUD icon bouncing/wobbling). Use crisp tactile `1.04x` hover glow + `0.95x` press dip only.
-7. **Readable typography floor (`TextSize >= 12`) & image-generated flourishes:** Zero sub-12px text anywhere; detailed icons and top-left decorative header ribbons/close badges are image-generated transparent PNGs (`playbook/templates/ui-systems/assets/`), never SVG/code-drawn vectors.
+## Non-Negotiable Open-Ro UI Principles Dissected From This Reference Set
+
+Canonical workflow rules & numeric floors: [UI taste and layout presets](../../workflows/13-ui-taste-and-presets.md).
+
+1. **Words Are First-Class — Crisp Hierarchy & Outlined Legibility:**
+   - Top-left plaque titles use `1–2` clear nouns centered cleanly inside pixel-measured `titleSafeRect` (`Shop`, `Evolve`, `Trait Reroll`, `Blade Pass`).
+   - Category tabs & HUD tiles use `1` noun + icon; cards use a crisp 3-beat rhythm (`Item/Quest Title` -> `1-line subline or state pill ("10/10 left", "Ready!")` -> `Verb or comma-formatted price CTA`).
+   - Bold display headings and numbers wear `1.4–2.6px` dark `UIStroke` outlines for instant clarity over lit cards or 3D lobbies — zero cramped truncation or tiny cryptic caps tags.
+2. **Bespoke Top-Left Header Plaque & Close Badge Per Game:**
+   - Every UI game generates its own transparent PNG header plaque and top-right `< X` close badge fitting its world genre (`t1..t5` are starter exemplars, never cross-game stamps).
+3. **Vary Button Construction Per Game Inside One Tactile Spine:**
+   - Keep dark lower lip + lit directional gradient face + subtle upper highlight + 1 dominant primary CTA per screen + `>= 10px` neighbor spacing + `1.04x / 0.95x` hover/press scale only — while varying actual button chrome/silhouette (`chamfered rail`, `double gold rim`, `cyber laser bracket`, `chunky cel pill`, `riveted plate`, or bespoke 9-slice art) so games never feel templated.
+4. **Master-Detail Splits & Full-Band Fill (Zero Dead Bottom Voids):**
+   - Separate navigation, grid browsing, and active inspection into distinct panes (`>= 85%` zone coverage, `>= 8px` inner box margin) rather than vertical text dumps or half-filled panels leaving empty dark gaps.
+5. **Dark Obsidian Layered Contrast + Selective Saturation:**
+   - Anchor ~80% of modal surface in layered dark slate/obsidian + subtle atmospheric backdrop texture (`bokeh`, `filigree`, `cyber_grid`, `halftone`, `vignette`) + hairline strokes; spend bright saturation exclusively on rarity tiers, sunburst glow medallions, meters, and the primary CTA.
+6. **Illustrated Reward Tiles & Real 3D/Avatar Anchors:**
+   - Every material, relic, pass, potion, and unit renders with image-generated art (borderless icon + radial burst) or crisp 3D `ViewportFrame`, never bare text rows. Live **Roblox Avatar NPCs** (speech bubble + `Switch`) anchor Shop & Trainer stalls.
+7. **Contextual Deal Rails & Live Urgency Timers:**
+   - Deal rails match the open modal (`Trait Shards` on Reroll, `Luck/Gems` on Summon, `Gold Packs` on Merchant) with clear `% MORE!` value tags, pity `x/N` bars, and live restock countdowns, kept separate from Free Gift rails.
+8. **Zero Clutter & Overlap Tolerance:**
+   - Enforce `>= 44 pt` drawn phone tap targets, `TextSize >= 12` (11 pt drawn phone floor), live `TopbarInset`, and zero overlapping UI rectangles on phone (`844x390`) or desktop (`1920x1080`).

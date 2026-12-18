@@ -1,22 +1,38 @@
-# Open-Ro UI Template System (`5 Distinct Styles` × `5 Non-Mirrored Layouts` × `16 Pages`)
+---
+type: reference
+status: active
+updated: 2026-12-17
+---
 
-Grounded in the craft bar of the **29 Anime Reborn Reference Screenshots** (`../references/ui-bar-anime-reborn/INDEX.md`) while delivering **5 genuinely distinct visual styles (`T1..T5`)** and **5 non-mirrored structural layouts (`L1..L5`)** per page (`25` unique combinations per page, `400` verified builds across `16` pages).
+# Open-Ro UI Template System (`5 Showcase Styles` × `5 Non-Mirrored Layouts` × `16 Pages`)
 
-## Game Mapping (`owner, 2026-12-17`)
-- **Snipe For Packs (`T1_TacticalSniperCrest` + `L1`):** Custom gunmetal & amber tactical crosshair top-left header plaque, beveled diamond close emblem, tactical corner rails, and classic `L1` layouts.
-- **Untitled Anime Card Game (`T2_ImperialForgeCrest` + `L2`):** Custom gilded gold & crimson shrine-wing header plaque, octagonal shield close badge, double inner gold frame, forged filigree backdrop, and non-mirrored `L2` layouts.
-- **Future Open-Ro games (`T3..T5` × `L1..L5`):** Pick any style + layout pairing without ever repeating the same header plaque, close badge, backdrop, or layout skeleton.
+Grounded in the **Open-Ro Default Anime Reborn UI Principles** ([29-Screen Reference Pack](../../references/ui-bar-anime-reborn/INDEX.md) · [13 UI Taste & Presets](../../workflows/13-ui-taste-and-presets.md)), delivering **5 non-mirrored structural layout skeletons (`L1..L5`)** per page and **5 showcase visual styles (`T1..T5`)** (`25` combinations per page, `400` verified builds across `16` pages).
 
-## 5 Distinct Visual Style Templates (`themes/T1..T5*.luau`)
-Every style owns its **own unique image-generated top-left header plaque, unique image-generated close badge, unique native backdrop pattern, unique shell frame trim, unique corner/button silhouette, bevel depth, stroke weight, gradient angle, and palette** — never color swaps on one frame or one tinted ribbon:
+## Per-Game Visual Identity Mandate (`owner, 2026-12-17`)
+> *"I don't want those styles to stay the same for every single thing we do... different top-left graphics generated for different games... buttons are made differently... still have the same principles that Anime Reborn had with all of its UI. Words — the words are the most important part."*
 
-| Style | File | Top-Left Plaque & Close Badge | Backdrop & Frame Trim | Geometry & Feel |
+- **`L1..L5` + `verify_templates` rules = reusable structural & copy standards.**
+- **`T1..T5` = showcase starter presets ONLY, never fixed templates copied verbatim onto future games.**
+- **Every new game built with Open-Ro MUST:**
+  1. Image-generate its **own unique transparent PNG top-left header plaque & top-right close badge** (`titleSafeRect` pixel-calibrated so panel title words center cleanly with zero emblem overlap) plus bespoke item/currency icons (zero SVG/code-drawn art).
+  2. Vary its **button construction (`buttonStyle`)** — silhouette, outer rim, bevel lip, accent laser/rivets/comic-shadow treatment, and typography weight — so each game's controls feel handcrafted for that genre rather than cloned chrome.
+  3. Preserve **Anime Reborn word clarity & hierarchy** (`1–2` word plaque nouns, `1`-word tabs, 3-beat card copy `Title -> Subline -> Verb/Cost CTA`, comma-formatted numerals, bold outlined numerals/CTAs, zero text walls or truncated tags), `>= 10px` button gaps, `>= 85%` full-band container fill, and dark obsidian anchor restraint.
+
+## Initial Showcase Mapping (`owner, 2026-12-17`)
+- **Snipe For Packs (`T1_TacticalSniperCrest` + `L1`):** Custom gunmetal & amber tactical crosshair top-left plaque, beveled diamond close badge, `tactical_chamfer` matte notched buttons, tactical corner rails, and `L1` layouts.
+- **Untitled Anime Card Game (`T2_ImperialForgeCrest` + `L2`):** Custom gilded gold & crimson shrine-wing header plaque, octagonal shield close badge, `imperial_double_rim` gold-framed buttons, forged filigree backdrop, and non-mirrored `L2` layouts.
+- **Future Open-Ro games:** Reuse `L1..L5` structural anatomy (or remix cleanly without mirroring), and generate fresh plaque/close/icon art + fresh `buttonStyle` construction for every new title.
+
+## 5 Showcase Visual Styles (`themes/T1..T5*.luau`)
+Every showcase style owns its **own unique image-generated top-left header plaque, unique image-generated close badge, unique `buttonStyle` construction, unique native backdrop pattern, unique shell frame trim, corner silhouette, bevel depth, stroke weight, gradient angle, and palette** — never color swaps on one frame or uniform button chrome:
+
+| Style | File | Top-Left Plaque & Close Badge | Button Style & Trim | Geometry & Feel |
 |---|---|---|---|---|
-| **T1** | `T1_TacticalSniperCrest.luau` | `t1_header_plaque.png` (gunmetal tactical crosshair bracket) + `t1_close_badge.png` (beveled diamond) | Soft amber `bokeh` + top/bottom `tactical_rails` | Sharp `8px`/`6px` corners, `4px` bevel, vertical glossy buttons |
-| **T2** | `T2_ImperialForgeCrest.luau` | `t2_header_plaque.png` (gilded gold wing shrine crest) + `t2_close_badge.png` (octagonal shield) | Diagonal `forged_filigree` + `double_gold_inset` | Ornate `12px`/`10px` corners, `5px` bevel, angled `78°` forged buttons |
-| **T3** | `T3_CyberHoloBracket.luau` | `t3_header_plaque.png` (cyan/violet holographic HUD bracket) + `t3_close_badge.png` (hex neon module) | Orthogonal `cyber_grid` + `holo_brackets` side rails | Crisp `4px` tech corners, `2px` bevel, horizontal `0°` neon sweep buttons |
-| **T4** | `T4_ArcadeCelTag.luau` | `t4_header_plaque.png` (cel-shaded coral starburst pill tag) + `t4_close_badge.png` (comic starburst circle) | Corner `comic_halftone` dots + `cel_ink_frame` gloss | Chunky `18px`/`16px` pill corners, heavy `3.2px` ink strokes, `6px` bevel |
-| **T5** | `T5_ArcaneRelicBanner.luau` | `t5_header_plaque.png` (carved emerald-slate riveted plate + gem cap) + `t5_close_badge.png` (ruby relic seal) | Concentric `stone_vignette` rings + `arcane_rivets` | Carved `14px`/`8px` stone corners, `5px` bevel, `105°` gradient buttons |
+| **T1** | `T1_TacticalSniperCrest.luau` | `t1_header_plaque.png` (gunmetal tactical crosshair bracket) + `t1_close_badge.png` (beveled diamond) | `tactical_chamfer` matte notched buttons · amber `bokeh` + `tactical_rails` | Sharp `8px`/`6px` corners, `4px` bevel, vertical glossy buttons |
+| **T2** | `T2_ImperialForgeCrest.luau` | `t2_header_plaque.png` (gilded gold wing shrine crest) + `t2_close_badge.png` (octagonal shield) | `imperial_double_rim` inner gold frame · `forged_filigree` + `double_gold_inset` | Ornate `12px`/`10px` corners, `5px` bevel, angled `78°` forged buttons |
+| **T3** | `T3_CyberHoloBracket.luau` | `t3_header_plaque.png` (cyan/violet holographic HUD bracket) + `t3_close_badge.png` (hex neon module) | `cyber_slice` dark translucent + top laser bar & side brackets · `cyber_grid` + `holo_brackets` | Crisp `4px` tech corners, `2px` sleek bevel, `0°` cyber gradient |
+| **T4** | `T4_ArcadeCelTag.luau` | `t4_header_plaque.png` (cel-shaded coral starburst pill tag) + `t4_close_badge.png` (comic starburst circle) | `cel_comic_pill` `2.8px` ink border + offset drop shadow & crisp gloss · `comic_halftone` + `cel_ink_frame` | Chunky `18px`/`16px` pill corners, heavy ink strokes, `6px` bevel |
+| **T5** | `T5_ArcaneRelicBanner.luau` | `t5_header_plaque.png` (carved emerald-slate riveted plate + gem cap) + `t5_close_badge.png` (ruby relic seal) | `arcane_rivet_plate` stone bevel + brass corner studs · `stone_vignette` + `arcane_rivets` | Carved `14px`/`8px` stone corners, `5px` bevel, `105°` rune buttons |
 
 ## 5 Non-Mirrored Structural Layouts Per Page (`LayoutCatalog.luau`)
 Every page builder accepts `(parent, theme, data?, callbacks?, layoutId?)`. The verifier mathematically enforces both labeled 1-IoU distinctness AND **unlabeled horizontal-mirror distance `>= 0.28`** across every pair `(Li, Lj)` on all 16 pages so no two layouts are left/right mirror copies:

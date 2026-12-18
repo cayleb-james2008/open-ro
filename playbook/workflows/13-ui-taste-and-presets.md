@@ -6,8 +6,33 @@ updated: 2026-12-15
 
 # UI taste and layout presets
 Skills: `polished-hud`, `ui-critic-rubric`, `roblox-ui-kit-forge`, `studio-pipeline`.
-Tools: `scripts/ui_readability_check.py`, `scripts/verify_captures.py`.
+Tools: `scripts/ui_readability_check.py`, `scripts/verify_templates.py`.
+Reference pack & templates: [Anime Reborn 29-screen bar](../references/ui-bar-anime-reborn/INDEX.md) · [5-layout starter system](../templates/ui-systems/README.md).
 Community defaults for packs, the stud UI skill and icons: `16-community-methods.md` (2026-12-12). Pick the preset and the canvas before building the HUD, write the numbers into `state/<game>.md`, then grade the result per the last section and `03-qa-and-playtest.md`. Numbers below come from the 2026-12-11 mobile UI research (Apple HIG, Android accessibility, WCAG 2.2, Epic mobile guidance, Roblox docs) and the Anime Card Legends audit at 844x390.
+
+## Core Anime Reborn UI Principles & Per-Game Identity (Open-Ro Default)
+
+owner(2026-12-17): *"I don't want those styles to stay the same for every single thing we do. I'd like to essentially have different top-left graphics generated for different games, and maybe buttons are made differently. Things should feel different for different UIs, but still have the same principles that Anime Reborn had with all of its UI. Dissect those principles and add those as Open-Ro defaults. Words — the words are the most important part."*
+
+Every Open-Ro game inherits **Anime Reborn's UI principles** (`../references/ui-bar-anime-reborn/INDEX.md`) as non-negotiable engineering defaults while crafting its **own unmistakable visual skin** — never cloning the exact same plaques, buttons, textures, or layout theme from game to game:
+
+1. **Words Are First-Class — Crisp Hierarchy & Outlined Legibility:**
+   - **Header plaques (`1–2` nouns):** `Shop`, `Evolve`, `Quests`, `Trait Reroll` — never truncated, never touching corner emblems, mathematically centered inside `titleSafeRect`.
+   - **Tabs & rail tiles (`1` clear word + icon):** `Story`, `Daily`, `Weekly`, `Binder`, `Upgrades` — scannable in under `0.5s`.
+   - **Three-beat item/action cards:** Short item/quest name (`1–3` words) -> crisp state chip or `1`-line concrete subline (`"10/10 left"`, `"2x Luck"`, `"Fuses into rarer evolutions."`) -> verb/cost CTA (`Confirm`, `Redeem`, `Claim All`, `Buy · 600`, `Summon x50` with comma-formatted numerals `25,000`).
+   - **High-contrast stroked typography:** Pair clean display headings and numerals with `1.4–2.6px` dark `UIStroke` over lit gradients and 3D lobbies; ban microscopic all-caps jargon (`COM 47%`) and walls of prose. Use brief diegetic flavor quotes where NPCs appear (`"NAH, I'D WIN."`).
+2. **Bespoke Top-Left Header Plaque & Close Ornament Per Game (Never Reused):**
+   - Image-generate a brand-new game-world transparent PNG top-left banner plaque and matching top-right close badge (`< X` / shield / seal / module) per game via Nano Banana — `t1..t5_header_plaque.png` in `ui-systems` are starter exemplars only, never cross-game stamps. Measure `titleSafeRect` directly from opaque bar pixels so words sit clean and balanced across short and long titles.
+3. **Different Button Constructions Per Game (Tactile Spine, Distinct Silhouette):**
+   - Keep Anime Reborn's tactile readability spine — dark outer anchor/lip -> lit gradient body -> subtle upper sheen -> crisp outlined verb/price -> `1.04x hover / 0.95x press` scale only — while **changing how buttons are built per game** (`tactical_chamfer`, `imperial_double_rim`, `cyber_slice`, `cel_comic_pill`, `arcane_rivet_plate`, or custom 9-slice generated button plates). Keep **1 dominant gold/emerald primary CTA per screen** with muted secondary actions, `>= 10px` neighbor spacing, and `>= 44 pt` drawn phone tap targets.
+4. **Master-Detail Zones & Full-Band Fill (Zero Empty Voids, Zero Cramped Boxes):**
+   - Split dense pages into clear functional regions (`Filters + Grid + Inspector`, `NPC Showcase + Stock + Deal Rail`, `Hero Showcase + Horizontal Track`) tailored cleanly per game (`L1..L5` skeletons prevent samey layouts). Expand rows, reward tracks, and Daily Milestone cards smoothly to claim `>= 85%` of their band (`>= 8px` inner inset) — never leave compressed boxes dangling over dead bottom voids.
+5. **Dark Layered Anchor Surfaces + Disciplined Color Restraint:**
+   - Ground ~80% of modal area in deep obsidian/slate/theme dark surfaces with a subtle game-authentic texture (`bokeh`, `forged_filigree`, `cyber_grid`, `comic_halftone`, `stone_vignette`) and `1–1.5px` hairline borders. Spend bright saturated color and glowing sunbursts strictly on rarity frames, reward badges, progress fills, and the primary CTA.
+6. **Illustrated Reward Sockets & Live 3D/Avatar Anchors:**
+   - Render every material, potion, pass, gem bundle, and creature with borderless image-generated art (over true alpha radial glows) or clean `ViewportFrame` 3D renders — zero SVG icons or plain rectangles. Anchor shops and trainers with live stylized **Roblox Avatar NPCs** (`Switch` toggle + speech bubble) instead of blocky dummies.
+7. **Contextual Companion Deal Rails & Live Progress Hooks:**
+   - Keep monetized/luck boosts strictly contextual beside the active flow (`Trait Shards` beside Trait Reroll, `Super Lucky` beside Summon, `Gold Bundles` beside Merchant Stock) with clear reward math (`25% MORE!`, `Best Value!`), `x/N` pity meters, and live `Restock in` countdowns — separated cleanly from free Gift tracks.
 
 ## Hard rules (numbers first)
 1. **Top bar: read it at runtime, never hard-code 36 or 58.** The reserved strip grew from 36 px to about 58 px and varies by device. Interactive UI gets a ScreenGui with `ScreenInsets = CoreUISafeInsets`; background art gets its own `ScreenInsets = None` ScreenGui; buttons that sit beside the top bar go in a `TopbarSafeInsets` ScreenGui and flex with it. `GuiService.TopbarInset` / `GetGuiInset()` is the live value. A hard-coded 36/58 is a bug even when it looks fine in Studio.

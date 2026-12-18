@@ -11,6 +11,7 @@ return {
 	closeBadge = "t2_close_badge",
 	backdropKind = "forged_filigree",
 	frameTrim = "double_gold_inset",
+	buttonStyle = "imperial_double_rim",
 	titleSafeRect = { x0 = 0.19, y0 = 0.29, x1 = 0.81, y1 = 0.75 },
 	titleAlign = "Center",
 	panelBg = Color3.fromRGB(20, 14, 19),

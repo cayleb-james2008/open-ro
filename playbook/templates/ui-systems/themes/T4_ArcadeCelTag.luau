@@ -11,6 +11,7 @@ return {
 	closeBadge = "t4_close_badge",
 	backdropKind = "comic_halftone",
 	frameTrim = "cel_ink_frame",
+	buttonStyle = "cel_comic_pill",
 	titleSafeRect = { x0 = 0.20, y0 = 0.26, x1 = 0.85, y1 = 0.68 },
 	titleAlign = "Center",
 	panelBg = Color3.fromRGB(25, 22, 40),

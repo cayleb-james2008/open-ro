@@ -11,6 +11,7 @@ return {
 	closeBadge = "t5_close_badge",
 	backdropKind = "stone_vignette",
 	frameTrim = "arcane_rivets",
+	buttonStyle = "arcane_rivet_plate",
 	titleSafeRect = { x0 = 0.24, y0 = 0.24, x1 = 0.87, y1 = 0.77 },
 	titleAlign = "Center",
 	panelBg = Color3.fromRGB(14, 21, 20),

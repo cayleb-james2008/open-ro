@@ -570,10 +570,12 @@ function Kit.bindMotion(btn: GuiButton): UIScale
 	return scale
 end
 
---[[ Glossy bevelled button (Ref 04/19 Confirm / Redeem).
+--[[ Style-varied CTA / action button (T1..T5 demonstrate distinct button silhouettes/chrome
+     while enforcing Anime Reborn tactile hierarchy & click safety).
      opts: textSize, icon (art kind shown left of the text), iconColor, name, z ]]
 function Kit.button(parent: Instance, theme: any, text: string, color: Color3, r: { number }, onClick: (() -> ())?, opts: { [string]: any }?): TextButton
 	local o = opts or {}
+	local bStyle = theme.buttonStyle or "tactical_chamfer"
 	local depth = math.min(theme.bevelDepth or 4, math.floor(r[4] / 8))
 	local radius = math.min(theme.buttonRadius or theme.cardRadius, math.floor(r[4] / 2))
 	local gradRot = theme.buttonGradientRot or 90
@@ -588,46 +590,148 @@ function Kit.button(parent: Instance, theme: any, text: string, color: Color3, r
 		ZIndex = o.z or 7,
 		Parent = parent,
 	})
+	local outerStroke = if bStyle == "cel_comic_pill" then 2.8 elseif bStyle == "cyber_slice" then 1.4 else 1.8
 	make("Frame", {
 		Name = "Lip",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = darker(color, 0.5),
+		Position = UDim2.fromOffset(if bStyle == "cel_comic_pill" then 2 else 0, 0),
+		Size = UDim2.new(1, if bStyle == "cel_comic_pill" then -2 else 0, 1, 0),
+		BackgroundColor3 = if bStyle == "cel_comic_pill" then theme.strokeDark else darker(color, 0.5),
 		ZIndex = 7,
 		Parent = btn,
-	}, { Kit.corner(radius), Kit.stroke(theme.strokeDark, if (theme.strokeThickness or 2) >= 3 then 2.4 else 1.6, 0, true) })
+	}, { Kit.corner(radius), Kit.stroke(theme.strokeDark, outerStroke, 0, true) })
+
+	local faceColor = if bStyle == "cyber_slice" then color:Lerp(theme.panelBg, 0.42) else color
+	local rimColor = if bStyle == "imperial_double_rim"
+		then Color3.fromRGB(246, 206, 118)
+		elseif bStyle == "cyber_slice" then lighter(color, 0.55)
+		elseif bStyle == "cel_comic_pill" then WHITE
+		else lighter(color, 0.4)
 	local face = make("Frame", {
 		Name = "Face",
 		Size = UDim2.new(1, 0, 1, -depth),
-		BackgroundColor3 = color,
+		BackgroundColor3 = faceColor,
 		ZIndex = 8,
 		Parent = btn,
 	}, {
 		Kit.corner(radius),
-		Kit.stroke(lighter(color, 0.4), 1.2, 0.1, true),
+		Kit.stroke(rimColor, if bStyle == "imperial_double_rim" then 1.8 elseif bStyle == "cel_comic_pill" then 2.0 else 1.2, if bStyle == "cel_comic_pill" then 0.25 else 0.1, true),
 		make("UIGradient", {
-			Color = ColorSequence.new(WHITE, rgb(198, 198, 206)),
+			Color = ColorSequence.new(WHITE, if bStyle == "cyber_slice" then rgb(172, 188, 210) else rgb(198, 198, 206)),
 			Rotation = gradRot,
 		}),
 	})
-	make("Frame", {
-		Name = "Gloss",
-		Position = UDim2.fromOffset(3, 2),
-		Size = UDim2.new(1, -6, 0.44, 0),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = theme.glossStrength or 0.72,
-		ZIndex = 9,
-		Parent = face,
-	}, { Kit.corner(math.max(2, radius - 2)) })
+
+	if bStyle == "cyber_slice" then
+		-- Cyber tech top laser bar + side accent brackets
+		make("Frame", {
+			Name = "LaserTop",
+			Position = UDim2.fromOffset(6, 2),
+			Size = UDim2.new(1, -12, 0, 2),
+			BackgroundColor3 = lighter(color, 0.65),
+			ZIndex = 9,
+			Parent = face,
+		})
+		make("Frame", {
+			Name = "SideTickL",
+			Position = UDim2.fromOffset(3, 6),
+			Size = UDim2.new(0, 3, 1, -12),
+			BackgroundColor3 = lighter(color, 0.5),
+			ZIndex = 9,
+			Parent = face,
+		})
+		make("Frame", {
+			Name = "SideTickR",
+			Position = UDim2.new(1, -6, 0, 6),
+			Size = UDim2.new(0, 3, 1, -12),
+			BackgroundColor3 = lighter(color, 0.5),
+			ZIndex = 9,
+			Parent = face,
+		})
+	elseif bStyle == "imperial_double_rim" then
+		-- Forged inner gold double-inset trim + upper sheen
+		make("Frame", {
+			Name = "InnerRim",
+			Position = UDim2.fromOffset(3, 3),
+			Size = UDim2.new(1, -6, 1, -6),
+			BackgroundTransparency = 1,
+			ZIndex = 9,
+			Parent = face,
+		}, { Kit.corner(math.max(2, radius - 3)), Kit.stroke(Color3.fromRGB(252, 224, 150), 1, 0.48, true) })
+		make("Frame", {
+			Name = "Gloss",
+			Position = UDim2.fromOffset(4, 3),
+			Size = UDim2.new(1, -8, 0.36, 0),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = theme.glossStrength or 0.66,
+			ZIndex = 9,
+			Parent = face,
+		}, { Kit.corner(math.max(2, radius - 3)) })
+	elseif bStyle == "cel_comic_pill" then
+		-- Crisp flat comic top gloss bar + right highlight sparkle pill
+		make("Frame", {
+			Name = "Gloss",
+			Position = UDim2.fromOffset(6, 3),
+			Size = UDim2.new(0.68, -8, 0.32, 0),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = 0.56,
+			ZIndex = 9,
+			Parent = face,
+		}, { Kit.round() })
+	elseif bStyle == "arcane_rivet_plate" then
+		-- Carved stone inner plate + metallic corner rivets on wide buttons
+		make("Frame", {
+			Name = "Gloss",
+			Position = UDim2.fromOffset(4, 2),
+			Size = UDim2.new(1, -8, 0.38, 0),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = theme.glossStrength or 0.72,
+			ZIndex = 9,
+			Parent = face,
+		}, { Kit.corner(math.max(2, radius - 2)) })
+		if r[3] >= 84 then
+			for idx, rx in { 5, r[3] - 9 } do
+				make("Frame", {
+					Name = "BtnRivet" .. idx,
+					Position = UDim2.fromOffset(rx, math.floor((r[4] - depth - 4) / 2)),
+					Size = UDim2.fromOffset(4, 4),
+					BackgroundColor3 = Color3.fromRGB(224, 214, 184),
+					ZIndex = 9,
+					Parent = face,
+				}, { Kit.round() })
+			end
+		end
+	else
+		-- T1 tactical_chamfer: matte chamfered top strip + right corner notch indicator
+		make("Frame", {
+			Name = "Gloss",
+			Position = UDim2.fromOffset(3, 2),
+			Size = UDim2.new(1, -6, 0.36, 0),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = theme.glossStrength or 0.76,
+			ZIndex = 9,
+			Parent = face,
+		}, { Kit.corner(math.max(2, radius - 2)) })
+		make("Frame", {
+			Name = "TacNotch",
+			Position = UDim2.new(1, -8, 1, -6),
+			Size = UDim2.fromOffset(5, 3),
+			BackgroundColor3 = lighter(color, 0.55),
+			ZIndex = 9,
+			Parent = face,
+		})
+	end
+
 	local ts = o.textSize or math.clamp(math.floor((r[4] - depth) * 0.42), 14, 22)
 	local iconW = 0
 	if o.icon then
 		iconW = math.floor((r[4] - depth) * 0.62)
 	end
-	local textW = r[3] - 12 - (if iconW > 0 then iconW + 4 else 0)
+	local sidePad = if bStyle == "arcane_rivet_plate" and r[3] >= 84 then 11 else 6
+	local textW = math.max(16, r[3] - sidePad * 2 - (if iconW > 0 then iconW + 4 else 0))
 	if o.icon then
-		Kit.art(face, theme, o.icon, { 8, math.floor((r[4] - depth - iconW) / 2), iconW, iconW }, o.iconColor or Kit.tok(theme, "currency"), { z = 10, name = "Icon" })
+		Kit.art(face, theme, o.icon, { sidePad + 2, math.floor((r[4] - depth - iconW) / 2), iconW, iconW }, o.iconColor or Kit.tok(theme, "currency"), { z = 10, name = "Icon" })
 	end
-	Kit.label(face, theme, text, { 6 + (if iconW > 0 then iconW + 4 else 0), 0, textW, r[4] - depth }, {
+	Kit.label(face, theme, text, { sidePad + (if iconW > 0 then iconW + 4 else 0), 0, textW, r[4] - depth }, {
 		size = ts,
 		x = "Center",
 		z = 10,

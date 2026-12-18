@@ -11,6 +11,7 @@ return {
 	closeBadge = "t3_close_badge",
 	backdropKind = "cyber_grid",
 	frameTrim = "holo_brackets",
+	buttonStyle = "cyber_slice",
 	titleSafeRect = { x0 = 0.12, y0 = 0.25, x1 = 0.86, y1 = 0.76 },
 	titleAlign = "Center",
 	panelBg = Color3.fromRGB(9, 19, 34),

@@ -162,8 +162,8 @@ end
 local GREY = Shim.Color3.fromRGB(163, 162, 165)
 local MOTION_OK = { [1] = true, [Kit.MOTION.hover] = true, [Kit.MOTION.press] = true }
 
--- Verify all 5 visual styles are genuinely distinct (never color swaps)
-local seenProp = { headerPlaque = {}, closeBadge = {}, backdropKind = {}, frameTrim = {}, cornerRadius = {}, panelBg = {} }
+-- Verify all 5 visual styles are genuinely distinct (never color swaps or uniform button chrome)
+local seenProp = { headerPlaque = {}, closeBadge = {}, backdropKind = {}, frameTrim = {}, buttonStyle = {}, cornerRadius = {}, panelBg = {} }
 local loadedThemes = {}
 for _, themeId in THEMES do
 	local th = Shim.requireAt(HERE, "themes/" .. themeId)
@@ -173,6 +173,7 @@ for _, themeId in THEMES do
 		closeBadge = th.closeBadge,
 		backdropKind = th.backdropKind,
 		frameTrim = th.frameTrim,
+		buttonStyle = th.buttonStyle,
 		cornerRadius = tostring(th.cornerRadius),
 		panelBg = th.panelBg:ToHex(),
 	}

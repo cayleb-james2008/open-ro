@@ -1,3 +1,9 @@
+---
+type: reference
+status: active
+updated: 2026-12-17
+---
+
 # UI Systems Asset Provenance
 
 All raster UI flourishes and icons in `assets/` are image-generated PNGs (zero SVG / Pillow-drawn icons).
