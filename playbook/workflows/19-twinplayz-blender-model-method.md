@@ -47,6 +47,7 @@ Read the reference image explicitly before writing Blender Python (`bpy`):
 1. Set a studio floor with grey backdrop, soft overhead key, cool rim, fill light, and camera matched to the reference angle.
 2. Build in order (`Torso -> Head -> Legs/Feet -> Tail/Wings -> Extras`) and render from reference angle + side + back 3/4.
 3. Compare render side-by-side against the reference and fix the top 3 differences in strict order: **proportions -> silhouette/pose -> colors/details**. Repeat at least 2x until clean.
+- **In-game read check (every pass):** import the export into Roblox and look at the model at real play distance under game lighting before accepting a pass. Offline renders and mockups have hidden how a model reads in game, so a model that only looks right in the render is not done.
 
 ---
 
