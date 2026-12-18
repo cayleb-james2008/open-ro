@@ -47,13 +47,18 @@ function fill.hero(zone, ctx)
 	local w, h = ctx.w, ctx.h
 	local accent = Kit.accent(theme, "rebirth")
 	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = accent, glow = true, name = "RebirthEmblem" })
-	Kit.pill(p, theme, `Current Tier {d.tier}`, theme.insetBg, { math.floor((w - 150) / 2), 14, 150, 26 }, { size = 14 })
-	local art = math.min(w - 60, 170)
-	Kit.art(p, theme, "trophy", { math.floor((w - art) / 2), 54, art, art }, accent, { name = "Crest" })
-	Kit.label(p, theme, `Rebirth {d.nextTier}`, { 12, 54 + art + 12, w - 24, 34 }, { size = 28, x = "Center", color = accent })
-	Kit.label(p, theme, "Permanent multiplier boost", { 12, 54 + art + 48, w - 24, 22 }, { size = 14, color = theme.textMuted, x = "Center" })
+	Kit.pill(p, theme, `Current Tier {d.tier}`, theme.insetBg, { math.floor((w - 150) / 2), 10, 150, 24 }, { size = 13 })
+	local compact = h < 320
+	local art = if compact then 82 else math.min(w - 60, 170)
+	local artY = if compact then 40 else 54
+	Kit.art(p, theme, "trophy", { math.floor((w - art) / 2), artY, art, art }, accent, { name = "Crest" })
+	Kit.label(p, theme, `Rebirth {d.nextTier}`, { 12, artY + art + 6, w - 24, 28 }, { size = if compact then 22 else 28, x = "Center", color = accent })
+	if not compact then
+		Kit.label(p, theme, "Permanent multiplier boost", { 12, artY + art + 42, w - 24, 22 }, { size = 14, color = theme.textMuted, x = "Center" })
+	end
 	if ctx.variant == "withConfirm" then
-		Kit.button(p, theme, if d.ready then "Rebirth Now" else "Locked", if d.ready then theme.buttons.primary else theme.buttons.secondary, { 14, h - 66, w - 28, 52 }, call(cb, "onRebirth"), { textSize = 20, name = "Rebirth" })
+		local bh = if compact then 44 else 52
+		Kit.button(p, theme, if d.ready then "Rebirth Now" else "Locked", if d.ready then theme.buttons.primary else theme.buttons.secondary, { 14, h - bh - 12, w - 28, bh }, call(cb, "onRebirth"), { textSize = if compact then 18 else 20, name = "Rebirth" })
 	end
 end
 

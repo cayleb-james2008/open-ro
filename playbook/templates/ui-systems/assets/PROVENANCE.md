@@ -1,15 +1,24 @@
 # UI Systems Asset Provenance
 
 All raster UI flourishes and icons in `assets/` are image-generated PNGs (zero SVG / Pillow-drawn icons).
-Content-safety check (2026-12-17): visually inspected every PNG on a checkerboard and inside rendered previews — generic original game icons, original boxy creatures/avatar, blank header ribbon with zero baked text, zero third-party IP, zero watermarks.
+Content-safety check (2026-12-17): visually inspected every PNG on a checkerboard and inside rendered previews — 5 distinct blank top-left header plaques (zero baked text), 5 distinct close badges, generic original game icons, original boxy creatures/avatar, zero third-party IP, zero watermarks.
 
 ## UI Flourishes (`assets/ui/`)
 
-| File | Size | Origin | Prompt / Processing | Date |
+Generated via Gemini Agent (`nb_batch.sh --chunk 5 --mode inline`, `transparent: true`, `focus_ok: true`, 2026-12-17; fallback from `chatgpt-imagegen` exit `4` `MODEL_ROUTE_REQUIRED` selector drift on `chatgpt.com/images/`). Each of `T1..T5` owns its own unique silhouette, texture, and close emblem — zero greyscale tinting of one shared ribbon.
+
+| File | Size | SHA-256 (prefix) | Style & Prompt Summary | Date |
 |---|---|---|---|---|
-| `header_ribbon.png` | 1280×268 RGBA | Gemini Agent (`nb_batch.sh`, transparent PNG) | Wide blank top-left slanted game menu header ribbon matching Anime Reborn refs `22_merchant_shop_npc.jpg` & `10_items_inventory.jpg`; neutral light greyscale body (`#E6E6E6` → `#A0A0A0`) with diagonal sheen so `ImageColor3` multiply tints it per page; trimmed at alpha>16, scaled to 1280w, converted to luma greyscale. Text-safe box: `x=10%..78%`, `y=40%..88%`. | 2026-12-17 |
-| `header_ribbon_rim.png` | 1280×268 RGBA | Derived from `header_ribbon.png` raw | Pure-white untinted overlay (top-left four-point sparkle, bright top rim, bottom corner accents) extracted from near-white low-saturation pixels of the same generated ribbon on the identical 1280×268 canvas. | 2026-12-17 |
-| `close_badge.png` | 256×256 RGBA | Gemini Agent (`nb_batch.sh`, transparent PNG) | Red glossy 45°-rotated diamond menu close button with thick white rim, dark outline, and bold rounded white X; ref `22_merchant_shop_npc.jpg` crop; trimmed and centered square. | 2026-12-17 |
+| `t1_header_plaque.png` | 1024×216 RGBA | `3438c11c265d69a1` | **T1 Tactical Sniper Crest (Snipe For Packs):** dark brushed gunmetal armor plate, 45° chamfered tactical corner brackets, glowing amber-gold inner rim, corner rivets, left crosshair emblem, tapered metallic fins, blank interior. | 2026-12-17 |
+| `t1_close_badge.png` | 256×256 RGBA | `7521e02cda6539a2` | **T1 Tactical Close Emblem:** beveled gunmetal & crimson-amber chamfered diamond close badge with corner bolts and bold white X. | 2026-12-17 |
+| `t2_header_plaque.png` | 1024×235 RGBA | `6c55ca5e4de8a9fe` | **T2 Imperial Forge Crest (Untitled Anime Card Game):** obsidian-crimson imperial shrine crest plaque with sweeping gilded gold wing tips, notched temple peak, engraved filigree corners, blank interior. | 2026-12-17 |
+| `t2_close_badge.png` | 256×256 RGBA | `c498175c8c0337d5` | **T2 Imperial Close Shield:** octagonal gilded crimson royal shield badge with sculpted gold border and bold white X. | 2026-12-17 |
+| `t3_header_plaque.png` | 1024×237 RGBA | `eaf6b3021159e357` | **T3 Cyber Holo Bracket (Sci-Fi / Neon):** asymmetric angled holographic cyan & violet sci-fi HUD frame bracket with glowing circuit traces and notched tech corners, blank deep navy interior. | 2026-12-17 |
+| `t3_close_badge.png` | 256×256 RGBA | `d5051bc68ccf07e0` | **T3 Cyber Close Module:** hexagonal electric-cyan & neon crimson-magenta futuristic close badge with bold geometric white X. | 2026-12-17 |
+| `t4_header_plaque.png` | 1024×254 RGBA | `e0689924f3a33e85` | **T4 Arcade Cel Tag (Vibrant Anime Pop):** thick black comic-ink cel-shaded coral-pink pill tag with cobalt/gold rim, bubble specular gloss, yellow 4-point starburst badge on left, blank interior. | 2026-12-17 |
+| `t4_close_badge.png` | 256×256 RGBA | `48f78d65e293baaf` | **T4 Arcade Close Button:** chunky circular cel-shaded starburst coral-red close button with thick comic outline and white X. | 2026-12-17 |
+| `t5_header_plaque.png` | 1024×220 RGBA | `0e090b5603d10e53` | **T5 Arcane Relic Banner (Fantasy / Dungeon RPG):** carved dark emerald-slate stone plate with antique bronze riveted corner brackets and faceted glowing emerald gem cap on left, blank interior. | 2026-12-17 |
+| `t5_close_badge.png` | 256×256 RGBA | `9d6712fc80d503ab` | **T5 Arcane Close Seal:** circular antique-gold riveted relic medallion with emerald rim accents, faceted ruby core, and bold white X. | 2026-12-17 |
 
 ## Icons (`assets/icons/`)
 

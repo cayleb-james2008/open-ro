@@ -24,8 +24,8 @@ Kit.Catalog = Catalog
 Kit.Assets = Assets
 Kit.MIN_TEXT = 12
 Kit.MOTION = { hover = 1.04, press = 0.95, time = 0.08 }
--- Header ribbon placement (shell px) and the text-safe zone inside the plaque image (fractions).
-Kit.RIBBON = { x = -16, y = -28, w = 310, h = 66, charW = 15, textX = 0.11, textY = 0.36, textW = 0.66, textH = 0.54, textSize = 24 }
+-- Default top-left header plaque placement (shell px) and text-safe box (fractions; each theme overrides plaqueSafe).
+Kit.RIBBON = { x = -18, y = -28, w = 328, h = 76, charW = 15, textX = 0.14, textY = 0.24, textW = 0.64, textH = 0.56, textSize = 24 }
 
 local rgb = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
@@ -249,6 +249,7 @@ function Kit.panel(parent: Instance, theme: any, r: { number }, opts: { [string]
 	-- UIGradient multiplies the fill, so the base is the light top colour and the
 	-- gradient darkens towards the bottom.
 	local top = if accent then bg:Lerp(accent, 0.16) else lighter(bg, 0.05)
+	local baseStroke = theme.cardStrokeThickness or 1.4
 	local frame = make("Frame", {
 		Name = o.name or "Panel",
 		Position = pos,
@@ -259,36 +260,212 @@ function Kit.panel(parent: Instance, theme: any, r: { number }, opts: { [string]
 		Parent = parent,
 	}, {
 		Kit.corner(o.radius or theme.cardRadius),
-		Kit.stroke(accent or theme.strokeHairline, o.strokeT or (if o.glow then 2.2 else 1.4), if accent and not o.glow then 0.25 else 0, true),
+		Kit.stroke(accent or theme.strokeHairline, o.strokeT or (if o.glow then baseStroke + 0.8 else baseStroke), if accent and not o.glow then 0.2 else 0, true),
 	})
 	Kit.vgradient(WHITE, if accent then rgb(150, 150, 158) else rgb(205, 205, 212)).Parent = frame
 	return frame
 end
 
---- Decorative bokeh dots (Ref 01..29 backdrop), clipped to the parent.
-function Kit.bokeh(parent: Instance, theme: any, w: number, h: number, count: number?): Frame
+--- Style-specific native backdrop texture: bokeh, forged_filigree, cyber_grid, comic_halftone, or stone_vignette.
+function Kit.backdrop(parent: Instance, theme: any, w: number, h: number): Frame
+	local kind = theme.backdropKind or "bokeh"
 	local layer = make("Frame", {
-		Name = "BokehBackdrop",
+		Name = "Backdrop_" .. kind,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		ZIndex = 1,
 		Parent = parent,
 	})
-	local rng = Random.new(theme.variantIndex * 1337 + w)
-	for i = 1, (count or 18) do
-		local d = rng:NextInteger(14, 54)
-		make("Frame", {
-			Name = "Bokeh" .. i,
-			Position = UDim2.fromOffset(rng:NextInteger(8, math.max(9, w - d - 8)), rng:NextInteger(8, math.max(9, h - d - 8))),
-			Size = UDim2.fromOffset(d, d),
-			BackgroundColor3 = theme.bokehColor,
-			BackgroundTransparency = math.clamp(theme.bokehTransparency + rng:NextNumber(-0.03, 0.04), 0.84, 0.97),
-			ZIndex = 1,
-			Parent = layer,
-		}, { Kit.round() })
+	if kind == "cyber_grid" then
+		-- Crisp sci-fi orthogonal scanline + vertical tech grid
+		local stepX, stepY = 64, 52
+		local idx = 0
+		for x = stepX, w - 16, stepX do
+			idx += 1
+			make("Frame", {
+				Name = "GridV" .. idx,
+				Position = UDim2.fromOffset(x, 0),
+				Size = UDim2.fromOffset(1, h),
+				BackgroundColor3 = theme.bokehColor,
+				BackgroundTransparency = 0.90,
+				ZIndex = 1,
+				Parent = layer,
+			})
+		end
+		for y = stepY, h - 16, stepY do
+			idx += 1
+			make("Frame", {
+				Name = "GridH" .. idx,
+				Position = UDim2.fromOffset(0, y),
+				Size = UDim2.fromOffset(w, 1),
+				BackgroundColor3 = theme.bokehColor,
+				BackgroundTransparency = 0.90,
+				ZIndex = 1,
+				Parent = layer,
+			})
+		end
+	elseif kind == "comic_halftone" then
+		-- Diagonal corner halftone dot matrices for Arcade Cel Pop
+		local idx = 0
+		for row = 0, 5 do
+			for col = 0, 7 - row do
+				idx += 1
+				local d = math.max(5, 13 - row - math.floor(col * 0.6))
+				make("Frame", {
+					Name = "DotTL" .. idx,
+					Position = UDim2.fromOffset(14 + col * 24, 14 + row * 22),
+					Size = UDim2.fromOffset(d, d),
+					BackgroundColor3 = theme.bokehColor,
+					BackgroundTransparency = 0.84,
+					ZIndex = 1,
+					Parent = layer,
+				}, { Kit.round() })
+				make("Frame", {
+					Name = "DotBR" .. idx,
+					Position = UDim2.fromOffset(w - 28 - col * 24, h - 28 - row * 22),
+					Size = UDim2.fromOffset(d, d),
+					BackgroundColor3 = theme.bokehColor,
+					BackgroundTransparency = 0.84,
+					ZIndex = 1,
+					Parent = layer,
+				}, { Kit.round() })
+			end
+		end
+	elseif kind == "forged_filigree" then
+		-- Warm imperial shrine filigree bands + glowing ember bars
+		for i = 1, 6 do
+			local y = math.floor(i * (h / 7))
+			make("Frame", {
+				Name = "FiligreeBand" .. i,
+				Position = UDim2.fromOffset(16, y),
+				Size = UDim2.fromOffset(w - 32, 2),
+				BackgroundColor3 = theme.strokeHairline,
+				BackgroundTransparency = 0.88,
+				ZIndex = 1,
+				Parent = layer,
+			})
+		end
+		local rng = Random.new(theme.variantIndex * 409 + w)
+		for i = 1, 14 do
+			local d = rng:NextInteger(12, 34)
+			make("Frame", {
+				Name = "Ember" .. i,
+				Position = UDim2.fromOffset(rng:NextInteger(18, math.max(20, w - d - 18)), rng:NextInteger(18, math.max(20, h - d - 18))),
+				Size = UDim2.fromOffset(d, d),
+				BackgroundColor3 = theme.bokehColor,
+				BackgroundTransparency = 0.90,
+				ZIndex = 1,
+				Parent = layer,
+			}, { Kit.corner(3), Kit.stroke(theme.strokeHairline, 1, 0.82, true) })
+		end
+	elseif kind == "stone_vignette" then
+		-- Concentric arcane stone rings + subtle emerald corner medallions
+		for i, sz in { 420, 300, 190 } do
+			make("Frame", {
+				Name = "ArcaneRing" .. i,
+				Position = UDim2.fromOffset(math.floor((w - sz) / 2), math.floor((h - sz) / 2)),
+				Size = UDim2.fromOffset(sz, sz),
+				BackgroundTransparency = 1,
+				ZIndex = 1,
+				Parent = layer,
+			}, { Kit.round(), Kit.stroke(theme.bokehColor, 2, 0.88, true) })
+		end
+		for i, c in { { 12, 12 }, { w - 52, 12 }, { 12, h - 52 }, { w - 52, h - 52 } } do
+			make("Frame", {
+				Name = "CornerRune" .. i,
+				Position = UDim2.fromOffset(c[1], c[2]),
+				Size = UDim2.fromOffset(40, 40),
+				BackgroundColor3 = theme.bokehColor,
+				BackgroundTransparency = 0.90,
+				ZIndex = 1,
+				Parent = layer,
+			}, { Kit.corner(6), Kit.stroke(theme.strokeHairline, 1.5, 0.72, true) })
+		end
+	else
+		-- Soft bokeh circles (T1)
+		local rng = Random.new(theme.variantIndex * 1337 + w)
+		for i = 1, 20 do
+			local d = rng:NextInteger(14, 52)
+			make("Frame", {
+				Name = "Bokeh" .. i,
+				Position = UDim2.fromOffset(rng:NextInteger(8, math.max(9, w - d - 8)), rng:NextInteger(8, math.max(9, h - d - 8))),
+				Size = UDim2.fromOffset(d, d),
+				BackgroundColor3 = theme.bokehColor,
+				BackgroundTransparency = math.clamp(theme.bokehTransparency + rng:NextNumber(-0.03, 0.04), 0.84, 0.97),
+				ZIndex = 1,
+				Parent = layer,
+			}, { Kit.round() })
+		end
 	end
 	return layer
+end
+
+--- Style-specific shell outer frame trim (renders inside the panel border).
+function Kit.frameTrim(panel: Frame, theme: any, accent: Color3, w: number, h: number)
+	local trim = theme.frameTrim or "tactical_rails"
+	if trim == "double_gold_inset" then
+		make("Frame", {
+			Name = "InnerGoldFrame",
+			Position = UDim2.fromOffset(5, 5),
+			Size = UDim2.fromOffset(w - 10, h - 10),
+			BackgroundTransparency = 1,
+			ZIndex = 3,
+			Parent = panel,
+		}, { Kit.corner(math.max(4, theme.cornerRadius - 4)), Kit.stroke(theme.strokeHairline, 1.5, 0.35, true) })
+	elseif trim == "holo_brackets" then
+		for i, pos in { { 0, 54, 4, h - 108 }, { w - 4, 54, 4, h - 108 }, { 40, h - 4, w - 80, 4 } } do
+			make("Frame", {
+				Name = "HoloRail" .. i,
+				Position = UDim2.fromOffset(pos[1], pos[2]),
+				Size = UDim2.fromOffset(pos[3], pos[4]),
+				BackgroundColor3 = theme.strokeHairline,
+				BackgroundTransparency = 0.25,
+				ZIndex = 3,
+				Parent = panel,
+			})
+		end
+	elseif trim == "cel_ink_frame" then
+		make("Frame", {
+			Name = "CelGlossStrip",
+			Position = UDim2.fromOffset(8, 5),
+			Size = UDim2.fromOffset(w - 16, 8),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = 0.82,
+			ZIndex = 3,
+			Parent = panel,
+		}, { Kit.round() })
+	elseif trim == "arcane_rivets" then
+		for i, pos in { { 8, 8 }, { w - 18, 8 }, { 8, h - 18 }, { w - 18, h - 18 } } do
+			make("Frame", {
+				Name = "Rivet" .. i,
+				Position = UDim2.fromOffset(pos[1], pos[2]),
+				Size = UDim2.fromOffset(10, 10),
+				BackgroundColor3 = theme.strokeHairline,
+				ZIndex = 3,
+				Parent = panel,
+			}, { Kit.round(), Kit.stroke(theme.strokeDark, 1.4, 0, true) })
+		end
+	else
+		-- T1 tactical_rails: top + bottom tactical amber bars
+		make("Frame", {
+			Name = "TopAccentLine",
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(1, 0, 0, 4),
+			BackgroundColor3 = accent,
+			ZIndex = 3,
+			Parent = panel,
+		}, { Kit.hgradient(WHITE, WHITE, 0, 0.8) })
+		make("Frame", {
+			Name = "BottomTacticalRail",
+			Position = UDim2.fromOffset(24, h - 5),
+			Size = UDim2.fromOffset(w - 48, 3),
+			BackgroundColor3 = accent,
+			BackgroundTransparency = 0.35,
+			ZIndex = 3,
+			Parent = panel,
+		}, { Kit.round() })
+	end
 end
 
 ------------------------------------------------------------------------------
@@ -380,7 +557,8 @@ end
 function Kit.button(parent: Instance, theme: any, text: string, color: Color3, r: { number }, onClick: (() -> ())?, opts: { [string]: any }?): TextButton
 	local o = opts or {}
 	local depth = math.min(theme.bevelDepth or 4, math.floor(r[4] / 8))
-	local radius = math.min(theme.cardRadius, math.floor(r[4] / 3))
+	local radius = math.min(theme.buttonRadius or theme.cardRadius, math.floor(r[4] / 2))
+	local gradRot = theme.buttonGradientRot or 90
 	local pos, size = rectProps(r)
 	local btn = make("TextButton", {
 		Name = o.name or "Button",
@@ -398,7 +576,7 @@ function Kit.button(parent: Instance, theme: any, text: string, color: Color3, r
 		BackgroundColor3 = darker(color, 0.5),
 		ZIndex = 7,
 		Parent = btn,
-	}, { Kit.corner(radius), Kit.stroke(theme.strokeDark, 1.6, 0, true) })
+	}, { Kit.corner(radius), Kit.stroke(theme.strokeDark, if (theme.strokeThickness or 2) >= 3 then 2.4 else 1.6, 0, true) })
 	local face = make("Frame", {
 		Name = "Face",
 		Size = UDim2.new(1, 0, 1, -depth),
@@ -408,7 +586,10 @@ function Kit.button(parent: Instance, theme: any, text: string, color: Color3, r
 	}, {
 		Kit.corner(radius),
 		Kit.stroke(lighter(color, 0.4), 1.2, 0.1, true),
-		Kit.vgradient(lighter(WHITE, 0), rgb(205, 205, 205)),
+		make("UIGradient", {
+			Color = ColorSequence.new(WHITE, rgb(198, 198, 206)),
+			Rotation = gradRot,
+		}),
 	})
 	make("Frame", {
 		Name = "Gloss",
@@ -512,46 +693,36 @@ function Kit.shell(parent: Instance, theme: any, accentKey: string, title: strin
 		Parent = shell,
 	}, {
 		Kit.corner(theme.cornerRadius),
-		Kit.stroke(lighter(accent, 0.15), 2.5, 0, true),
+		Kit.stroke(lighter(accent, 0.12), theme.strokeThickness or 2.5, 0, true),
 		Kit.vgradient(WHITE, rgb(190, 190, 198)),
 	})
-	Kit.bokeh(panel, theme, W, H, 22)
-	make("Frame", {
-		Name = "TopAccentLine",
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(1, 0, 0, 4),
-		BackgroundColor3 = accent,
-		ZIndex = 3,
-		Parent = panel,
-	}, { Kit.hgradient(WHITE, WHITE, 0, 0.85) })
+	Kit.backdrop(panel, theme, W, H)
+	Kit.frameTrim(panel, theme, accent, W, H)
 
-	-- Header ribbon (Ref 01/04/09/19/22): image-generated plaque, tinted per page
-	-- through ImageColor3, with an untinted rim/sparkle overlay and the title on top.
+	-- Unique per-template image-generated top-left header plaque (full color, never a single tinted ribbon)
 	local R = Kit.RIBBON
-	local ribbonW = math.max(R.w, math.floor(#title * R.charW + R.w * (1 - R.textW)))
-	local ribbon = Kit.imagePiece(shell, theme, "ImageLabel", "header_ribbon", { R.x, R.y, ribbonW, R.h }, {
+	local safe = theme.plaqueSafe or { x = R.textX, y = R.textY, w = R.textW, h = R.textH }
+	local ribbonW = math.max(R.w, math.floor(#title * R.charW + R.w * (1 - safe.w)))
+	local plaqueKey = theme.headerPlaque or "t1_header_plaque"
+	local ribbon = Kit.imagePiece(shell, theme, "ImageLabel", plaqueKey, { R.x, R.y, ribbonW, R.h }, {
 		Name = "HeaderRibbon",
-		ImageColor3 = accent,
+		ImageColor3 = WHITE,
 		ZIndex = 20,
 	})
 	Kit.allowOverflow(ribbon)
-	local rim = Kit.imagePiece(shell, theme, "ImageLabel", "header_ribbon_rim", { R.x, R.y, ribbonW, R.h }, {
-		Name = "HeaderRibbonRim",
-		ZIndex = 21,
-	})
-	Kit.allowOverflow(rim)
 	local titleLabel = Kit.label(shell, theme, title, {
-		R.x + math.floor(ribbonW * R.textX),
-		R.y + math.floor(R.h * R.textY),
-		math.floor(ribbonW * R.textW),
-		math.floor(R.h * R.textH),
+		R.x + math.floor(ribbonW * safe.x),
+		R.y + math.floor(R.h * safe.y),
+		math.floor(ribbonW * safe.w),
+		math.floor(R.h * safe.h),
 	}, { size = R.textSize, z = 22, name = "Title", stroke = 2.6 })
 	Kit.allowOverflow(titleLabel)
 
-	-- Close: "<" chevron + image-generated red diamond badge (Ref 01/04)
-	local chevron = Kit.label(shell, theme, "<", { W - 86, -16, 26, 44 }, { size = 30, x = "Center", z = 20, name = "CloseChevron", stroke = 2.6 })
+	-- Unique per-template image-generated close badge paired with "<" chevron
+	local chevron = Kit.label(shell, theme, "<", { W - 92, -16, 26, 44 }, { size = 30, x = "Center", z = 20, name = "CloseChevron", stroke = 2.6 })
 	Kit.allowOverflow(chevron)
-	local close = Kit.imagePiece(shell, theme, "ImageButton", "close_badge", { W - 62, -22, 56, 56 }, {
+	local closeKey = theme.closeBadge or "t1_close_badge"
+	local close = Kit.imagePiece(shell, theme, "ImageButton", closeKey, { W - 66, -24, 60, 60 }, {
 		Name = "CloseBadge",
 		ZIndex = 21,
 	})
@@ -683,7 +854,8 @@ function Kit.tabs(parent: Instance, theme: any, r: { number }, items: { any }, a
 			lbl.TextXAlignment = Enum.TextXAlignment.Left
 			lbl.Position = UDim2.fromOffset(12, 0)
 			lbl.Size = UDim2.new(1, -70, 1, 0)
-			Kit.label(face, theme, it.count, { cell[3] - 66, 0, 56, cell[4] - 4 }, { size = 13, x = "Right", z = 10, name = "Count" })
+			local depth = math.min(theme.bevelDepth or 4, math.floor(cell[4] / 8))
+			Kit.label(face, theme, it.count, { cell[3] - 66, 0, 56, cell[4] - depth }, { size = 13, x = "Right", z = 10, name = "Count" })
 		end
 	end
 	return holder

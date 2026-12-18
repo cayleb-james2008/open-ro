@@ -48,16 +48,24 @@ function fill.hero(zone, ctx)
 	local withActions = ctx.variant == "withActions"
 
 	if w > h * 2.5 then
-		-- horizontal season banner (L3: 964x180, L5: 964x112)
+		-- horizontal season banner (L2: 964x136, L5: 964x112)
 		local vpW = math.min(180, h + 40)
 		Kit.viewport(p, theme, "unit", { 12, 8, vpW, h - 16 }, col, { mount = cb.mountViewport, payload = d })
 		Kit.label(p, theme, d.heroName, { vpW + 24, 14, 340, 30 }, { size = 24 })
 		Kit.label(p, theme, d.season, { vpW + 24, 46, 340, 22 }, { size = 14, color = theme.textMuted })
-		if h >= 150 then
-			Kit.pill(p, theme, "Exclusive " .. d.heroRarity, col, { vpW + 24, 78, 160, 26 }, { size = 13 })
+		if h >= 120 then
+			Kit.pill(p, theme, "Exclusive " .. d.heroRarity, col, { vpW + 24, h - 38, 160, 24 }, { size = 13 })
 		end
 		Kit.button(p, theme, "Unlock Premium", theme.buttons.cta, { w - 350, math.floor((h - 48) / 2), 184, 48 }, call(cb, "onBuyPremium"), { textSize = 16, name = "BuyPremium" })
 		Kit.button(p, theme, if withActions then "Claim All" else "Gift", if withActions then theme.buttons.primary else theme.buttons.accent, { w - 154, math.floor((h - 48) / 2), 140, 48 }, call(cb, if withActions then "onClaimAll" else "onGift"), { textSize = 16, name = "Secondary" })
+	elseif w > h * 1.2 then
+		-- L3 medium split hero card (460 x 290)
+		Kit.viewport(p, theme, "unit", { 12, 12, 196, h - 24 }, col, { mount = cb.mountViewport, payload = d })
+		Kit.pill(p, theme, "Exclusive " .. d.heroRarity, col, { 220, 16, 160, 26 }, { size = 13 })
+		Kit.label(p, theme, d.heroName, { 220, 50, w - 234, 30 }, { size = 22 })
+		Kit.label(p, theme, d.season, { 220, 84, w - 234, 34 }, { size = 13, color = theme.textMuted, wrap = true })
+		Kit.button(p, theme, "Unlock Premium", theme.buttons.cta, { 220, h - 112, w - 234, 44 }, call(cb, "onBuyPremium"), { textSize = 16, name = "BuyPremium" })
+		Kit.button(p, theme, "Gift Pass", theme.buttons.accent, { 220, h - 58, w - 234, 42 }, call(cb, "onGift"), { textSize = 16, name = "Gift" })
 	else
 		-- tall hero showcase (L1: 320x516, L2: 312x516)
 		Kit.pill(p, theme, d.season, theme.insetBg, { 12, 12, w - 24, 26 }, { size = 13 })
@@ -84,11 +92,14 @@ function fill.level(zone, ctx)
 	local accent = Kit.accent(theme, "evolve")
 	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { fill = "inset", name = "PassLevel" })
 	if h >= 140 then
-		-- L4 tall badge box (300x200)
-		Kit.art(p, theme, "trophy", { math.floor((w - 72) / 2), 14, 72, 72 }, accent)
-		Kit.label(p, theme, `Pass Level {d.level}/{d.maxLevel}`, { 12, 92, w - 24, 28 }, { size = 20, x = "Center" })
-		Kit.progress(p, theme, { 14, 132, w - 28, 22 }, d.xpFrac, theme.buttons.cta, d.xpText, { textSize = 12, segments = 5 })
-		Kit.label(p, theme, d.season, { 12, h - 32, w - 24, 20 }, { size = 12, color = theme.textMuted, x = "Center" })
+		-- L2 (310x148) / L4 (300x200)
+		local compact = h < 170
+		if not compact then
+			Kit.art(p, theme, "trophy", { math.floor((w - 72) / 2), 14, 72, 72 }, accent)
+		end
+		Kit.label(p, theme, `Pass Level {d.level}/{d.maxLevel}`, { 12, if compact then 18 else 92, w - 24, 28 }, { size = 20, x = "Center" })
+		Kit.progress(p, theme, { 14, if compact then 58 else 132, w - 28, 24 }, d.xpFrac, theme.buttons.cta, d.xpText, { textSize = 12, segments = 5 })
+		Kit.label(p, theme, d.season, { 12, h - 34, w - 24, 20 }, { size = 12, color = theme.textMuted, x = "Center" })
 	else
 		Kit.pill(p, theme, `LV {d.level}`, accent, { 12, math.floor((h - 36) / 2), 78, 36 }, { size = 17 })
 		Kit.label(p, theme, `PASS LEVEL  ·  {d.level} / {d.maxLevel}`, { 100, 6, w - 120, 20 }, { size = 13, color = theme.textMuted })
@@ -172,7 +183,15 @@ end
 function fill.actions(zone, ctx)
 	local theme, d, cb = ctx.theme, ctx.data, ctx.cb
 	local w, h = ctx.w, ctx.h
-	if h > w then
+	if h >= 160 and w >= 280 then
+		-- L2 (310x168) / L3 (492x178) pass controls card
+		local p = Kit.panel(zone, theme, { 0, 0, w, h }, { name = "PassControls" })
+		Kit.section(p, theme, "Tier Boost & Rewards", { 12, 10, w - 24, 26 })
+		local bw = math.floor((w - 34) / 2)
+		Kit.button(p, theme, "+1 Level", theme.buttons.secondary, { 12, 46, bw, 44 }, call(cb, "onBuyLevels"), { textSize = 15, name = "Plus1" })
+		Kit.button(p, theme, "+10 Levels", theme.buttons.accent, { 22 + bw, 46, bw, 44 }, call(cb, "onBuyLevels"), { textSize = 15, name = "Plus10" })
+		Kit.button(p, theme, "Claim All", theme.buttons.primary, { 12, h - 58, w - 24, 46 }, call(cb, "onClaimAll"), { textSize = 18, name = "ClaimAll" })
+	elseif h > w then
 		-- L4 left column (300 x 304)
 		local p = Kit.panel(zone, theme, { 0, 0, w, h }, { name = "PassActions" })
 		Kit.section(p, theme, "Pass Actions", { 12, 10, w - 24, 26 })

@@ -63,6 +63,31 @@ function Family.define(mode: any)
 		local w, h = ctx.w, ctx.h
 		local col = Kit.rarity(theme, e.rarity)
 		local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = col, glow = true, name = "Inspector" })
+		if w > h * 2.2 then
+			-- L2 wide top hero spotlight banner (964 x 196)
+			local art = h - 24
+			Kit.itemTile(p, theme, { art = e.art, rarity = e.rarity }, { 12, 12, art, art }, { showName = false, name = "Preview" })
+			local x = art + 26
+			local btnColW = 216
+			local midW = w - x - btnColW - 28
+			Kit.label(p, theme, e.name, { x, 12, midW - 110, 30 }, { size = 24, name = "EntryName" })
+			Kit.pill(p, theme, e.rarity, col, { x + midW - 102, 14, 102, 26 }, { size = 13, name = "Rarity" })
+			local stats = mode.stats(e)
+			local gap = 8
+			local sw = math.floor((midW - (#stats - 1) * gap) / #stats)
+			for i, st in stats do
+				Kit.statRow(p, theme, { x + (i - 1) * (sw + gap), 54, sw, 52 }, st)
+			end
+			local note = mode.note and mode.note(e)
+			if note then
+				Kit.label(p, theme, note, { x, h - 42, midW, 28 }, { size = 13, font = "medium", color = theme.textMuted, name = "Note" })
+			end
+			local bx = w - btnColW - 14
+			Kit.button(p, theme, mode.primary.text, colorOf(theme, mode.primary.color), { bx, 18, btnColW, 46 }, call(cb, mode.primary.callback, e), { textSize = 18, name = "Primary" })
+			Kit.button(p, theme, mode.secondary.text, colorOf(theme, mode.secondary.color), { bx, 74, btnColW, 42 }, call(cb, mode.secondary.callback, e), { textSize = 16, name = "Secondary" })
+			Kit.button(p, theme, mode.danger.text, theme.buttons.danger, { bx, h - 56, btnColW, 44 }, call(cb, mode.danger.callback, e), { textSize = 17, name = "Danger" })
+			return
+		end
 		Kit.label(p, theme, e.name, { 12, 10, w - 24, 28 }, { size = 20, name = "EntryName" })
 		Kit.label(p, theme, e.rarity .. (if e.level then "  ·  " .. e.level else ""), { 12, 38, w - 24, 20 }, { size = 14, color = col, name = "Rarity" })
 		local art = math.min(w - 24, math.floor(h * 0.36))
@@ -88,6 +113,20 @@ function Family.define(mode: any)
 	function fill.toolbar(zone, ctx)
 		local theme, d, cb = ctx.theme, ctx.data, ctx.cb
 		local w, h = ctx.w, ctx.h
+		if h > w then
+			-- L2 vertical filter & search control rail (220 x 308)
+			local p = Kit.panel(zone, theme, { 0, 0, w, h }, { name = "FilterRail" })
+			Kit.section(p, theme, "Controls", { 12, 8, w - 24, 26 })
+			Kit.searchBox(p, theme, { 10, 40, w - 20, 40 }, "Search...", cb.onSearch)
+			local y = 90
+			for i, t in mode.toolbar do
+				Kit.button(p, theme, t.text, colorOf(theme, t.color), { 10, y, w - 20, 42 }, call(cb, t.callback), { textSize = 15, name = "Tool" .. i })
+				y += 50
+			end
+			local full = d.capacityFull == true
+			Kit.pill(p, theme, d.capacity, if full then theme.buttons.danger else theme.insetBg, { 10, h - 46, w - 20, 36 }, { size = 15, strokeColor = if full then theme.buttons.danger else theme.strokeHairline, name = "Capacity" })
+			return
+		end
 		local capW = 104
 		local bw, gap = 118, 8
 		local n = math.min(#mode.toolbar, math.max(0, math.floor((w - capW - 180 - gap) / (bw + gap))))

@@ -47,16 +47,18 @@ function fill.trainer(zone, ctx)
 	local theme, d, cb = ctx.theme, ctx.data, ctx.cb
 	local w, h = ctx.w, ctx.h
 	if w > h * 2 then
-		-- L4 top trainer strip (964 x 170)
+		-- L2 wide bottom trainer bar (964 x 134)
 		local accent = Kit.accent(theme, "upgrades")
 		local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = accent, glow = true, clip = true, name = "TrainerBanner" })
-		Kit.viewport(p, theme, "avatar", { 10, 8, 160, h - 16 }, accent, { name = "TrainerViewport", mount = cb.mountViewport, payload = d.trainer })
-		Kit.label(p, theme, d.trainer.name, { 184, 14, 240, 30 }, { size = 24, name = "TrainerName" })
-		Kit.speech(p, theme, d.trainer.line, { 184, 52, 230, 52 })
-		Kit.progress(p, theme, { 184, h - 38, 360, 22 }, d.trainer.restockFrac, accent, `Mastery · {d.trainer.restock}`, { textSize = 13 })
-		Kit.wallet(p, theme, { w - 370, 18, 354, 42 }, { { art = "coin", value = d.trainer.owned }, { art = "star", value = "27/55 Lv" } })
-		Kit.button(p, theme, "Switch Trainer", theme.buttons.cta, { w - 370, h - 62, 170, 44 }, call(cb, "onSwitchNpc"), { textSize = 15, name = "Switch" })
-		Kit.button(p, theme, "Buy Best", theme.buttons.primary, { w - 190, h - 62, 174, 44 }, call(cb, "onBuyBest"), { textSize = 16, name = "BuyBest" })
+		local av = h - 16
+		Kit.viewport(p, theme, "avatar", { 12, 8, av, av }, accent, { name = "TrainerViewport", mount = cb.mountViewport, payload = d.trainer })
+		local x = av + 24
+		Kit.label(p, theme, d.trainer.name, { x, 10, 180, 28 }, { size = 22, name = "TrainerName" })
+		Kit.speech(p, theme, d.trainer.line, { x, 42, 220, 44 })
+		Kit.progress(p, theme, { x, h - 32, 340, 20 }, d.trainer.restockFrac, accent, `Total Boost · {d.trainer.restock}`, { textSize = 12 })
+		Kit.wallet(p, theme, { w - 370, 12, 354, 40 }, { { art = "coin", value = d.trainer.owned }, { art = "star", value = "27/55 Lv" } })
+		Kit.button(p, theme, "Switch Trainer", theme.buttons.cta, { w - 370, h - 54, 170, 42 }, call(cb, "onSwitchNpc"), { textSize = 15, name = "Switch" })
+		Kit.button(p, theme, "Buy Best", theme.buttons.primary, { w - 190, h - 54, 174, 42 }, call(cb, "onBuyBest"), { textSize = 16, name = "BuyBest" })
 	else
 		Kit.npcStage(zone, theme, { 0, 0, w, h }, d.trainer, cb)
 	end

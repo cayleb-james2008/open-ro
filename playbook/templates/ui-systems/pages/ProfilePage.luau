@@ -66,6 +66,23 @@ function fill.banner(zone, ctx)
 		Kit.pill(p, theme, d.titleTag, theme.buttons.cta, { x + 330, 14, 160, 28 }, { size = 14 })
 		Kit.label(p, theme, d.status, { x, 48, w - x - 20, 22 }, { size = 14, color = theme.textMuted })
 		Kit.progress(p, theme, { x, h - 38, w - x - 20, 22 }, d.xpFrac, accent, `Level {d.level}  ·  {d.xpText}`, { textSize = 13 })
+	elseif w > h * 1.5 then
+		-- L5 compact split avatar card (460 x 210)
+		local av = h - 24
+		Kit.viewport(p, theme, "avatar", { 12, 12, av, av }, accent, { mount = cb.mountViewport, payload = d })
+		local x = av + 22
+		local tw = w - x - 12
+		Kit.label(p, theme, d.playerName, { x, 10, tw, 26 }, { size = 20 })
+		Kit.pill(p, theme, d.titleTag, theme.buttons.cta, { x, 40, math.min(tw, 150), 22 }, { size = 12 })
+		Kit.progress(p, theme, { x, 70, tw, 18 }, d.xpFrac, accent, `Lv {d.level}`, { textSize = 12 })
+		if withActions then
+			local bw = math.floor((tw - 8) / 2)
+			for i, a in d.actions do
+				local col = (i - 1) % 2
+				local row = (i - 1) // 2
+				Kit.button(p, theme, a.text, theme.buttons[a.color] or theme.buttons.secondary, { x + col * (bw + 8), h - 86 + row * 40, bw, 34 }, call(cb, a.cb), { textSize = 13, name = "Act" .. i })
+			end
+		end
 	else
 		-- tall avatar card / podium (L2: 320x516, L3: 380x516, L5: 360x354)
 		Kit.pill(p, theme, d.titleTag, theme.buttons.cta, { math.floor((w - 170) / 2), 12, 170, 26 }, { size = 13 })
@@ -123,8 +140,8 @@ function fill.stats(zone, ctx)
 			Kit.label(card, theme, s.label, { 76, 22, cw - 86, 22 }, { size = 14, color = theme.textMuted })
 			Kit.label(card, theme, s.value, { 76, 48, cw - 86, 32 }, { size = 24, color = col })
 		end
-	elseif w >= 540 then
-		-- L2 2x2 stat grid (632 x 250)
+	elseif w >= 460 then
+		-- L2 (632x250) / L5 (492x210) 2x2 stat grid
 		Kit.section(p, theme, "Lifetime Stats", { 12, 8, w - 24, 26 })
 		local gap = 10
 		local cw = math.floor((w - 24 - gap) / 2)

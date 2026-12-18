@@ -2,8 +2,8 @@
 
 **Owner directives (2026-12-17):**
 - Reference ALL 29 screenshots in this folder as the **default layout complexity and visual polish bar** for Open-Ro games and all future UI screens.
-- Build **5 structurally distinct layout iterations (`L1..L5`)** × **4 visual themes** per page in `playbook/templates/ui-systems/` (`LayoutCatalog.luau` + `TemplateKit.luau` + all 16 `pages/*.luau` including dedicated `SellPage.luau`) so Open-Ro games never reuse identical layouts: `L1` maps to **Snipe For Packs** (`ObsidianNeonSlash`) and `L2` maps to **Untitled Anime Card Game** (mirrored showcase/inspector orientation).
-- Keep clean panels, borders, tabs, grids, and meters as native Roblox `GuiObject` chrome, while **image-generating detailed icons and unique decorative UI flourishes** (blank top-left angled header ribbon plaque + red diamond `X` close badge in `playbook/templates/ui-systems/assets/`) — never SVG/procedurally drawn icons.
+- Build **5 genuinely distinct visual style templates (`T1..T5`)** × **5 non-mirrored structural layout iterations (`L1..L5`)** per page in `playbook/templates/ui-systems/` (`LayoutCatalog.luau` + `TemplateKit.luau` + `themes/T1..T5*.luau` + all 16 `pages/*.luau` including dedicated `SellPage.luau`) — never same-layout color swaps and never left/right mirror copies: `T1_TacticalSniperCrest` + `L1` maps to **Snipe For Packs** (custom tactical crosshair top-left plaque) and `T2_ImperialForgeCrest` + `L2` maps to **Untitled Anime Card Game** (custom imperial gold-wing plaque).
+- Keep clean panels, borders, tabs, grids, and meters as native Roblox `GuiObject` chrome, while **image-generating detailed icons and unique per-template decorative UI flourishes** (5 distinct blank top-left header plaques `t1..t5_header_plaque.png` + 5 distinct close badges `t1..t5_close_badge.png` in `playbook/templates/ui-systems/assets/ui/`) — never one shared tinted ribbon and never SVG/procedurally drawn icons.
 
 ## Screen Catalog
 | # | File | Screen / Pattern | Key Structural & Visual Traits |

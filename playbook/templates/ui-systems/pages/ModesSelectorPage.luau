@@ -135,6 +135,16 @@ function fill.boss(zone, ctx)
 	local col = Kit.rarity(theme, d.boss.rarity)
 	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = col, glow = true, clip = true, name = "BossShowcase" })
 	local withBegin = ctx.variant == "withBegin"
+	if w > h * 2.5 then
+		-- L2 wide top boss encounter banner (964 x 196)
+		Kit.viewport(p, theme, d.boss.art, { 14, 10, 180, h - 20 }, col, { mount = cb.mountViewport, payload = d.boss })
+		Kit.pill(p, theme, d.boss.title, col, { 210, 18, 130, 26 }, { size = 13 })
+		Kit.label(p, theme, d.boss.name, { 210, 50, 420, 34 }, { size = 28 })
+		Kit.label(p, theme, d.boss.rarity .. " Encounter · Modifiers: +25% Boss HP · 2x Drops", { 210, 92, 460, 26 }, { size = 14, color = theme.textMuted })
+		Kit.tabs(p, theme, { 210, h - 56, 260, 42 }, { "Normal", "Nightmare" }, d.difficulty, { onSelect = cb.onDifficulty, textSize = 14 })
+		Kit.button(p, theme, "Begin", theme.buttons.primary, { w - 230, math.floor((h - 64) / 2), 210, 64 }, call(cb, "onBegin"), { textSize = 24, name = "Begin" })
+		return
+	end
 	Kit.pill(p, theme, if withBegin then d.boss.title else d.floor, col, { 12, 12, 130, 26 }, { size = 14 })
 	local btnRoom = if withBegin then 68 else 14
 	local vpH = math.max(96, h - 46 - 56 - btnRoom)

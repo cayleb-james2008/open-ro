@@ -1,14 +1,14 @@
 --!nocheck
 --[[ verify_templates.luau — deterministic check of every ui-systems template.
 
-     lune run verify_templates.luau                 build + check all pages (16 x 5 layouts x 4 themes)
-     lune run verify_templates.luau -- --previews   also render the contact sheets into previews/
+     lune run verify_templates.luau                 build + check all pages (16 x 5 layouts x 5 styles = 400 builds)
+     lune run verify_templates.luau -- --previews   also render the 5x contact sheets into previews/
      flags: --no-textfit  skip the font-measured text-fit pass (needs python3 + Pillow)
             --out DIR     JSON export dir (default ~/Work/scratch/ui-systems-preview/json)
             --only PAGE   limit to one page key
 
      Checks (exit 1 on any failure):
-       builds      every page x layout x theme builds with 0 errors
+       builds      every page x layout x style builds with 0 errors
        text        every text element TextSize >= 12, no default "Label"/"Button" text
        boxes       every visible GuiObject has a positive width and height
        chrome      BorderSizePixel 0, no default grey fill, Rotation 0
@@ -16,10 +16,12 @@
                    (1.04 hover, 0.95 press, 1 rest); every button has an Activated handler
        zones       zones sit inside the body and never overlap each other
        contain     children stay inside their parent unless marked AllowOverflow
-                   (scrolling content may run past the fold on its scroll axis)
-       distinct    L1..L5 of a page differ in pane geometry (mean 1-IoU >= 0.30,
-                   L1 vs L2 >= 0.45, L1/L2 anchors on opposite halves)
-       themes      geometry is identical across themes, colours are not
+       distinct    L1..L5 of every page differ in pane geometry (labeled 1-IoU >= 0.30,
+                   L1-L2 >= 0.45) AND zero mirror-only pairs (unlabeled horizontal-mirror
+                   partition distance >= 0.28 for every pair Li vs Lj)
+       styles      T1..T5 each own a unique headerPlaque, closeBadge, backdropKind,
+                   frameTrim, cornerRadius, and panelBg; all 10 PNGs exist with 5 distinct
+                   SHA-256 hashes & distinct silhouettes (not one tinted ribbon)
        textfit     (python) every string fits its box with the real fonts ]]
 
 local fs = require("@lune/fs")
@@ -41,15 +43,22 @@ end
 
 local OUT = opt("--out") or (process.env.HOME .. "/Work/scratch/ui-systems-preview/json")
 local ONLY = opt("--only")
-local THEMES = { "ObsidianNeonSlash", "RoyalEmberGuild", "CyberPrismHUD", "SakuraArcadePop" }
+local THEMES = {
+	"T1_TacticalSniperCrest",
+	"T2_ImperialForgeCrest",
+	"T3_CyberHoloBracket",
+	"T4_ArcadeCelTag",
+	"T5_ArcaneRelicBanner",
+}
 local MIN_TEXT = 12
 local DISTINCT_MIN = 0.30
 local L1L2_MIN = 0.45
+local MIRROR_MIN = 0.28
 
 Shim.mount(HERE)
 local Catalog = Shim.requireAt(HERE, "LayoutCatalog")
 local Kit = Shim.requireAt(HERE, "TemplateKit")
-local Instance, UDim2, Vector2 = Shim.Instance, Shim.UDim2, Shim.Vector2
+local Instance, UDim2 = Shim.Instance, Shim.UDim2
 
 local pageKeys = {}
 for key in Catalog.PAGES do
@@ -121,16 +130,110 @@ local function zoneDistance(za, zb)
 	return total / #keys
 end
 
+--- Unlabeled symmetric box-partition distance after horizontally mirroring `zb`.
+--- Catches left/right mirror copies even if zone keys differ.
+local function mirrorPartitionDistance(za, zb)
+	local aList, bList = {}, {}
+	for _, r in za do
+		table.insert(aList, r)
+	end
+	for _, r in zb do
+		table.insert(bList, { 1 - r[1] - r[3], r[2], r[3], r[4] })
+	end
+	local function avgBest(src, dst)
+		local sum = 0
+		for _, r in src do
+			local best = 0
+			for _, q in dst do
+				best = math.max(best, iou(r, q))
+			end
+			sum += (1 - best)
+		end
+		return sum / math.max(1, #src)
+	end
+	return (avgBest(aList, bList) + avgBest(bList, aList)) / 2
+end
+
 local function canvasFor(layout)
 	local W, H = Catalog.shellSize(layout)
-	return W + 100, H + 110
+	return W + 100, H + 116
 end
 
 local GREY = Shim.Color3.fromRGB(163, 162, 165)
 local MOTION_OK = { [1] = true, [Kit.MOTION.hover] = true, [Kit.MOTION.press] = true }
 
+-- Verify all 5 visual styles are genuinely distinct (never color swaps)
+local seenProp = { headerPlaque = {}, closeBadge = {}, backdropKind = {}, frameTrim = {}, cornerRadius = {}, panelBg = {} }
+local loadedThemes = {}
+for _, themeId in THEMES do
+	local th = Shim.requireAt(HERE, "themes/" .. themeId)
+	loadedThemes[themeId] = th
+	local vals = {
+		headerPlaque = th.headerPlaque,
+		closeBadge = th.closeBadge,
+		backdropKind = th.backdropKind,
+		frameTrim = th.frameTrim,
+		cornerRadius = tostring(th.cornerRadius),
+		panelBg = th.panelBg:ToHex(),
+	}
+	for prop, val in vals do
+		if not val then
+			fail("styles", `{themeId} missing required distinct property {prop}`)
+		elseif seenProp[prop][val] then
+			fail("styles", `{themeId} shares {prop}={val} with {seenProp[prop][val]}`)
+		else
+			seenProp[prop][val] = themeId
+		end
+	end
+end
+
+-- Check all 5 plaques + 5 close badges exist on disk with 5 unique SHA-256 hashes & silhouettes
+local assetCheck = process.exec("python3", {
+	"-c",
+	[[
+import hashlib, os, sys
+import numpy as np
+from PIL import Image
+root = sys.argv[1]
+for group, prefix in (("plaques", "header_plaque"), ("badges", "close_badge")):
+    hashes, masks = {}, {}
+    for i in range(1, 6):
+        path = os.path.join(root, "assets", "ui", f"t{i}_{prefix}.png")
+        if not os.path.isfile(path):
+            print(f"MISSING {path}"); sys.exit(2)
+        h = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        if h in hashes:
+            print(f"DUPLICATE_SHA {path} == {hashes[h]}"); sys.exit(2)
+        hashes[h] = path
+        im = Image.open(path).convert("RGBA")
+        a = np.asarray(im.getchannel("A"))
+        if int(a.min()) > 16 or int(a.max()) < 200:
+            print(f"NO_TRANSPARENCY {path} alpha=({int(a.min())},{int(a.max())})"); sys.exit(2)
+        masks[i] = (np.asarray(im.resize((96, 48), Image.BILINEAR).getchannel("A")) > 64)
+    # check pairwise pixel correlation isn't near-identical (catches recolored clones of one template)
+    vecs = {}
+    for i in range(1, 6):
+        im = Image.open(os.path.join(root, "assets", "ui", f"t{i}_{prefix}.png")).convert("RGBA").resize((96, 48), Image.BILINEAR)
+        arr = np.asarray(im, dtype=np.float32)
+        luma = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]) * (arr[..., 3] / 255.0)
+        v = luma.ravel()
+        v = v - v.mean()
+        n = float(np.linalg.norm(v))
+        vecs[i] = v / n if n > 1e-6 else v
+    for i in range(1, 6):
+        for j in range(i + 1, 6):
+            corr = float(np.dot(vecs[i], vecs[j]))
+            if corr > 0.90:
+                print(f"CLONED_ART {group} t{i} vs t{j} luma_corr={corr:.3f}"); sys.exit(2)
+print("UI_ASSETS_OK: 5 unique plaques + 5 unique close badges verified")
+]],
+	HERE,
+})
+if not assetCheck.ok then
+	fail("styles", "asset uniqueness check failed: " .. (assetCheck.stdout .. " " .. assetCheck.stderr))
+end
+
 local zoneGeometry = {} -- page -> slot -> theme -> {key -> normalized rect}
-local panelColor = {} -- page -> slot -> theme -> hex
 local exported = {}
 
 if not flag("--no-export") then
@@ -141,9 +244,8 @@ local t0 = os.clock()
 for _, pageKey in pageKeys do
 	local builder = Shim.requireAt(HERE, "pages/" .. pageKey)
 	zoneGeometry[pageKey] = {}
-	panelColor[pageKey] = {}
 	for _, themeId in THEMES do
-		local theme = Shim.requireAt(HERE, "themes/" .. themeId)
+		local theme = loadedThemes[themeId]
 		for _, slot in Catalog.SLOTS do
 			local layout = Catalog.resolve(pageKey, slot)
 			local tag = `{pageKey}/{layout.id}/{themeId}`
@@ -293,14 +395,10 @@ for _, pageKey in pageKeys do
 			end
 			zoneGeometry[pageKey][slot] = zoneGeometry[pageKey][slot] or {}
 			zoneGeometry[pageKey][slot][themeId] = zrects
-			panelColor[pageKey][slot] = panelColor[pageKey][slot] or {}
-			local panel = shell:FindFirstChild("Panel")
-			panelColor[pageKey][slot][themeId] = panel.BackgroundColor3:ToHex()
 
 			-- export for the renderer / text-fit check
 			if not flag("--no-export") then
-				local theme2 = theme
-				local bd = theme2.panelBg:Lerp(theme2.bokehColor, 0.12)
+				local bd = theme.panelBg:Lerp(theme.bokehColor, 0.14)
 				local doc = {
 					page = pageKey,
 					layout = layout.id,
@@ -317,7 +415,7 @@ for _, pageKey in pageKeys do
 	end
 end
 
--- distinctness + theme invariance
+-- distinctness + anti-mirror + theme invariance
 local distinctReport = {}
 for _, pageKey in pageKeys do
 	local geo = zoneGeometry[pageKey]
@@ -326,6 +424,7 @@ for _, pageKey in pageKeys do
 		base[slot] = geo[slot] and geo[slot][THEMES[1]]
 	end
 	local minD, minPair = math.huge, ""
+	local minM, minMPair = math.huge, ""
 	for i = 1, 5 do
 		for j = i + 1, 5 do
 			local a, b = base[Catalog.SLOTS[i]], base[Catalog.SLOTS[j]]
@@ -337,6 +436,13 @@ for _, pageKey in pageKeys do
 				if d < DISTINCT_MIN then
 					fail("distinct", string.format("%s %s vs %s geometry distance %.2f < %.2f", pageKey, Catalog.SLOTS[i], Catalog.SLOTS[j], d, DISTINCT_MIN))
 				end
+				local md = mirrorPartitionDistance(a, b)
+				if md < minM then
+					minM, minMPair = md, `{Catalog.SLOTS[i]}-{Catalog.SLOTS[j]}`
+				end
+				if md < MIRROR_MIN then
+					fail("mirror", string.format("%s %s vs %s is too close to a horizontal mirror (mirror dist %.2f < %.2f)", pageKey, Catalog.SLOTS[i], Catalog.SLOTS[j], md, MIRROR_MIN))
+				end
 			end
 		end
 	end
@@ -345,35 +451,15 @@ for _, pageKey in pageKeys do
 		if d12 < L1L2_MIN then
 			fail("distinct", string.format("%s L1 (Snipe For Packs) vs L2 (UACG) distance %.2f < %.2f", pageKey, d12, L1L2_MIN))
 		end
-		local l1, l2 = Catalog.resolve(pageKey, "L1"), Catalog.resolve(pageKey, "L2")
-		local a1, a2 = l1.anchor and base.L1[l1.anchor], l2.anchor and base.L2[l2.anchor]
-		if a1 and a2 then
-			local c1, c2 = a1[1] + a1[3] / 2, a2[1] + a2[3] / 2
-			if math.abs(c1 - 0.5) > 0.08 and math.abs(c2 - 0.5) > 0.08 then
-				if (c1 < 0.5) == (c2 < 0.5) then
-					fail("distinct", string.format("%s L1 anchor %s (x %.2f) and L2 anchor %s (x %.2f) are on the same side", pageKey, l1.anchor, c1, l2.anchor, c2))
-				end
-			elseif d12 < 0.5 then
-				fail("distinct", string.format("%s centred L1/L2 anchors need distance >= 0.50, got %.2f", pageKey, d12))
-			end
-		end
-		table.insert(distinctReport, string.format("  %-18s min pair %s %.2f | L1-L2 %.2f", pageKey, minPair, minD, d12))
+		table.insert(distinctReport, string.format("  %-18s min %s %.2f | mirror %s %.2f | L1-L2 %.2f", pageKey, minPair, minD, minMPair, minM, d12))
 	end
 	for _, slot in Catalog.SLOTS do
 		local g = geo[slot]
 		if g then
 			local ref = serde.encode("json", g[THEMES[1]] or {})
-			local colors = {}
 			for _, themeId in THEMES do
 				if g[themeId] and serde.encode("json", g[themeId]) ~= ref then
-					fail("themes", `{pageKey} {slot}: zone geometry changes with theme {themeId}`)
-				end
-				local c = panelColor[pageKey][slot][themeId]
-				if c then
-					if colors[c] then
-						fail("themes", `{pageKey} {slot}: {themeId} panel colour equals {colors[c]}`)
-					end
-					colors[c] = themeId
+					fail("styles", `{pageKey} {slot}: zone geometry changes with style {themeId}`)
 				end
 			end
 		end
@@ -391,10 +477,13 @@ end
 
 local elapsed = os.clock() - t0
 local expected = #pageKeys * #THEMES * #Catalog.SLOTS
-print(string.format("ui-systems verify: %d pages x %d layouts x %d themes", #pageKeys, #Catalog.SLOTS, #THEMES))
+print(string.format("ui-systems verify: %d pages x %d layouts x %d styles", #pageKeys, #Catalog.SLOTS, #THEMES))
 print(string.format("  builds   %d/%d", counts.builds, expected))
 print(string.format("  nodes    %d GuiObjects, %d text elements, %d buttons, %d zones", counts.nodes, counts.text, counts.buttons, counts.zones))
-print("  distinct (mean 1-IoU of zones, ObsidianNeonSlash):")
+if assetCheck.ok then
+	print("  assets   " .. string.gsub(assetCheck.stdout, "\n$", ""))
+end
+print("  distinct & anti-mirror (mean 1-IoU):")
 for _, line in distinctReport do
 	print(line)
 end
@@ -422,46 +511,73 @@ end
 
 if flag("--previews") then
 	local manifestPath = OUT .. "/manifest.json"
-	local function cell(page, slot, themeId, prefix)
+	local function cell(page, idx, prefix)
+		local slot = Catalog.SLOTS[idx]
+		local themeId = THEMES[idx]
+		local th = loadedThemes[themeId]
 		local layout = Catalog.resolve(page, slot)
-		local game = ""
-		for name, g in Catalog.GAMES do
-			if g.slot == slot then
-				game = name .. " · "
-			end
-		end
 		return {
 			json = `{OUT}/{page}__{slot}__{themeId}.json`,
-			caption = (prefix or "") .. layout.id,
-			sub = game .. layout.ref,
+			caption = `{prefix or ""}{th.slot} {th.name}  +  {layout.id}`,
+			sub = `{th.game} · {th.backdropKind} · {layout.ref}`,
 		}
 	end
-	local function five(page, themeId, prefix)
+	local function fivePaired(page, prefix)
 		local cells = {}
-		for _, slot in Catalog.SLOTS do
-			table.insert(cells, cell(page, slot, themeId, prefix))
+		for i = 1, 5 do
+			table.insert(cells, cell(page, i, prefix))
 		end
 		return cells
 	end
 	local idxUp = {}
-	for _, slot in Catalog.SLOTS do
-		table.insert(idxUp, cell("IndexPage", slot, THEMES[1], "Index · "))
-		table.insert(idxUp, cell("UpgradesPage", slot, THEMES[1], "Upgrades · "))
+	for i = 1, 5 do
+		table.insert(idxUp, cell("IndexPage", i, "Index · "))
+		table.insert(idxUp, cell("UpgradesPage", i, "Upgrades · "))
 	end
-	local themeCells = {}
-	for _, themeId in THEMES do
-		local c = cell("MerchantShopPage", "L1", themeId)
-		c.caption = themeId
-		c.sub = "MerchantShopPage L1_ClassicNpcRight — same layout, theme tokens only"
-		table.insert(themeCells, c)
-	end
+	local showcase = {
+		cell("MerchantShopPage", 1, "Shop · "),
+		cell("EvolvePage", 2, "Craft/Evolve · "),
+		cell("SellPage", 3, "Sell/Inventory · "),
+		cell("QuestsPage", 4, "Quests · "),
+		cell("UpgradesPage", 5, "Upgrades · "),
+	}
 	local manifest = {
 		sheets = {
-			{ file = "shop_layouts_5x.png", title = "Shop — 5 layouts", subtitle = "MerchantShopPage · ObsidianNeonSlash · L1 Snipe For Packs, L2 Untitled Anime Card Game", columns = 2, cells = five("MerchantShopPage", THEMES[1]) },
-			{ file = "craft_evolve_layouts_5x.png", title = "Craft / Evolve — 5 layouts", subtitle = "EvolvePage · ObsidianNeonSlash", columns = 2, cells = five("EvolvePage", THEMES[1]) },
-			{ file = "sell_inventory_layouts_5x.png", title = "Sell / Inventory — 5 layouts", subtitle = "SellPage · same layouts drive UnitsBinderPage and ItemsPage · ObsidianNeonSlash", columns = 2, cells = five("SellPage", THEMES[1]) },
-			{ file = "index_upgrades_layouts_5x.png", title = "Index + Upgrades — 5 layouts each", subtitle = "IndexPage (left) · UpgradesPage (right) · ObsidianNeonSlash", columns = 2, cells = idxUp },
-			{ file = "themes_4x.png", title = "4 themes on one layout", subtitle = "Layouts and themes are independent: 5 x 4 = 20 looks per page", columns = 2, cells = themeCells },
+			{
+				file = "templates_5x_showcase.png",
+				title = "Open-Ro UI Templates — 5 Distinct Styles × 5 Distinct Layouts",
+				subtitle = "Every template pairs its own custom top-left plaque, close badge, backdrop texture, frame geometry, and non-mirrored structural layout",
+				columns = 2,
+				cells = showcase,
+			},
+			{
+				file = "shop_layouts_5x.png",
+				title = "Shop — 5 Styles × 5 Layouts (T1+L1 .. T5+L5)",
+				subtitle = "MerchantShopPage · T1+L1 Snipe For Packs · T2+L2 Untitled Anime Card Game · 5 unique plaques & close badges",
+				columns = 2,
+				cells = fivePaired("MerchantShopPage"),
+			},
+			{
+				file = "craft_evolve_layouts_5x.png",
+				title = "Craft / Evolve — 5 Styles × 5 Layouts (T1+L1 .. T5+L5)",
+				subtitle = "EvolvePage · 5 distinct layouts & custom styles — zero mirror swaps",
+				columns = 2,
+				cells = fivePaired("EvolvePage"),
+			},
+			{
+				file = "sell_inventory_layouts_5x.png",
+				title = "Sell / Inventory — 5 Styles × 5 Layouts (T1+L1 .. T5+L5)",
+				subtitle = "SellPage (shared with UnitsBinderPage & ItemsPage) · 5 non-mirrored structural hierarchies",
+				columns = 2,
+				cells = fivePaired("SellPage"),
+			},
+			{
+				file = "index_upgrades_layouts_5x.png",
+				title = "Index + Upgrades — 5 Styles × 5 Layouts Each (T1+L1 .. T5+L5)",
+				subtitle = "IndexPage (left) · UpgradesPage (right) · 5 unique styles, plaques, and layouts",
+				columns = 2,
+				cells = idxUp,
+			},
 		},
 	}
 	fs.writeFile(manifestPath, serde.encode("json", manifest, true))

@@ -25,8 +25,8 @@ local Catalog = {}
 Catalog.SHELL_PAD = { left = 18, right = 18, top = 46, bottom = 18 }
 Catalog.SLOTS = { "L1", "L2", "L3", "L4", "L5" }
 Catalog.GAMES = {
-	["Snipe For Packs"] = { slot = "L1", theme = "ObsidianNeonSlash" },
-	["Untitled Anime Card Game"] = { slot = "L2", theme = "ObsidianNeonSlash" },
+	["Snipe For Packs"] = { slot = "L1", theme = "T1_TacticalSniperCrest" },
+	["Untitled Anime Card Game"] = { slot = "L2", theme = "T2_ImperialForgeCrest" },
 }
 
 local BODY = { 964, 516 } -- shell 1000 x 580
@@ -117,10 +117,10 @@ local INVENTORY = {
 		z("toolbar", 312, 0, 652, 44),
 		z("grid", 312, 56, 652, 460),
 	}),
-	L("L2", "RightInspectorWideGrid", "Ref 02 grid first, inspector on the right", "detail", {
-		z("toolbar", 0, 0, 640, 44),
-		z("grid", 0, 56, 640, 460),
-		z("detail", 652, 0, 312, 516),
+	L("L2", "TopSpotlightSplit", "Top hero preview banner + vertical filter rail + catalog grid", "detail", {
+		z("detail", 0, 0, 964, 196),
+		z("toolbar", 0, 208, 220, 308),
+		z("grid", 232, 208, 732, 308),
 	}),
 	L("L3", "TopEquipDockGrid", "Equipped dock across the top, grid + inspector", "dock", {
 		z("dock", 0, 0, 964, 128),
@@ -153,11 +153,12 @@ local INDEX = {
 		z("grid", 212, 56, 752, 388),
 		z("footer", 0, 456, 964, 60),
 	}),
-	L("L2", "GridRightInspector", "Ref 28/29 grid + right detail card", "detail", {
-		z("toolbar", 0, 0, 640, 44),
-		z("grid", 0, 56, 640, 460),
-		z("detail", 652, 0, 312, 404),
-		z("footer", 652, 416, 312, 100),
+	L("L2", "TopFilterDetailSplit", "Top rarity bar + split grid and wide 2D/3D detail", "detail", {
+		z("rarities", 0, 0, 964, 46),
+		z("toolbar", 0, 58, 560, 44),
+		z("grid", 0, 114, 560, 402),
+		z("detail", 572, 58, 392, 344),
+		z("footer", 572, 414, 392, 102),
 	}),
 	L("L3", "TopTabsCompletion", "Rarity tabs + completion banner + full grid", "grid", {
 		z("rarities", 0, 0, 964, 48),
@@ -183,9 +184,10 @@ local WIKI = {
 		z("list", 212, 0, 300, 516),
 		z("detail", 524, 0, 440, 516),
 	}),
-	L("L2", "DetailLeftNavRight", "Article first, nav on the right", "nav", {
-		z("detail", 0, 0, 600, 516),
-		z("nav", 612, 0, 352, 516),
+	L("L2", "TopNavSplitCodex", "Top section tabs over topic directory and wide article", "detail", {
+		z("nav", 0, 0, 964, 44),
+		z("list", 0, 56, 360, 460),
+		z("detail", 372, 56, 592, 460),
 	}),
 	L("L3", "TopSearchArticleGrid", "Search bar over topic card grid", "list", {
 		z("search", 0, 0, 964, 48),
@@ -207,23 +209,24 @@ local UPGRADES = {
 		z("rows", 0, 0, 640, 516),
 		z("trainer", 652, 0, 312, 516),
 	}),
-	L("L2", "TrainerLeftCards", "Trainer left, tabbed upgrade cards", "trainer", {
-		z("trainer", 0, 0, 320, 516),
-		z("tabs", 332, 0, 632, 44),
-		z("rows", 332, 56, 632, 460, { variant = "cards" }),
+	L("L2", "TabbedCardsFooterTrainer", "Top category tabs + 3-col upgrade cards + bottom trainer bar", "trainer", {
+		z("tabs", 0, 0, 964, 44),
+		z("rows", 0, 56, 964, 314, { variant = "cards" }),
+		z("trainer", 0, 382, 964, 134),
 	}),
 	L("L3", "SkillTreeLanes", "Summary strip + three upgrade lanes", "rows", {
 		z("summary", 0, 0, 964, 90),
 		z("rows", 0, 102, 964, 414, { variant = "lanes" }),
 	}),
-	L("L4", "TopTrainerStrip", "Trainer banner over a card grid", "trainer", {
-		z("trainer", 0, 0, 964, 170),
-		z("rows", 0, 182, 964, 334, { variant = "cards" }),
+	L("L4", "FocusedInspectorSplit", "Top boost KPIs + compact upgrade list + trainer mastery stage", "trainer", {
+		z("summary", 0, 0, 964, 84),
+		z("rows", 0, 96, 540, 420),
+		z("trainer", 552, 96, 412, 420),
 	}),
-	L("L5", "CompactStatBoard", "Power summary left, rows + buy-amount bar", "summary", {
-		z("summary", 0, 0, 300, 516),
-		z("rows", 312, 0, 652, 416),
-		z("buybar", 312, 428, 652, 88),
+	L("L5", "CompactStatBoard", "Top buy-amount bar + full-width upgrade rows + bottom boost summary", "buybar", {
+		z("buybar", 0, 0, 964, 76),
+		z("rows", 0, 88, 964, 316),
+		z("summary", 0, 416, 964, 100),
 	}),
 }
 
@@ -234,10 +237,10 @@ local QUESTS = {
 		z("list", 0, 120, 560, 396),
 		z("detail", 572, 120, 392, 396),
 	}),
-	L("L2", "DetailLeftListRight", "Detail first, tabbed list right", "list", {
-		z("detail", 0, 0, 380, 516),
-		z("tabs", 392, 0, 572, 52),
-		z("list", 392, 64, 572, 452),
+	L("L2", "TopSpotlightQueue", "Pinned active quest banner over tabs + full-width quest queue", "detail", {
+		z("detail", 0, 0, 964, 200),
+		z("tabs", 0, 212, 964, 46),
+		z("list", 0, 270, 964, 246, { variant = "wide" }),
 	}),
 	L("L3", "VerticalTabsRail", "Category rail + wide inline-claim rows", "tabs", {
 		z("tabs", 0, 0, 170, 516),
@@ -261,10 +264,11 @@ local REBIRTH = {
 		z("reqs", 312, 0, 652, 250),
 		z("gains", 312, 262, 652, 254),
 	}),
-	L("L2", "LadderRight", "Gains + checklist left, rebirth ladder right", "ladder", {
-		z("gains", 0, 0, 600, 320),
-		z("reqs", 0, 332, 600, 184, { variant = "withConfirm" }),
-		z("ladder", 612, 0, 352, 516),
+	L("L2", "TopHeroSplitLadder", "Hero + gains on top, checklist + ladder split below", "ladder", {
+		z("hero", 0, 0, 340, 260, { variant = "withConfirm" }),
+		z("gains", 352, 0, 612, 260),
+		z("reqs", 0, 272, 450, 244),
+		z("ladder", 462, 272, 502, 244),
 	}),
 	L("L3", "CenterEmblem", "Checklist / emblem / gains columns", "hero", {
 		z("reqs", 0, 0, 280, 516),
@@ -374,15 +378,17 @@ local BATTLEPASS = {
 		z("track", 332, 82, 632, 350),
 		z("actions", 332, 444, 632, 72),
 	}),
-	L("L2", "TrackLeftHeroRight", "Track first, hero + premium card right", "hero", {
-		z("level", 0, 0, 640, 70),
-		z("track", 0, 82, 640, 434),
-		z("hero", 652, 0, 312, 516, { variant = "withActions" }),
+	L("L2", "TopHeroSplitTrack", "Season hero banner on top, level/actions bottom-left, track bottom-right", "track", {
+		z("hero", 0, 0, 964, 176),
+		z("level", 0, 188, 310, 148),
+		z("actions", 0, 348, 310, 168),
+		z("track", 322, 188, 642, 328),
 	}),
-	L("L3", "FullWidthTrackTop", "Season banner, full-width track, action bar", "track", {
-		z("hero", 0, 0, 964, 180),
-		z("track", 0, 192, 964, 250),
-		z("actions", 0, 454, 964, 62, { variant = "withLevel" }),
+	L("L3", "DualTrackShowcase", "Split hero stage + pass controls over full-width tier strip", "hero", {
+		z("hero", 0, 0, 460, 290),
+		z("level", 472, 0, 492, 100),
+		z("actions", 472, 112, 492, 178),
+		z("track", 0, 302, 964, 214),
 	}),
 	L("L4", "VerticalLadder", "Level badge + premium card, vertical ladder", "track", {
 		z("level", 0, 0, 300, 200),
@@ -419,10 +425,10 @@ local PROFILE = {
 		z("units", 0, 196, 620, 320),
 		z("stats", 632, 196, 332, 320),
 	}),
-	L("L5", "StatsDashboard", "KPI tiles row over avatar + units", "stats", {
-		z("stats", 0, 0, 964, 150),
-		z("banner", 0, 162, 360, 354, { variant = "withActions" }),
-		z("units", 372, 162, 592, 354),
+	L("L5", "StatsDashboard", "Split avatar card + lifetime stats on top, full-width unit gallery below", "stats", {
+		z("banner", 0, 0, 460, 210, { variant = "withActions" }),
+		z("stats", 472, 0, 492, 210),
+		z("units", 0, 222, 964, 294),
 	}),
 }
 
@@ -433,10 +439,10 @@ local MODES = {
 		z("boss", 612, 0, 352, 352, { variant = "withBegin" }),
 		z("worlds", 0, 364, 964, 152),
 	}),
-	L("L2", "BossLeftStages", "Boss + begin left, stage rows + drops right", "boss", {
-		z("boss", 0, 0, 380, 516, { variant = "withBegin" }),
-		z("acts", 392, 0, 572, 250),
-		z("rewards", 392, 262, 572, 254),
+	L("L2", "TopBossBannerStages", "Wide boss encounter banner over split acts and drops", "boss", {
+		z("boss", 0, 0, 964, 196, { variant = "withBegin" }),
+		z("acts", 0, 208, 560, 308),
+		z("rewards", 572, 208, 392, 308),
 	}),
 	L("L3", "TowerPlaque", "Ref 17 season rewards left, floor plaque right", "boss", {
 		z("rewards", 0, 0, 420, 516),

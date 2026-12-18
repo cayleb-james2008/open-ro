@@ -126,6 +126,20 @@ function fill.detail(zone, ctx)
 	local w, h = ctx.w, ctx.h
 	local accent = Kit.accent(theme, "quests")
 	local p = Kit.panel(zone, theme, { 0, 0, w, h }, { accent = accent, glow = true, name = "QuestDetail" })
+	if w > h * 2.2 then
+		-- L2 wide top pinned quest spotlight (964 x 200)
+		Kit.pill(p, theme, q.cat .. " Quest", accent, { 16, 14, 126, 26 }, { size = 13 })
+		Kit.label(p, theme, q.timer, { 152, 14, 120, 26 }, { size = 13, color = theme.textMuted })
+		Kit.label(p, theme, q.name, { 16, 46, 430, 32 }, { size = 24 })
+		Kit.label(p, theme, q.desc, { 16, 82, 430, 26 }, { size = 14, font = "medium", color = theme.textMuted })
+		Kit.progress(p, theme, { 16, h - 46, 430, 24 }, q.have / q.need, accent, `{q.have} / {q.need}`, { textSize = 13 })
+		Kit.section(p, theme, "Rewards", { 468, 12, 180, 26 })
+		Kit.itemTile(p, theme, q.reward, { 468, 46, 112, 112 }, { showName = false, name = "Reward1" })
+		Kit.itemTile(p, theme, { art = "coin", count = 500, rarity = "Uncommon" }, { 592, 46, 112, 112 }, { showName = false, name = "Reward2" })
+		Kit.button(p, theme, if q.ready then "Claim Reward" else "Track Quest", if q.ready then theme.buttons.primary else theme.buttons.cta, { w - 224, 34, 206, 54 }, call(cb, "onClaim", q), { textSize = 18, name = "Claim" })
+		Kit.button(p, theme, "Claim All", theme.buttons.primary, { w - 224, h - 72, 206, 50 }, call(cb, "onClaimAll"), { textSize = 18, name = "ClaimAll" })
+		return
+	end
 	Kit.pill(p, theme, q.cat .. " Quest", accent, { 14, 12, 120, 24 }, { size = 12 })
 	Kit.label(p, theme, q.timer, { w - 110, 12, 96, 24 }, { size = 13, color = theme.textMuted, x = "Right" })
 	Kit.label(p, theme, q.name, { 14, 42, w - 28, 30 }, { size = 22 })
