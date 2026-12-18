@@ -9,6 +9,7 @@ return {
 	game = "Snipe For Packs",
 	headerPlaque = "t1_header_plaque",
 	closeBadge = "t1_close_badge",
+	hexNode = "t1_hex_node",
 	backdropKind = "bokeh",
 	frameTrim = "tactical_rails",
 	buttonStyle = "tactical_chamfer",

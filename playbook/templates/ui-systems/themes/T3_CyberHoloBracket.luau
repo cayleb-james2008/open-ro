@@ -9,6 +9,7 @@ return {
 	game = "Sci-Fi / Neon",
 	headerPlaque = "t3_header_plaque",
 	closeBadge = "t3_close_badge",
+	hexNode = "t3_hex_node",
 	backdropKind = "cyber_grid",
 	frameTrim = "holo_brackets",
 	buttonStyle = "cyber_slice",

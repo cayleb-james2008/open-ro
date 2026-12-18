@@ -9,6 +9,7 @@ return {
 	game = "Fantasy / Dungeon RPG",
 	headerPlaque = "t5_header_plaque",
 	closeBadge = "t5_close_badge",
+	hexNode = "t5_octagon_node",
 	backdropKind = "stone_vignette",
 	frameTrim = "arcane_rivets",
 	buttonStyle = "arcane_rivet_plate",

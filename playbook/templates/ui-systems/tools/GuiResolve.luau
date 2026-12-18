@@ -381,6 +381,7 @@ function Resolve.export(entries)
 				y = e.y,
 				w = e.w,
 				h = e.h,
+				rotation = if inst.Rotation ~= 0 then inst.Rotation else nil,
 				clip = e.clip,
 				fill = fill,
 				corner = corner,

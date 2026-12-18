@@ -9,6 +9,7 @@ return {
 	game = "Vibrant Anime Pop",
 	headerPlaque = "t4_header_plaque",
 	closeBadge = "t4_close_badge",
+	hexNode = "t4_pentagon_node",
 	backdropKind = "comic_halftone",
 	frameTrim = "cel_ink_frame",
 	buttonStyle = "cel_comic_pill",

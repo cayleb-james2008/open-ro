@@ -392,6 +392,46 @@ def paint_node(canvas: Image.Image, node, W, H):
         text = None
     if not (fill or stroke or text or art or image):
         return
+    rot = float(node.get("rotation") or 0.0)
+    if abs(rot) > 0.01:
+        # Rotated GuiObject (e.g. 60/-60 deg hex skill-tree connectors): render upright, rotate CW, clip & composite
+        pw, ph = max(1, int(math.ceil(w * S))), max(1, int(math.ceil(h * S)))
+        spad = int(math.ceil(((stroke or {}).get("thickness", 0) + 2) * S))
+        lw, lh = pw + spad * 2, ph + spad * 2
+        local = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
+        lbx = (spad, spad, spad + pw, spad + ph)
+        lr = float(node.get("corner") or 0) * S
+        lbody = rr_mask((lw, lh), lbx, lr)
+        if fill:
+            if fill.get("type") == "linear" and fill.get("stops"):
+                lsrc = gradient_layer((lw, lh), (0, 0), (spad, spad, pw, ph), fill.get("rotation", 0), fill["stops"])
+            else:
+                lsrc = solid_layer((lw, lh), fill.get("rgba", [255, 255, 255, 255]))
+            local.alpha_composite(apply_alpha(lsrc, lbody))
+        if stroke and stroke.get("thickness", 0) > 0:
+            t = float(stroke["thickness"]) * S
+            outer = rr_mask((lw, lh), (lbx[0] - t / 2, lbx[1] - t / 2, lbx[2] + t / 2, lbx[3] + t / 2), lr + t / 2)
+            inner = rr_mask((lw, lh), (lbx[0] + t / 2, lbx[1] + t / 2, lbx[2] - t / 2, lbx[3] - t / 2), max(0.0, lr - t / 2))
+            local.alpha_composite(apply_alpha(solid_layer((lw, lh), stroke["rgba"]), ImageChops.subtract(outer, inner)))
+        rotated = local.rotate(-rot, resample=Image.BICUBIC, expand=True)
+        cx, cy = (x + w / 2.0) * S, (y + h / 2.0) * S
+        dx = int(round(cx - rotated.width / 2.0))
+        dy = int(round(cy - rotated.height / 2.0))
+        clip = node.get("clip")
+        clip_box = (0, 0, W * S, H * S)
+        if clip:
+            clip_box = (
+                max(0, int(math.floor(clip[0] * S))),
+                max(0, int(math.floor(clip[1] * S))),
+                min(W * S, int(math.ceil((clip[0] + clip[2]) * S))),
+                min(H * S, int(math.ceil((clip[1] + clip[3]) * S))),
+            )
+        ix0, iy0 = max(dx, clip_box[0]), max(dy, clip_box[1])
+        ix1, iy1 = min(dx + rotated.width, clip_box[2]), min(dy + rotated.height, clip_box[3])
+        if ix1 > ix0 and iy1 > iy0:
+            canvas.alpha_composite(rotated.crop((ix0 - dx, iy0 - dy, ix1 - dx, iy1 - dy)), (ix0, iy0))
+        return
+
     pad = (stroke or {}).get("thickness", 0) + 2
     ext = [x - pad, y - pad, x + w + pad, y + h + pad]
     tl = None

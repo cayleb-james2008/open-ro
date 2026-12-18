@@ -25,6 +25,14 @@ Generated via Gemini Agent (`nb_batch.sh --chunk 5 --mode inline`, `transparent:
 | `t4_close_badge.png` | 256×256 RGBA | `48f78d65e293baaf` | **T4 Arcade Close Button:** chunky circular cel-shaded starburst coral-red close button with thick comic outline and white X. | 2026-12-17 |
 | `t5_header_plaque.png` | 1024×220 RGBA | `0e090b5603d10e53` | **T5 Arcane Relic Banner (Fantasy / Dungeon RPG):** carved dark emerald-slate stone plate with antique bronze riveted corner brackets and faceted glowing emerald gem cap on left, blank interior. | 2026-12-17 |
 | `t5_close_badge.png` | 256×256 RGBA | `9d6712fc80d503ab` | **T5 Arcane Close Seal:** circular antique-gold riveted relic medallion with emerald rim accents, faceted ruby core, and bold white X. | 2026-12-17 |
+| `t1_hex_node.png` | 256×256 RGBA | `bea2a2ac609bf16d` | **T1 Tactical Hexagon Socket (6-sided):** brushed gunmetal steel hexagon bezel, glowing amber inner rim, 6 vertex rivets, blank recessed well. | 2026-12-17 |
+| `t2_hex_node.png` | 256×256 RGBA | `8acb586c117118a5` | **T2 Imperial Hexagon Socket (6-sided):** sculpted antique-gold filigree hexagon bezel with crimson inner trim, blank recessed well. | 2026-12-17 |
+| `t2_pentagon_node.png` | 256×256 RGBA | `512c75abd8bc53ff` | **T2 Imperial Pentagon Socket (5-sided):** sculpted antique-gold filigree 5-sided pentagon bezel with crimson rim, blank recessed well. | 2026-12-17 |
+| `t3_hex_node.png` | 256×256 RGBA | `0df0bb6aff43cc94` | **T3 Cyber Hexagon Socket (6-sided):** chamfered midnight-navy holographic hex cell with electric cyan/violet border, blank center. | 2026-12-17 |
+| `t4_hex_node.png` | 256×256 RGBA | `7ac73424a39974db` | **T4 Arcade Hexagon Socket (6-sided):** chunky cel-shaded coral/cobalt comic-ink hexagon tile, blank dark indigo well. | 2026-12-17 |
+| `t4_pentagon_node.png` | 256×256 RGBA | `d31e46897a766a0d` | **T4 Arcade Pentagon Socket (5-sided):** chunky cel-shaded coral/cobalt comic-ink 5-sided pentagon tile, blank dark indigo well. | 2026-12-17 |
+| `t5_hex_node.png` | 256×256 RGBA | `b103885366edd4fe` | **T5 Arcane Hexagon Socket (6-sided):** carved dark emerald-slate stone hexagon clamped by bronze brackets + emerald vertex gems, blank center. | 2026-12-17 |
+| `t5_octagon_node.png` | 256×256 RGBA | `8d576bf95257d809` | **T5 Arcane Octagon Socket (8-sided):** carved dark emerald-slate stone 8-sided octagon clamped by bronze brackets + emerald gems, blank center. | 2026-12-17 |
 
 ## Icons (`assets/icons/`)
 
@@ -64,3 +72,24 @@ Style refs attached to icon batch: `games/creature-heist/art/icons/{Coin,Trophy,
 | `chest.png` | 512×512 | Wooden treasure chest with gold bands, slightly open with golden glow and coins |
 | `currency.png` | 512×512 | Small heap of sparkling cyan-blue cut diamonds |
 | `avatar.png` | 512×512 | Friendly Roblox-style blocky R6 shopkeeper bust (green apron, white shirt, smiling yellow head, brown hair) |
+
+### Bespoke Skill Tree Icons (`nb_batch.sh --mode inline`, `transparent: true`, 2026-12-17)
+
+14 unique borderless transparent skill icons so zero skill tree buttons ever repeat an icon inside the same tree (`verify_templates.luau` enforced):
+
+| File | Size | SHA-256 (prefix) | Subject Prompt Summary |
+|---|---|---|---|
+| `skill_sword_strike.png` | 256×256 | `30d47ea180a39048` | Fiery orange-gold crossed greatsword slash with impact sparks |
+| `skill_crit_eye.png` | 256×256 | `15f634a9c685182d` | Glowing crimson-gold targeting reticle eye emblem |
+| `skill_lightning_bolt.png` | 256×256 | `db81371ad5b11e2b` | Twin jagged electric cyan-yellow lightning bolts |
+| `skill_flame_burst.png` | 256×256 | `2e7d4c943a1a88f5` | Blazing phoenix-orange fireball meteor trailing flame wisps |
+| `skill_shield_aegis.png` | 256×256 | `a6e5d71682b426b3` | Ornate sapphire-blue and gold winged guardian kite shield |
+| `skill_boots_haste.png` | 256×256 | `7ec0ac08a97d9508` | Winged azure-cyan speed boot with golden heel wing |
+| `skill_clover_luck.png` | 256×256 | `599db95d98f35bfe` | Glowing emerald four-leaf lucky clover with gold sparkles |
+| `skill_magnet_coins.png` | 256×256 | `a22ccd383b6cab7e` | Glossy red/silver horseshoe magnet attracting sparkling gold coins |
+| `skill_crown_mastery.png` | 256×256 | `42d192d82f9607f8` | Royal golden sovereign crown inlaid with ruby and sapphire jewels |
+| `skill_hourglass_cd.png` | 256×256 | `256f595de4621a4c` | Ornate golden brass hourglass filled with cyan-violet time sand |
+| `skill_heart_vitality.png` | 256×256 | `8a6fcc4bebd26123` | Faceted ruby crystal heart with golden side armor wings |
+| `skill_vortex_ult.png` | 256×256 | `2a4a34f4375ff790` | Swirling neon magenta-violet cosmic energy vortex orb |
+| `skill_chest_loot.png` | 256×256 | `040bcc46653f1bd4` | Overflowing purple-and-gold mythic loot pouch bursting with gems |
+| `skill_crystal_focus.png` | 256×256 | `bb3b68f512697580` | Floating glowing arcane diamond prism inside a golden rune ring |

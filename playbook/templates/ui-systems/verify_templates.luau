@@ -163,14 +163,17 @@ local GREY = Shim.Color3.fromRGB(163, 162, 165)
 local MOTION_OK = { [1] = true, [Kit.MOTION.hover] = true, [Kit.MOTION.press] = true }
 
 -- Verify all 5 visual styles are genuinely distinct (never color swaps or uniform button chrome)
-local seenProp = { headerPlaque = {}, closeBadge = {}, backdropKind = {}, frameTrim = {}, buttonStyle = {}, cornerRadius = {}, panelBg = {} }
+local seenProp = { headerPlaque = {}, closeBadge = {}, hexNode = {}, backdropKind = {}, frameTrim = {}, buttonStyle = {}, cornerRadius = {}, panelBg = {} }
 local loadedThemes = {}
+local nodeFiles = {}
 for _, themeId in THEMES do
 	local th = Shim.requireAt(HERE, "themes/" .. themeId)
 	loadedThemes[themeId] = th
+	table.insert(nodeFiles, th.hexNode or "")
 	local vals = {
 		headerPlaque = th.headerPlaque,
 		closeBadge = th.closeBadge,
+		hexNode = th.hexNode,
 		backdropKind = th.backdropKind,
 		frameTrim = th.frameTrim,
 		buttonStyle = th.buttonStyle,
@@ -196,10 +199,16 @@ import hashlib, os, sys
 import numpy as np
 from PIL import Image
 root = sys.argv[1]
-for group, prefix in (("plaques", "header_plaque"), ("badges", "close_badge")):
-    hashes, masks = {}, {}
-    for i in range(1, 6):
-        path = os.path.join(root, "assets", "ui", f"t{i}_{prefix}.png")
+node_names = sys.argv[2].split(",")
+groups = [
+    ("plaques", [f"t{i}_header_plaque" for i in range(1, 6)]),
+    ("badges", [f"t{i}_close_badge" for i in range(1, 6)]),
+    ("poly_nodes", node_names),
+]
+for group, names in groups:
+    hashes, vecs = {}, {}
+    for idx, stem in enumerate(names, 1):
+        path = os.path.join(root, "assets", "ui", f"{stem}.png")
         if not os.path.isfile(path):
             print(f"MISSING {path}"); sys.exit(2)
         h = hashlib.sha256(open(path, "rb").read()).hexdigest()
@@ -210,25 +219,21 @@ for group, prefix in (("plaques", "header_plaque"), ("badges", "close_badge")):
         a = np.asarray(im.getchannel("A"))
         if int(a.min()) > 16 or int(a.max()) < 200:
             print(f"NO_TRANSPARENCY {path} alpha=({int(a.min())},{int(a.max())})"); sys.exit(2)
-        masks[i] = (np.asarray(im.resize((96, 48), Image.BILINEAR).getchannel("A")) > 64)
-    # check pairwise pixel correlation isn't near-identical (catches recolored clones of one template)
-    vecs = {}
-    for i in range(1, 6):
-        im = Image.open(os.path.join(root, "assets", "ui", f"t{i}_{prefix}.png")).convert("RGBA").resize((96, 48), Image.BILINEAR)
-        arr = np.asarray(im, dtype=np.float32)
+        arr = np.asarray(im.resize((96, 48), Image.BILINEAR), dtype=np.float32)
         luma = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]) * (arr[..., 3] / 255.0)
         v = luma.ravel()
         v = v - v.mean()
         n = float(np.linalg.norm(v))
-        vecs[i] = v / n if n > 1e-6 else v
-    for i in range(1, 6):
-        for j in range(i + 1, 6):
+        vecs[idx] = v / n if n > 1e-6 else v
+    for i in range(1, len(names) + 1):
+        for j in range(i + 1, len(names) + 1):
             corr = float(np.dot(vecs[i], vecs[j]))
             if corr > 0.90:
-                print(f"CLONED_ART {group} t{i} vs t{j} luma_corr={corr:.3f}"); sys.exit(2)
-print("UI_ASSETS_OK: 5 unique plaques + 5 unique close badges verified")
+                print(f"CLONED_ART {group} {names[i-1]} vs {names[j-1]} luma_corr={corr:.3f}"); sys.exit(2)
+print("UI_ASSETS_OK: 5 unique plaques + 5 unique close badges + 5 unique polygonal skill sockets verified")
 ]],
 	HERE,
+	table.concat(nodeFiles, ","),
 })
 if not assetCheck.ok then
 	fail("styles", "asset uniqueness check failed: " .. (assetCheck.stdout .. " " .. assetCheck.stderr))
@@ -288,7 +293,7 @@ for _, pageKey in pageKeys do
 				if inst.BorderSizePixel ~= 0 then
 					fail("chrome", `{tag}: {e.path} BorderSizePixel {inst.BorderSizePixel}`)
 				end
-				if inst.Rotation ~= 0 then
+				if inst.Rotation ~= 0 and not inst:GetAttribute("AllowRotation") then
 					fail("chrome", `{tag}: {e.path} Rotation {inst.Rotation}`)
 				end
 				if inst.BackgroundTransparency < 1 and inst.BackgroundColor3 == GREY then
@@ -362,6 +367,26 @@ for _, pageKey in pageKeys do
 						fail("motion", `{tag}: tween animates {prop} (only Scale allowed)`)
 					elseif not MOTION_OK[value] then
 						fail("motion", `{tag}: tween Scale {value} (allowed 1, {Kit.MOTION.hover}, {Kit.MOTION.press})`)
+					end
+				end
+			end
+
+			-- skill-tree unique icon gate (zero duplicate icons inside any single HexSkillTree)
+			for _, e in entries do
+				if e.inst.Name == "HexSkillTree" then
+					local seenIcons = {}
+					for _, child in e.inst:GetChildren() do
+						if string.sub(child.Name, 1, 8) == "HexNode_" then
+							local ico = child:FindFirstChild("SkillIcon")
+							local kind = ico and ico:GetAttribute("ArtKind")
+							if not kind then
+								fail("skillicons", `{tag}: {child.Name} missing SkillIcon ArtKind`)
+							elseif seenIcons[kind] then
+								fail("skillicons", `{tag}: duplicate skill icon "{kind}" on {child.Name} and {seenIcons[kind]}`)
+							else
+								seenIcons[kind] = child.Name
+							end
+						end
 					end
 				end
 			end
@@ -598,7 +623,7 @@ if flag("--previews") then
 		cell("EvolvePage", 2, "Craft/Evolve · "),
 		cell("SellPage", 3, "Sell/Inventory · "),
 		cell("QuestsPage", 4, "Quests · "),
-		cell("UpgradesPage", 5, "Upgrades · "),
+		cell("SkillTreePage", 5, "Skill Tree · "),
 	}
 	local manifest = {
 		sheets = {
@@ -608,6 +633,13 @@ if flag("--previews") then
 				subtitle = "Every template pairs its own custom top-left plaque, close badge, backdrop texture, frame geometry, and non-mirrored structural layout",
 				columns = 2,
 				cells = showcase,
+			},
+			{
+				file = "skill_tree_hex_5x.png",
+				title = "Polygonal Skill Tree — 5 Styles × 5 Layouts (T1+L1 .. T5+L5)",
+				subtitle = "SkillTreePage · Connected Hexagon / Pentagon / Octagon sockets + 60° lit bridges + unique bespoke icon per node",
+				columns = 2,
+				cells = fivePaired("SkillTreePage"),
 			},
 			{
 				file = "shop_layouts_5x.png",

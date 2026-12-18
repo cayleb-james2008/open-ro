@@ -73,34 +73,36 @@ function fill.rows(zone, ctx)
 	local w, h = ctx.w, ctx.h
 	local accent = Kit.accent(theme, "upgrades")
 
-	if ctx.variant == "lanes" then
-		-- L3: 3 vertical skill lanes
-		local laneTitles = { "Power Lane", "Luck Lane", "Economy Lane" }
-		local laneColors = { Kit.rarity(theme, "Legendary"), Kit.rarity(theme, "Mythic"), Kit.rarity(theme, "Rare") }
-		local gap = 12
-		local lw = math.floor((w - gap * 2) / 3)
-		for lane = 1, 3 do
-			local lx = (lane - 1) * (lw + gap)
-			local lp = Kit.panel(zone, theme, { lx, 0, lw, h }, { accent = laneColors[lane], name = "Lane" .. lane })
-			Kit.section(lp, theme, laneTitles[lane], { 12, 10, lw - 24, 28 }, { color = laneColors[lane] })
-			local nodes = {}
-			for _, u in d.upgrades do
-				if u.lane == lane then
-					table.insert(nodes, u)
-				end
-			end
-			local nh = math.floor((h - 56 - (#nodes - 1) * 14) / #nodes)
-			for i, u in nodes do
-				local ny = 46 + (i - 1) * (nh + 14)
-				local card = Kit.panel(lp, theme, { 10, ny, lw - 20, nh }, { fill = "inset", accent = laneColors[lane], name = "Node" .. i })
-				local cw = lw - 20
-				Kit.itemTile(card, theme, { art = u.art, rarity = u.rarity }, { 10, 10, 56, 56 }, { showName = false })
-				Kit.label(card, theme, u.name, { 76, 10, cw - 86, 24 }, { size = 17, name = "Name" })
-				Kit.label(card, theme, `{u.bonus}  ·  Lv {u.level}/{u.max}`, { 76, 36, cw - 86, 20 }, { size = 13, color = theme.textMuted })
-				Kit.progress(card, theme, { 10, 74, cw - 20, 18 }, u.level / u.max, laneColors[lane], `Lv {u.level}/{u.max}`, { textSize = 12 })
-				Kit.button(card, theme, u.cost, theme.buttons.primary, { 10, nh - 48, cw - 20, 38 }, call(cb, "onUpgrade", u), { icon = "coin", textSize = 15, name = "Buy" })
-			end
-		end
+	if ctx.variant == "hex" then
+		-- L3: connected honeycomb hexagon skill tree linking Power, Luck & Economy branches
+		local colP = Kit.rarity(theme, "Legendary")
+		local colL = Kit.rarity(theme, "Mythic")
+		local colE = Kit.rarity(theme, "Rare")
+		local nodes = {
+			{ id = "core", q = 0, r = 0, name = "Core", art = "skill_crown_mastery", state = "unlocked", rank = "MAX", color = accent, keystone = true },
+			{ id = "p1", q = -1, r = 0, name = "Big Hits", art = "skill_sword_strike", state = "unlocked", rank = "6/10", color = colP, selected = true },
+			{ id = "p2", q = -2, r = 0, name = "Fast Hits", art = "skill_boots_haste", state = "available", rank = "4/10", color = colP },
+			{ id = "p3", q = -2, r = 1, name = "Double Ult", art = "skill_vortex_ult", state = "locked", rank = "0/1", color = colP },
+			{ id = "l1", q = 0, r = -1, name = "Super Luck", art = "skill_clover_luck", state = "unlocked", rank = "3/10", color = colL },
+			{ id = "l2", q = 1, r = -1, name = "Double Drop", art = "skill_chest_loot", state = "available", rank = "2/5", color = colL },
+			{ id = "l3", q = 2, r = -1, name = "Focus", art = "skill_crystal_focus", state = "locked", rank = "0/1", color = colL },
+			{ id = "e1", q = 1, r = 0, name = "2x Coins", art = "skill_magnet_coins", state = "unlocked", rank = "5/10", color = colE },
+			{ id = "e2", q = 2, r = 0, name = "Vitality", art = "skill_heart_vitality", state = "available", rank = "7/10", color = colE },
+			{ id = "e3", q = 1, r = 1, name = "Aegis", art = "skill_shield_aegis", state = "locked", rank = "0/3", color = colE },
+		}
+		local edges = {
+			{ "core", "p1" }, { "p1", "p2" }, { "p2", "p3" },
+			{ "core", "l1" }, { "l1", "l2" }, { "l2", "l3" },
+			{ "core", "e1" }, { "e1", "e2" }, { "e1", "e3" },
+			{ "l2", "e1" },
+		}
+		Kit.hexSkillTree(zone, theme, { 0, 0, w, h }, {
+			nodes = nodes,
+			edges = edges,
+			orientation = "flat",
+			maxRadius = 46,
+			onSelect = cb.onUpgrade,
+		})
 		return
 	end
 

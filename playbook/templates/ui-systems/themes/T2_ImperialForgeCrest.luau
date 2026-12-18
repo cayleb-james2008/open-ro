@@ -9,6 +9,7 @@ return {
 	game = "Untitled Anime Card Game",
 	headerPlaque = "t2_header_plaque",
 	closeBadge = "t2_close_badge",
+	hexNode = "t2_pentagon_node",
 	backdropKind = "forged_filigree",
 	frameTrim = "double_gold_inset",
 	buttonStyle = "imperial_double_rim",

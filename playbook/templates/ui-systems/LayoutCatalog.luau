@@ -214,9 +214,9 @@ local UPGRADES = {
 		z("rows", 0, 56, 964, 314, { variant = "cards" }),
 		z("trainer", 0, 382, 964, 134),
 	}),
-	L("L3", "SkillTreeLanes", "Summary strip + three upgrade lanes", "rows", {
+	L("L3", "HexSkillTree", "Boost summary strip + connected hexagon skill tree", "rows", {
 		z("summary", 0, 0, 964, 90),
-		z("rows", 0, 102, 964, 414, { variant = "lanes" }),
+		z("rows", 0, 102, 964, 414, { variant = "hex" }),
 	}),
 	L("L4", "FocusedInspectorSplit", "Top boost KPIs + compact upgrade list + trainer mastery stage", "trainer", {
 		z("summary", 0, 0, 964, 84),
@@ -462,6 +462,34 @@ local MODES = {
 	}),
 }
 
+local SKILLTREE = {
+	L("L1", "RadialHoneycombInspector", "Center-radiating 6-direction honeycomb hex web + node inspector", "canvas", {
+		z("canvas", 0, 0, 628, 516, { variant = "radial" }),
+		z("inspector", 640, 0, 324, 516),
+	}),
+	L("L2", "TopBranchesHexBoard", "Top branch progress strip + wide connected hex board + bottom unlock bar", "canvas", {
+		z("branches", 0, 0, 964, 78),
+		z("canvas", 0, 90, 964, 344, { variant = "wide" }),
+		z("actions", 0, 446, 964, 70),
+	}),
+	L("L3", "LeftTabsHexCanvas", "Left tree selector rail + connected hex canvas + right detail & bonuses", "tabs", {
+		z("tabs", 0, 0, 196, 516),
+		z("canvas", 208, 0, 476, 516, { variant = "vertical" }),
+		z("inspector", 696, 0, 268, 330),
+		z("branches", 696, 342, 268, 174),
+	}),
+	L("L4", "DualWingHexKeystone", "Twin offense & utility hex wings converging on central keystone + bottom drawer", "canvas", {
+		z("canvas", 0, 0, 964, 344, { variant = "dualwing" }),
+		z("inspector", 0, 356, 964, 160),
+	}),
+	L("L5", "TieredHexProgression", "Left master bonuses & inspector + right ascending hex tier columns & quick bar", "branches", {
+		z("branches", 0, 0, 320, 310),
+		z("inspector", 0, 322, 320, 194),
+		z("canvas", 332, 0, 632, 424, { variant = "tiered" }),
+		z("actions", 332, 436, 632, 80),
+	}),
+}
+
 ------------------------------------------------------------------------------
 -- Page registry
 ------------------------------------------------------------------------------
@@ -475,6 +503,7 @@ Catalog.PAGES = {
 	IndexPage = { family = "index", layouts = INDEX },
 	WikiGuidePage = { family = "wiki", layouts = WIKI },
 	UpgradesPage = { family = "upgrades", layouts = UPGRADES },
+	SkillTreePage = { family = "skilltree", layouts = SKILLTREE },
 	QuestsPage = { family = "quests", layouts = QUESTS },
 	RebirthPage = { family = "rebirth", layouts = REBIRTH },
 	CodesPage = { family = "codes", layouts = CODES },
