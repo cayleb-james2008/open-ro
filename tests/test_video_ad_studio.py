@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "video_ad_studio.py"
@@ -118,6 +119,7 @@ def test_end_to_end_story_luck_ranking_and_silent_preview(tmp_path: Path) -> Non
         (rec / f"{clip_name}.log").write_text("start: 100.000\n", encoding="utf-8")
 
     (job / "events_story_a.txt").write_text("100.100 cue open_hook\n100.500 cue shadow\n", encoding="utf-8")
+    (job / "framecheck_story_a.json").write_text(json.dumps({"code": "story_framecheck_v1", "findings": [], "ticks": 16, "shots": 2}), encoding="utf-8")
     (job / "events_luck.txt").write_text("100.050 press_open\n100.400 snipe_shot\n", encoding="utf-8")
     (job / "events_chase.txt").write_text("100.200 reveal\n", encoding="utf-8")
     (job / "events_village.txt").write_text("100.500 v_open\n100.600 v_scope\n100.700 snipe_gift\n", encoding="utf-8")
@@ -281,3 +283,194 @@ def test_story_defaults_to_studio_r6_and_blocks_blender_cube_rigs(tmp_path: Path
     no_decals["stories"][0]["textured_decals"] = False
     probs = vas.validate_ads_config(no_decals, check_files=False)
     assert any("textured_decals" in p for p in probs)
+
+
+def test_phonk_glide_and_hide_end_title() -> None:
+    glide = vas._synth_sub808("Bb1", 0.3, glide_from="G1", drive=5.0)
+    assert len(glide) > 1000 and float(np.max(np.abs(glide))) > 0.1
+    bed = vas.phonk_bed(2.4, bpm=103.0, drop=0.0)
+    assert bed.ndim == 2 and bed.shape[1] == 2 and float(np.sqrt(np.mean(bed ** 2))) > 0.05
+
+    overlays = vas.build_story_overlays(
+        [{"word": "Hi", "start": 0.0, "end": 0.3}],
+        {"total": 1.0},
+        title="Demo Game",
+        update_tag="CODE: X",
+        update_emoji="",
+        fonts_cfg={},
+        hide_end_title=True,
+    )
+    assert len(overlays) == 1  # No plain-text end title added when OpenMotion logo outro handles endcard
+
+
+def test_story_per_shot_captions_and_framecheck_gate(tmp_path: Path) -> None:
+    words = [{"word": "Hi", "start": 0.0, "end": 0.4}, {"word": "there", "start": 0.4, "end": 0.8}]
+    story = {
+        "total": 0.8,
+        "shots": [
+            {"cue": "a", "at": 0.0, "dur": 0.4, "caption": {"y": 300, "size": 84}},
+            {"cue": "b", "at": 0.4, "dur": 0.4, "caption": {"y": 1722, "size": 102}},
+        ],
+    }
+    overlays = vas.build_story_overlays(words, story, title="Demo", update_tag="", update_emoji="", fonts_cfg={}, hide_end_title=True)
+    assert len(overlays) == 2
+    assert overlays[0].y < overlays[1].y  # cue 1 caption at the top, cue 2 at the bottom
+    assert overlays[0].img.height < overlays[1].img.height  # 84px vs 102px caption sizes
+
+    story_cfg = {"id": "story_a"}
+    cfg = {"_base_dir": str(tmp_path)}
+    job = tmp_path / "job"
+    job.mkdir()
+    with pytest.raises(ValueError, match="missing in-Studio frame check"):
+        vas.check_story_framecheck(cfg, story_cfg, job)
+    fc = job / "framecheck_story_a.json"
+    fc.write_text(json.dumps({"findings": ["t=0.25 a [overlap] actor x card"], "ticks": 4}), encoding="utf-8")
+    with pytest.raises(ValueError, match="in-Studio frame check failed"):
+        vas.check_story_framecheck(cfg, story_cfg, job)
+    fc.write_text(json.dumps({"findings": [], "ticks": 0}), encoding="utf-8")
+    with pytest.raises(ValueError, match="audited 0 ticks"):
+        vas.check_story_framecheck(cfg, story_cfg, job)
+    fc.write_text(json.dumps({"findings": [], "ticks": 4, "shots": 2}), encoding="utf-8")
+    assert vas.check_story_framecheck(cfg, story_cfg, job)["ticks"] == 4
+
+
+def test_write_contact_sheets_every_quarter_second(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    _make_synthetic_clip(clip, seconds=2.0, width=180, height=320, fps=10)
+    man = vas.write_contact_sheets(clip, tmp_path / "sheets", width=90)
+    assert man["step"] == 0.25
+    assert (tmp_path / "sheets" / "manifest.json").is_file()
+    assert len(man["sheets"]) == 1  # 8 frames fit one 6x4 sheet
+    assert man["sheets"][0]["frames"] == 8
+    assert Path(man["sheets"][0]["sheet"]).is_file()
+
+
+def test_tiktok_safe_zone_overlay_checks() -> None:
+    from ad_safe_zones import TIKTOK_ZONES, assert_overlays_safe, overlay_bbox, overlay_safe_report, rect_zone_overlaps
+
+    class FakeOverlay:
+        def __init__(self, img, x, y, pop=0.0, name=""):
+            self.img, self.x, self.y, self.pop = img, x, y, pop
+            self.t0, self.t1, self.name = 0.0, 1.0, name
+
+    img = Image.new("RGBA", (200, 80), (0, 0, 0, 0))
+    ImageDraw.Draw(img).rectangle([10, 10, 190, 70], fill=(255, 255, 255, 255))
+    safe = FakeOverlay(img, 150, 700)  # bbox 160..340, 710..780 -> above y=620? no: 710>620 and x1=340<940
+    assert rect_zone_overlaps(overlay_bbox(safe)) == []
+    rep = overlay_safe_report([safe])
+    assert rep["violation_count"] == 0 and rep["overlay_count"] == 1
+
+    top_bad = FakeOverlay(img, 200, 90)  # bbox 210..390, 100..170 overlaps top y<160
+    bottom_bad = FakeOverlay(img, 200, 1400)  # bbox 1410..1480 overlaps bottom y>1450
+    right_bad = FakeOverlay(img, 800, 900)  # bbox 810..990 overlaps right x>=940 y 620..1520
+    for ov, zone in ((top_bad, "top_160"), (bottom_bad, "bottom_after_1450"), (right_bad, "right_140px_620_1520")):
+        hits = [h["zone"] for h in rect_zone_overlaps(overlay_bbox(ov))]
+        assert zone in hits, (zone, hits)
+    with pytest.raises(ValueError, match="violate TikTok UI zones"):
+        assert_overlays_safe([safe, right_bad], label="demo")
+
+    # pop animation's 1.35x worst case is included in the box check
+    pop = FakeOverlay(img, 730, 880, pop=0.2)
+    assert rect_zone_overlaps(overlay_bbox(pop, include_pop=False)) == []
+    assert any(h["zone"] == "right_140px_620_1520" for h in rect_zone_overlaps(overlay_bbox(pop, include_pop=True)))
+    assert len(TIKTOK_ZONES) == 3
+
+
+def test_story_and_outro_overlays_stay_in_tiktok_safe_zones(tmp_path: Path) -> None:
+    from ad_safe_zones import overlay_safe_report
+
+    # long caption word + end title/update tag path (hide_end_title False)
+    words = [
+        {"word": "Challenging", "start": 0.0, "end": 0.4},
+        {"word": "streetlamps.", "start": 0.4, "end": 0.8},
+    ]
+    story = {
+        "shots": [{"cue": "s1", "at": 0.0, "dur": 1.0, "caption": {"y": 1378, "size": 102}}],
+        "total": 1.35,
+    }
+    ovs = vas.build_story_overlays(
+        words, story, title="Untitled Anime Card Game", update_tag="Christmas Update • CODE: HOLIDAYLUCK",
+        update_emoji="🎄", fonts_cfg={}, hide_end_title=False,
+    )
+    assert any(o.name.startswith("caption:") for o in ovs)
+    assert any(o.name == "end_title" for o in ovs) and any(o.name == "update_tag" for o in ovs)
+    rep = overlay_safe_report(ovs)
+    assert rep["violation_count"] == 0, rep["violations"]
+
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (744, 212), (240, 30, 30, 255)).save(logo)
+    outro_cfg = {
+        "logo_png": str(logo),
+        "badge_sub": "CHRISTMAS UPDATE LIVE",
+        "code_text": "CODE: HOLIDAYLUCK",
+    }
+    outro_ovs = vas.build_outro_overlays(outro_cfg, 10.0, 16.3, tmp_path, {})
+    names = {o.name for o in outro_ovs}
+    assert names == {"outro:logo", "outro:badge_sub", "outro:code_pill"}
+    rep2 = overlay_safe_report(outro_ovs)
+    assert rep2["violation_count"] == 0, rep2["violations"]
+    for row in rep2["overlays"]:
+        x0, y0, x1, y1 = row["rect"]
+        assert y0 >= 160 and y1 <= 1450
+        # below y=620 no overlay may reach into the right 140px rail
+        if y1 > 620:
+            assert x1 <= 940
+        assert x1 <= 940
+
+
+def test_build_plan_from_cuts_crop_zoom_layout(tmp_path: Path) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"x")
+    plan = vas.build_plan_from_cuts(
+        [{"name": "c1", "clip": "k", "t0": 1.0, "dur": 2.0, "crop": [712, 64, 495, 880],
+          "zoom": [1.0, 1.05], "focus": [0.5, 0.5], "layout": "full"}],
+        {"k": src}, {},
+    )
+    seg = plan.segs()[0]
+    assert seg.crop == (712, 64, 495, 880)
+    assert seg.zoom == (1.0, 1.05)
+    assert seg.focus == (0.5, 0.5)
+    assert seg.layout == "full"
+
+
+def test_write_zone_sheets_marks_all_three_zones(tmp_path: Path) -> None:
+    from ad_safe_zones import write_zone_sheets
+
+    vid = tmp_path / "tiny.mp4"
+    _make_synthetic_clip(vid, seconds=1.2, width=180, height=320, fps=10)
+    out_dir = tmp_path / "zones"
+    manifest = write_zone_sheets(vid, out_dir, step=0.5, cols=2, rows=2, width=90)
+    assert manifest["overlay_proof"]["violation_count"] == 0
+    assert len(manifest["sheets"]) >= 1
+    assert len(manifest["zones"]) == 3
+    assert (out_dir / "overlays.json").is_file()
+    assert all(Path(s["sheet"]).is_file() for s in manifest["sheets"])
+    assert manifest["sample_times"] == [0.0, 0.5, 1.0]
+
+
+def test_overlay_bbox_uses_alpha_bbox_offset_and_pop_about_image_centre() -> None:
+    from ad_safe_zones import overlay_bbox, rect_zone_overlaps
+
+    class FakeOverlay:
+        def __init__(self, img, x, y, pop=0.0):
+            self.img, self.x, self.y, self.pop = img, x, y, pop
+
+    # Asymmetric alpha: transparent padding on the left/top, ink at [150,60)-[190,90).
+    img = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    ImageDraw.Draw(img).rectangle([150, 60, 189, 89], fill=(255, 255, 255, 255))
+    ov = FakeOverlay(img, 300, 400)
+    # Actual canvas bbox = overlay origin + alpha bbox offset (old centre-of-image math gave [380,435,420,465]).
+    assert overlay_bbox(ov) == [450, 460, 490, 490]
+    assert overlay_bbox(ov) != [380, 435, 420, 465]
+
+    # Pop 1.35x resizes the 200x100 image to 270x108 centred on the overlay image centre,
+    # then maps the alpha bbox corners through that resize.
+    pop_ov = FakeOverlay(img, 300, 400, pop=0.2)
+    assert overlay_bbox(pop_ov) == [467, 463, 522, 504]
+
+    # Right-side ink that was previously missed: x 745 + 170..200 = 915..945 overlaps the right rail.
+    right_img = Image.new("RGBA", (200, 80), (0, 0, 0, 0))
+    ImageDraw.Draw(right_img).rectangle([170, 10, 199, 69], fill=(255, 255, 255, 255))
+    edge = FakeOverlay(right_img, 745, 700)
+    assert overlay_bbox(edge) == [915, 710, 945, 770]
+    assert any(h["zone"] == "right_140px_620_1520" for h in rect_zone_overlaps(overlay_bbox(edge)))
