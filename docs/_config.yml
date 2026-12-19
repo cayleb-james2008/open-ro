@@ -2,4 +2,3 @@
 # the working notes stay readable in the repo.
 exclude:
   - "*.md"
-  - architecture.svg
