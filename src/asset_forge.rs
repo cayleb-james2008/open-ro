@@ -4137,15 +4137,32 @@ pub fn export_polished_glb_to_project_meshes(
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .ok_or(())
     {
-        let _ = crate::mesh::merge_dir_manifest(&proj_meshes, key, &entry);
+        crate::mesh::merge_dir_manifest(&proj_meshes, key, &entry).map_err(|e| {
+            format!(
+                "merge dir manifest {} for '{key}': {e}",
+                proj_meshes.join("manifest.json").display()
+            )
+        })?;
     }
 
-    let _ = crate::opencloud::assets_codegen(project_dir, &json!({ "out": "src/shared/AssetIds.luau" }));
+    crate::opencloud::assets_codegen(project_dir, &json!({ "out": "src/shared/AssetIds.luau" }))
+        .map_err(|e| {
+            format!(
+                "regenerate AssetIds at src/shared/AssetIds.luau for '{key}': {}",
+                e.msg
+            )
+        })?;
     if project_dir.join("src/shared/content/AssetIds.luau").is_file() {
-        let _ = crate::opencloud::assets_codegen(
+        crate::opencloud::assets_codegen(
             project_dir,
             &json!({ "out": "src/shared/content/AssetIds.luau" }),
-        );
+        )
+        .map_err(|e| {
+            format!(
+                "regenerate AssetIds at src/shared/content/AssetIds.luau for '{key}': {}",
+                e.msg
+            )
+        })?;
     }
 
     Ok(json!({

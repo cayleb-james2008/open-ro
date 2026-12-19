@@ -26,7 +26,10 @@ fn today() -> u64 {
 fn save(s: &State) {
     if let Some(dir) = &s.dir {
         let body = json!({ "day": s.day, "calls": s.calls, "tokens": s.tokens, "daily_limit": s.limit });
-        let _ = std::fs::write(dir.join("usage.json"), body.to_string());
+        let path = dir.join("usage.json");
+        if let Err(e) = std::fs::write(&path, body.to_string()) {
+            eprintln!("openro: failed to save usage quota to {}: {e}", path.display());
+        }
     }
 }
 
