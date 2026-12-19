@@ -179,7 +179,7 @@ fn three_game_watch_map_synthesizes_patterns_and_renders_markdown() {
 
 #[test]
 fn watch_map_cli_writes_json_and_markdown_files() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_DIR"))
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("watch-map-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -225,7 +225,7 @@ fn watch_and_map_skill_is_bundled_and_exposed_to_agents() {
     assert!(system_prompt().contains("\"watch_and_map\""));
     assert!(project_system_prompt().contains("watch_and_map"));
 
-    let ext = PathBuf::from(env!("CARGO_TARGET_DIR"))
+    let ext = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("watch-map-skill-{}", std::process::id()));
     let empty_packs = ext.join("empty-packs");
     let _ = std::fs::remove_dir_all(&ext);
@@ -253,7 +253,7 @@ fn watch_and_map_skill_is_bundled_and_exposed_to_agents() {
 
 #[test]
 fn project_run_records_evidence_and_blocks_bot_play() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_DIR"))
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("watch-map-proj-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

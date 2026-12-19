@@ -75,7 +75,7 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
     static ENV_GUARD: Mutex<()> = Mutex::new(());
     let _g = ENV_GUARD.lock().unwrap();
 
-    let ext_project = PathBuf::from(env!("CARGO_TARGET_DIR"))
+    let ext_project = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("v153-ext-proj-{}", std::process::id()));
     let empty_packs = ext_project.join("empty-packs");
     let _ = std::fs::remove_dir_all(&ext_project);
