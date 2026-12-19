@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # UI taste and layout presets
@@ -13,6 +13,10 @@ Community defaults for packs, the stud UI skill and icons: `16-community-methods
 For **every UI rebuild or polish pass**, start with [52 mock-up-first UI rebuild](52-mock-up-first-ui-rebuild.md): mock-ups at 1920x1080 + 844x390 from real assets first, build to the mock-up geometry, capture every screen at both sizes, fresh image-capable reviewer verdict.
 
 ## Core Anime Reborn UI Principles & Per-Game Identity (Open-Ro Default)
+
+owner(2026-12-19): *"That's the style that the general game's UI is supposed to go by. I think it's really cool if you add different themes or twists to the art styles for the different zones or different packs they're opening or the different rarities to give it that next level of uniqueness without having everything feel very comicky. Really focusing on the Roblox style UI, the go-to style for the majority, but then for those cool unique touches to different pieces so that everything doesn't feel the same. ... like different raritys get different text fonts/plaques or animations, or themes/vibes."*
+- **Roblox-first baseline + per-zone / per-pack / per-rarity identity:** Keep the core HUD/modals clean modern Roblox simulator UI (not comic-book everything), while giving each zone, pack type (e.g. standard/raid/seasonal card backs), and rarity/finish its own material, typography, plaque, emblem silhouette, and entrance/idle animation (all generated via Nano Banana agents per `02-art-pipeline.md`).
+- **Image-generate static pieces and merge them into cohesive emblems (`owner, 2026-12-19`):** Static pop-up text, rarity/finish banners, collector grade stamps, icons, and card backs should be image-generated and locked together as one sculpted emblem (zero code-drawn stacked boxes behind baked art).
 
 owner(2026-12-17): *"I don't want those styles to stay the same for every single thing we do. I'd like to essentially have different top-left graphics generated for different games, and maybe buttons are made differently. Things should feel different for different UIs, but still have the same principles that Anime Reborn had with all of its UI. Dissect those principles and add those as Open-Ro defaults. Words — the words are the most important part."*
 
