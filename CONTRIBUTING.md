@@ -11,7 +11,7 @@ Thanks for contributing to open-ro. We follow concise, review-friendly engineeri
 
 1. Fork the repository and create a topic branch from `main` (`feat/...`, `fix/...`, `docs/...`).
 2. Make minimal, well-tested changes matching existing project style and security boundaries.
-3. For playbook, skill or script changes, run `python3 scripts/validate_pack.py`, `python3 scripts/vault_lint.py` and `pytest -q scripts` and `pytest -q tests`. For changes to the parked app, run `cargo test -- --test-threads=1` and `npm --prefix frontend run check:ui` before opening a PR. For interface changes, also run `npm --prefix frontend run check:users` and `npm --prefix frontend run check:journeys`. The `check-ui` workflow runs on every pull request.
+3. For playbook, skill or script changes, run `python3 scripts/validate_pack.py`, `python3 scripts/vault_lint.py` and `pytest -q scripts tests`. For changes to the local app (`src/`, `frontend/`), run `cargo test -- --test-threads=1` and `npm --prefix frontend run check:ui` before opening a PR. For interface changes, also run `npm --prefix frontend run check:users` and `npm --prefix frontend run check:journeys`. The `check-ui` workflow runs on every pull request.
 4. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit and PR titles:
    - `feat(scope): add ...`
    - `fix(scope): resolve ...`

@@ -8,23 +8,27 @@ Open-Ro is a playbook you hand to your own agent. Each method is written down as
 
 It is for people who build Roblox games with agents such as Claude Code, Codex, OpenCode or Antigravity, and who want the game tested, polished and kept alive after the first draft. Roblox's own tools can make that draft. Open-Ro starts there.
 
-It is not an app or an IDE. There is nothing to install and run as a product. [The earlier desktop app is parked](#the-parked-app).
+It is not an IDE. The playbook is the product. A Rust app (`openro-rs`) lives in the same repository as the author's local service for Discord, digests and a few CLI tools; [see below](#the-local-app).
 
-## Use it
+## Install
 
-Clone the repository:
+Send the repository to your agent:
+
+```text
+Read playbook/PLAYBOOK.md in https://github.com/cayleb-james2008/open-ro and follow it to finish and grow <your game>.
+```
+
+Or clone it yourself:
 
 ```sh
 git clone https://github.com/cayleb-james2008/open-ro.git
 ```
 
-Then tell your agent:
+[INSTALL.md](INSTALL.md) has the steps an agent follows, including the Python packages the scripts use.
 
-```text
-Read playbook/PLAYBOOK.md in the open-ro folder and follow it to finish and grow <your game>.
-```
+## How it works
 
-From there the agent:
+The agent:
 
 1. Gets oriented at [Home.md](Home.md), which links every note.
 2. Reads the [standing rules](playbook/rules/standing-rules.md) and your game's notes. The rules in the repository are the author's own, so change them to yours.
@@ -61,6 +65,18 @@ The author runs this loop with [Fleet](https://github.com/cayleb-james2008/fleet
 
 The [playbook](playbook/PLAYBOOK.md) has the full list.
 
+## Layout
+
+| Path | What is there |
+| --- | --- |
+| [`playbook/`](playbook/PLAYBOOK.md) | The playbook: rules, workflows, checks, personas, per-game presets and state, Luau modules and templates. |
+| [`skills/openro-quality/`](skills/openro-quality/) | One folder per skill, each with a `SKILL.md`. |
+| [`decisions/`](decisions/README.md) | The owner's rulings, one `ART-*.md` file each. |
+| [`scripts/`](scripts/) | Python tools the workflows run, with their tests. |
+| [`docs/`](docs/) | Long-form notes, API contracts, ADRs and the [website](https://cayleb-james2008.github.io/open-ro/). |
+| `src/`, `frontend/`, `service/`, `tests/` | The local app, its UI, its Discord hub and its Rust tests. |
+| `Home.md`, `*.base`, `.obsidian/app.json` | The Obsidian vault: map of content and saved views. |
+
 ## What you need
 
 - A coding agent that can read files and run commands, and your own model access.
@@ -68,23 +84,32 @@ The [playbook](playbook/PLAYBOOK.md) has the full list.
 - Roblox Studio for playtests. The automated playtest drivers are built for Linux with Studio running on a virtual display.
 - For publishing from the command line, a Roblox Open Cloud API key limited to your own games.
 
-Some methods depend on services you may not have. Each workflow says what it uses. A few notes describe the author's own games and machine; treat those as worked examples.
+## Tests
 
-Check the repository itself with:
+The `live-pack` workflow runs these on every change to the playbook, skills, scripts or tests:
 
 ```sh
 python3 scripts/validate_pack.py
 python3 scripts/vault_lint.py
-pytest -q scripts
-pytest -q tests
+python3 scripts/verify_invariants.py --skip-games
+pytest -q scripts tests
 ```
 
-## The parked app
+`rust-test` runs `cargo test` for the local app, and `check-ui` builds the app and drives its UI in headless Chromium.
 
-Open-Ro began as a desktop game maker written in Rust. Its code is still here (`src/`, `frontend/`, `service/`), nothing was deleted, and it is no longer developed or released. The downloads on the releases page are its last builds. [What was parked and why](playbook/PARKED.md).
+## Limits
+
+- Some methods depend on services you may not have, such as image and video generators. Each workflow says what it uses.
+- A few notes describe the author's own games, paths and machine. Treat them as worked examples.
+- The player panel's reasons for staying or spending are modeled, not measured.
+- Playtest automation is Linux-first.
+
+## The local app
+
+Open-Ro began as a desktop game maker written in Rust. It stopped being a product on 2026-12-09, because Roblox Build and Studio's own agents now make the first draft ([why](playbook/PARKED.md)). The author still runs it locally and keeps it maintained, because some workflows call it: the Discord manager and digest ([workflow 06](playbook/workflows/06-discord.md)), `pixel-slice` and `watch-map`. It gets no public releases; the downloads on the releases page are older builds. To build it from source, see [INSTALL.md](INSTALL.md#the-local-app).
 
 ## Links
 
 [Changelog](CHANGELOG.md) &nbsp;·&nbsp; [Security](SECURITY.md) &nbsp;·&nbsp; [Contributing](CONTRIBUTING.md) &nbsp;·&nbsp; [Code of Conduct](CODE_OF_CONDUCT.md)
 
-[MIT](LICENSE). Use it, fork it, ship it.
+[MIT](LICENSE).
