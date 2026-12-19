@@ -26,3 +26,10 @@ Rules the video must follow (Roblox video guidelines):
 - Xbox, PlayStation and VR do not show video thumbnails
 
 Creative direction (owner, 2026-12-09): no intro - open on real gameplay - and end on an ultimate effect or a rare moment. See `05-ads.md`.
+
+## Frame check (every captured or staged video)
+
+Run the automatic frame check before a video is shared or uploaded: **in Studio every 0.25s, project actor and card boxes to screen and fail on overlaps, edge crops (except marked close-ups), parts inside scenery, actors floating over 0.5 studs, untextured cards; after render, contact sheets every 0.25s reviewed by an image-capable model. Done only when both lists are empty.**
+
+- In-Studio part: the story director (`scripts/story_stage/director.luau`) audits every 0.25 s and writes `framecheck_<id>.json`; any finding fails the check.
+- After render: `python3 scripts/video_ad_studio.py framecheck --config ads.json` verifies the Studio audit and writes 0.25 s contact sheets (`<work_dir>/framecheck/<id>/sheet_*.jpg`); a fresh image-capable model opens every sheet and lists overlaps, clipping or nonsense in a reviewer verdict. Both lists must be empty to ship.

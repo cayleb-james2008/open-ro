@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Video ad formulas: In This Town, luck number, ranking moments
@@ -83,13 +83,15 @@ Moments are the game's own big-win screens, each 10 to 25 s in the original, ord
 ## Run it (one command)
 Use the parameterized generator `scripts/video_ad_studio.py` driven by a per-game `ads.json` manifest (no game-specific paths or titles hardcoded):
 1. Initialize & validate config: `python3 scripts/video_ad_studio.py init-config --game <slug> --title "<Game Title>" --out ads.json` and `python3 scripts/video_ad_studio.py validate --config ads.json --check-files`.
-2. Render all 3 vertical formats + the silent 16:9 Roblox Home gameplay preview: `python3 scripts/video_ad_studio.py render --config ads.json [--only all|story|luck|ranking|preview]`.
+2. Render all 3 vertical formats + the silent 16:9 Roblox Home gameplay preview: `python3 scripts/video_ad_studio.py render --config ads.json [--only all|story|luck|ranking|preview]`. `render --only story` fails closed unless the in-Studio frame audit (`framecheck_<id>.json`) exists with zero findings, and writes 0.25 s contact sheets to `<work_dir>/framecheck/<id>/` after render. Run the gate and sheets on their own with `python3 scripts/video_ad_studio.py framecheck --config ads.json`.
 3. QC & launch-kit check: `python3 scripts/video_ad_studio.py qc out/*.mp4 --json`, verify the 16:9 preview with `scripts/gameplay_video.py`, and run `python3 scripts/launch_package_gate.py audit --game-root <game> --json`.
 4. Cold judge: a fresh reviewer gets only the ask, the contact sheets, and the beat table; fix the biggest gaps; log the round.
 
 *(Legacy scratch reference: `~/Work/scratch/iter-1216/ads/` held the initial prototype scripts `make_ads.sh`, `render.py`, `cuts.py`, `make_luck.py`, `make_rank.py`, `render_story.py`, `wide.py` before promotion to `scripts/video_ad_studio.py`.)*
 
 ## Checks before any ad goes anywhere
+- [ ] **Frame check (hard gate): in Studio every 0.25s, project actor and card boxes to screen and fail on overlaps, edge crops (except marked close-ups), parts inside scenery, actors floating over 0.5 studs, untextured cards; after render, contact sheets every 0.25s reviewed by an image-capable model. Done only when both lists are empty.** Studio findings live in `framecheck_<id>.json` (overlaps, edge crops except marked close-ups, parts inside scenery, floating > 0.5 studs, untextured cards, empty/tiny subjects, caption over subject); post-render sheets are written to `<work_dir>/framecheck/<id>/` and a fresh image-capable reviewer must report an empty overlap/clipping/nonsense list.
+- [ ] Hand-typed staging never ships unchecked: cards are held in the raised hand or clearly mid-flight with real art (never card backs / unattended floats over faces or torsos), actors have feet on the ground, the giant is scaled to the street, and every shot auto-frames a readable subject. Captions use per-shot placement/size data (`shots[i].caption = {y, size}`) and never cover a face, card or main subject.
 - [ ] Beat table of the ad matches the format above (hook line, caption look, shot length, twist or tier order).
 - [ ] Story ads use Roblox Studio R6 `HumanoidDescription` avatars (`scripts/story_stage/`) or `town-story-engine` catalog rigs + real textured card/item decals (zero crude Blender cube rigs or blank white rectangles).
 - [ ] Side-by-side sheet against the reference exists and was judged by someone who did not make it.
