@@ -61,7 +61,7 @@ pub fn start(shared: &Arc<Shared>) {
                 continue;
             }
             save(&dir, on, now());
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             shared.append_lines_to(&chat_id, &["Weekly check-in: looking at how your game is doing.".to_string()]);
             shared.runs.enqueue(crate::agent::runs::EnqueueRun {
                 chat_id,

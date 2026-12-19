@@ -211,15 +211,15 @@ fn note_backup_used(label: &str) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     BACKUP_USES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    *BACKUP_NOTE.lock().unwrap() = Some(BackupNote { label: label.to_string(), at_unix });
+    *BACKUP_NOTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(BackupNote { label: label.to_string(), at_unix });
 }
 
 fn clear_backup_note() {
-    *BACKUP_NOTE.lock().unwrap() = None;
+    *BACKUP_NOTE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 pub fn backup_last_used() -> Option<BackupNote> {
-    BACKUP_NOTE.lock().unwrap().clone()
+    BACKUP_NOTE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// How many turns the backup has answered so far (for "Used your backup AI" in one answer).
@@ -365,28 +365,28 @@ pub fn agy_models(refresh: bool) -> Vec<AgyModel> {
     let cache = agy_cache();
     let bin = agy_bin();
     if !refresh {
-        if let Some((at, b, list)) = cache.lock().unwrap().as_ref() {
+        if let Some((at, b, list)) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             if b == &bin && at.elapsed() < Duration::from_secs(600) {
                 return list.clone();
             }
         }
     }
     if refresh {
-        let mut slot = agy_issue_slot().lock().unwrap();
+        let mut slot = agy_issue_slot().lock().unwrap_or_else(|e| e.into_inner());
         if slot.as_ref().is_some_and(|i| i.kind == "auth") {
             *slot = None;
         }
     }
     let listed = run_agy_models(&bin);
     let list = if listed.is_empty() { fallback_agy_models() } else { listed };
-    *cache.lock().unwrap() = Some((Instant::now(), bin, list.clone()));
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), bin, list.clone()));
     list
 }
 
 /// Cached model list without ever running agy (None until a refresh happened).
 pub fn agy_models_cached() -> Option<Vec<AgyModel>> {
     // Same cache as `agy_models`; a zero-cost peek for status snapshots.
-    agy_cache().lock().unwrap().as_ref().map(|(_, _, l)| l.clone())
+    agy_cache().lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(_, _, l)| l.clone())
 }
 
 fn agy_cache() -> &'static ModelCache {
@@ -409,7 +409,7 @@ fn agy_issue_slot() -> &'static Mutex<Option<AgyIssue>> {
 }
 
 pub fn agy_last_issue() -> Option<AgyIssue> {
-    agy_issue_slot().lock().unwrap().clone()
+    agy_issue_slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn record_agy_issue(raw: &str, message: &str) {
@@ -426,7 +426,7 @@ fn record_agy_issue(raw: &str, message: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    *agy_issue_slot().lock().unwrap() = Some(AgyIssue {
+    *agy_issue_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(AgyIssue {
         kind,
         message: message.to_string(),
         resets_in,
@@ -1372,7 +1372,7 @@ impl ModelClient {
         let stderr_text = err_thread.join().unwrap_or_default();
         match parse_agy_stream(&lines) {
             AgyOutcome::Text(t) => {
-                *agy_issue_slot().lock().unwrap() = None;
+                *agy_issue_slot().lock().unwrap_or_else(|e| e.into_inner()) = None;
                 Ok(t)
             }
             AgyOutcome::Error(e) => {

@@ -134,7 +134,7 @@ impl BuildEventHub {
             progress: progress.min(100),
         };
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.events.len() >= MAX_RING_EVENTS {
                 st.events.pop_front();
             }
@@ -151,7 +151,7 @@ impl BuildEventHub {
 
     /// Snapshot of recent events (used for initial SSE status frame and JSON polling fallback).
     pub fn recent_json(&self, since_seq: u64) -> Value {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let events: Vec<Value> = st
             .events
             .iter()
@@ -169,7 +169,7 @@ impl BuildEventHub {
     /// Close all active SSE streams cleanly (used in tests or shutdown).
     pub fn shutdown(&self) {
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.closed = true;
         }
         self.notify.notify_all();
@@ -205,7 +205,7 @@ impl BuildEventHub {
 
         // Send initial status snapshot + any missed events since Last-Event-ID.
         let (mut cursor, init_payload, missed) = {
-            let st = self.state.lock().unwrap();
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let recent: Vec<Value> = st.events.iter().rev().take(12).rev().map(|e| e.to_json()).collect();
             let missed: Vec<BuildEvent> = if last_event_id > 0 {
                 st.events
@@ -241,12 +241,12 @@ impl BuildEventHub {
 
         loop {
             let batch: Vec<BuildEvent> = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if st.closed {
                     return Ok(());
                 }
                 if st.latest_seq <= cursor {
-                    let (guard, _) = self.notify.wait_timeout(st, KEEPALIVE_INTERVAL).unwrap();
+                    let (guard, _) = self.notify.wait_timeout(st, KEEPALIVE_INTERVAL).unwrap_or_else(|e| e.into_inner());
                     st = guard;
                 }
                 if st.closed {

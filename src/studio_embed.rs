@@ -4392,7 +4392,7 @@ pub fn ensure_live_studio_attached(shared: &crate::server::Shared) -> bool {
         .ok()
         .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0");
     let (cfg_cmd, workspace_mode) = {
-        let cfg = shared.config.lock().unwrap();
+        let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner());
         (cfg.mcp_command.clone(), cfg.workspace_mode.clone())
     };
     let env_cmd = std::env::var("OPENRO_MCP_COMMAND").ok();
@@ -4411,7 +4411,7 @@ pub fn ensure_live_studio_attached(shared: &crate::server::Shared) -> bool {
     );
     let Some(command) = command else { return false };
     {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let live = guard.as_mut().and_then(|a| a.studio.as_mut()).is_some_and(|b| match b {
             crate::place::PlaceBackend::Mcp(m) => m.has_live_studio(),
             _ => false,
@@ -4427,7 +4427,7 @@ pub fn ensure_live_studio_attached(shared: &crate::server::Shared) -> bool {
     ) else {
         return false;
     };
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else { return false };
     agent.studio = Some(crate::place::PlaceBackend::Mcp(client));
     agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
@@ -5601,13 +5601,13 @@ impl StudioCuaLog {
             ok: input.ok,
         };
         {
-            let mut ring = self.events.lock().unwrap();
+            let mut ring = self.events.lock().unwrap_or_else(|e| e.into_inner());
             if ring.len() >= MAX_CUA_LOG_ENTRIES {
                 ring.pop_front();
             }
             ring.push_back(ev.clone());
         }
-        if let Some(hub) = self.stream_hub.lock().unwrap().as_ref() {
+        if let Some(hub) = self.stream_hub.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             hub.push_cua_event(ev.to_json());
         }
         ev
@@ -5615,14 +5615,14 @@ impl StudioCuaLog {
 
     pub fn recent(&self, limit: usize) -> Vec<StudioCuaEvent> {
         let cap = limit.min(MAX_CUA_LOG_ENTRIES);
-        let ring = self.events.lock().unwrap();
+        let ring = self.events.lock().unwrap_or_else(|e| e.into_inner());
         let skip = ring.len().saturating_sub(cap);
         ring.iter().skip(skip).cloned().collect()
     }
 
     pub fn since(&self, since_id: u64, limit: usize) -> Vec<StudioCuaEvent> {
         let cap = limit.min(MAX_CUA_LOG_ENTRIES);
-        let ring = self.events.lock().unwrap();
+        let ring = self.events.lock().unwrap_or_else(|e| e.into_inner());
         let filtered: Vec<StudioCuaEvent> =
             ring.iter().filter(|e| e.id > since_id).cloned().collect();
         let skip = filtered.len().saturating_sub(cap);

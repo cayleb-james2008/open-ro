@@ -256,18 +256,18 @@ impl StudioPluginBridge {
         if trimmed.is_empty() {
             return false;
         }
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         constant_time_eq(guard.token.as_bytes(), trimmed.as_bytes())
     }
 
     /// Return the raw token ONLY for local `OpenRoCompanion.lua` templating/download/install.
     pub fn token_for_local_template(&self) -> String {
-        self.inner.lock().unwrap().token.clone()
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).token.clone()
     }
 
     /// True when the plugin completed a handshake/poll within `PLUGIN_HEARTBEAT_TTL_MS`.
     pub fn is_connected(&self) -> bool {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.connected
             && guard.last_heartbeat_ms > 0
             && now_ms().saturating_sub(guard.last_heartbeat_ms) <= PLUGIN_HEARTBEAT_TTL_MS
@@ -281,7 +281,7 @@ impl StudioPluginBridge {
         selection: Vec<String>,
     ) -> Value {
         let now = now_ms();
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.connected = true;
         guard.last_heartbeat_ms = now;
         if !studio_name.trim().is_empty() {
@@ -311,7 +311,7 @@ impl StudioPluginBridge {
     pub fn poll_next_command(&self, timeout: Duration) -> Option<PluginCommand> {
         let capped = timeout.min(Duration::from_millis(MAX_POLL_TIMEOUT_MS));
         let deadline = Instant::now() + capped;
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.connected = true;
         guard.last_heartbeat_ms = now_ms();
         loop {
@@ -325,7 +325,7 @@ impl StudioPluginBridge {
                 guard.last_heartbeat_ms = now_ms();
                 return None;
             }
-            let (new_guard, wait_res) = self.cmd_cv.wait_timeout(guard, remaining).unwrap();
+            let (new_guard, wait_res) = self.cmd_cv.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
             guard = new_guard;
             if wait_res.timed_out() && guard.pending.is_empty() {
                 guard.last_heartbeat_ms = now_ms();
@@ -343,7 +343,7 @@ impl StudioPluginBridge {
         error: Option<String>,
         selection: Option<Vec<String>>,
     ) -> bool {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.connected = true;
         guard.last_heartbeat_ms = now_ms();
         if let Some(sel) = selection {
@@ -377,10 +377,10 @@ impl StudioPluginBridge {
         timeout: Duration,
     ) -> Result<Value, String> {
         let deadline = Instant::now() + timeout;
-        let place = self.inner.lock().unwrap().place_name.clone();
+        let place = self.inner.lock().unwrap_or_else(|e| e.into_inner()).place_name.clone();
         // A plugin that has not said which game it is in is not written to either.
         crate::mcp::place_matches_project(&place)?;
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let alive = guard.connected
             && guard.last_heartbeat_ms > 0
             && now_ms().saturating_sub(guard.last_heartbeat_ms) <= PLUGIN_HEARTBEAT_TTL_MS;
@@ -417,7 +417,7 @@ impl StudioPluginBridge {
                     timeout.as_secs().max(1)
                 ));
             }
-            let (new_guard, wait_res) = self.res_cv.wait_timeout(guard, remaining).unwrap();
+            let (new_guard, wait_res) = self.res_cv.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
             guard = new_guard;
             if wait_res.timed_out() && !guard.results.contains_key(&id) {
                 guard.pending.retain(|c| c.id != id);
@@ -437,7 +437,7 @@ impl StudioPluginBridge {
             .as_ref()
             .map(|d| d.join(COMPANION_PLUGIN_FILENAME));
         let installed = install_file.as_ref().is_some_and(|p| p.is_file());
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let connected = guard.connected
             && guard.last_heartbeat_ms > 0
             && now_ms().saturating_sub(guard.last_heartbeat_ms) <= PLUGIN_HEARTBEAT_TTL_MS;

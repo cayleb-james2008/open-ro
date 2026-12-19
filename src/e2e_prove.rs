@@ -1491,7 +1491,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     }
 
     let _ = crate::studio_embed::ensure_live_studio_attached(shared);
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
         Some(crate::place::PlaceBackend::Mcp(m)) => {
             if m.has_live_studio() && crate::studio_embed::probe_client_place_open(m) {

@@ -7050,7 +7050,7 @@ pub fn verify_studio_device(
         Option<String>,
     )> = {
         let _ = crate::studio_embed::ensure_live_studio_attached(shared);
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
                 if m.has_live_studio() {
@@ -7779,7 +7779,7 @@ pub fn verify_studio_audio(
 
     let live_out: Option<(Value, StudioVerifyReadiness)> = {
         let _ = crate::studio_embed::ensure_live_studio_attached(shared);
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
                 if m.has_live_studio() {
@@ -8857,7 +8857,7 @@ pub fn verify_studio_ui_craft(
 
     let live_out: Option<Value> = {
         let _ = crate::studio_embed::ensure_live_studio_attached(shared);
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
                 if m.has_live_studio() && crate::studio_embed::probe_client_place_open(m) {
@@ -9831,7 +9831,7 @@ pub fn verify_studio_ui_golden(
     let mut readiness_attempts = 0u32;
     let live: Option<UiGoldenLive> = {
         let _ = crate::studio_embed::ensure_live_studio_attached(shared);
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
                 if m.has_live_studio() { Some(m) } else { None }

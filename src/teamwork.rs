@@ -788,7 +788,7 @@ impl StudioLeaseLock {
     }
 
     pub fn current(&self) -> Option<StudioLeaseInfo> {
-        self.holder.lock().unwrap().clone()
+        self.holder.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn acquire<F>(
@@ -805,7 +805,7 @@ impl StudioLeaseLock {
             if cancelled() {
                 return Err("cancelled while waiting for internal Studio lease".to_string());
             }
-            let guard = self.holder.lock().unwrap();
+            let guard = self.holder.lock().unwrap_or_else(|e| e.into_inner());
             if guard.is_none() {
                 let mut g = guard;
                 let info = StudioLeaseInfo {
@@ -817,7 +817,7 @@ impl StudioLeaseLock {
                 *g = Some(info);
                 return Ok(StudioLeaseGuard { lock: Arc::clone(self) });
             }
-            let (g, _) = self.cv.wait_timeout(guard, Duration::from_millis(80)).unwrap();
+            let (g, _) = self.cv.wait_timeout(guard, Duration::from_millis(80)).unwrap_or_else(|e| e.into_inner());
             drop(g);
         }
     }
@@ -829,7 +829,7 @@ pub struct StudioLeaseGuard {
 
 impl Drop for StudioLeaseGuard {
     fn drop(&mut self) {
-        *self.lock.holder.lock().unwrap() = None;
+        *self.lock.holder.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.lock.cv.notify_all();
     }
 }
@@ -866,7 +866,7 @@ impl QuotaScheduler {
     }
 
     pub fn snapshot(&self) -> (usize, usize, usize, QuotaState) {
-        let st = self.inner.lock().unwrap();
+        let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         (
             st.max_concurrency,
             st.active_calls,
@@ -877,7 +877,7 @@ impl QuotaScheduler {
 
     pub fn set_stopped(&self, stopped: bool) {
         {
-            let mut st = self.inner.lock().unwrap();
+            let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             st.stopped = stopped;
             if !stopped {
                 st.quota.active = false;
@@ -888,7 +888,7 @@ impl QuotaScheduler {
     }
 
     pub fn clear_quota_on_success(&self) -> bool {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let was_active = st.quota.active || st.quota.retries > 0;
         if was_active {
             st.quota = QuotaState::default();
@@ -898,7 +898,7 @@ impl QuotaScheduler {
     }
 
     pub fn record_quota_error(&self, reset_in: Option<String>, backoff_ms: u64, message: String) -> QuotaState {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let retries = st.quota.retries.saturating_add(1);
         let resume_at = now_ms().saturating_add(backoff_ms.max(10));
         st.quota = QuotaState {
@@ -921,7 +921,7 @@ impl QuotaScheduler {
             if cancelled() {
                 return Err("run or agent stopped".to_string());
             }
-            let mut st = self.inner.lock().unwrap();
+            let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if st.stopped {
                 return Err("run or agent stopped".to_string());
             }
@@ -930,7 +930,7 @@ impl QuotaScheduler {
                 if let Some(until) = st.quota.resume_at_ms {
                     if now < until {
                         let wait = Duration::from_millis((until - now).min(150));
-                        let (g, _) = self.cv.wait_timeout(st, wait).unwrap();
+                        let (g, _) = self.cv.wait_timeout(st, wait).unwrap_or_else(|e| e.into_inner());
                         drop(g);
                         continue;
                     }
@@ -951,7 +951,7 @@ impl QuotaScheduler {
             let (g, _) = self
                 .cv
                 .wait_timeout(st, Duration::from_millis(100))
-                .unwrap();
+                .unwrap_or_else(|e| e.into_inner());
             drop(g);
         }
     }
@@ -963,7 +963,7 @@ pub struct ModelCallPermit {
 
 impl Drop for ModelCallPermit {
     fn drop(&mut self) {
-        let mut st = self.sched.inner.lock().unwrap();
+        let mut st = self.sched.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.active_calls = st.active_calls.saturating_sub(1);
         self.sched.cv.notify_all();
     }
@@ -1080,7 +1080,7 @@ fn wait_transient_backoff(
     backoff_ms: u64,
 ) -> bool {
     let deadline = std::time::Instant::now() + Duration::from_millis(backoff_ms);
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     loop {
         if st.stop_requested || st.status != RunStatus::Running {
             return true;
@@ -1098,7 +1098,7 @@ fn wait_transient_backoff(
         let (guard, _) = handle
             .wake_cv
             .wait_timeout(st, deadline.saturating_duration_since(now))
-            .unwrap();
+            .unwrap_or_else(|e| e.into_inner());
         st = guard;
     }
 }
@@ -1672,8 +1672,8 @@ pub struct TeamworkManager {
 impl TeamworkManager {
     /// True while any team run is working. A run left open waiting for the person is not.
     pub fn building(&self) -> bool {
-        self.runs.lock().unwrap().values().any(|h| {
-            let st = h.state.lock().unwrap();
+        self.runs.lock().unwrap_or_else(|e| e.into_inner()).values().any(|h| {
+            let st = h.state.lock().unwrap_or_else(|e| e.into_inner());
             st.status == RunStatus::Running
                 && !st.stop_requested
                 && (st.roster.iter().any(|a| matches!(a.state, AgentWorkState::Working | AgentWorkState::Retrying))
@@ -1710,13 +1710,13 @@ impl TeamworkManager {
     /// without advancing its active tool/turn, cancel that generation, and spawn
     /// a fresh worker generation so a hung step never wedges the whole swarm.
     pub fn recover_stalled_workers(self: &Arc<Self>, shared: &Arc<Shared>) -> usize {
-        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap().values().cloned().collect();
+        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
         let now = now_ms();
         let mut recovered = 0usize;
         for handle in handles {
             let mut to_respawn: Vec<(String, u64)> = Vec::new();
             {
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if st.status != RunStatus::Running || st.stop_requested {
                     continue;
                 }
@@ -1777,10 +1777,10 @@ impl TeamworkManager {
     }
 
     pub fn shutdown(&self) {
-        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap().values().cloned().collect();
+        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
         for h in handles {
             {
-                let mut st = h.state.lock().unwrap();
+                let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.stop_requested = true;
             }
             h.scheduler.set_stopped(true);
@@ -1849,14 +1849,14 @@ impl TeamworkManager {
             }
         }
 
-        let mut loaded = self.runs.lock().unwrap();
+        let mut loaded = self.runs.lock().unwrap_or_else(|e| e.into_inner());
         for sdir in storage_dirs {
             if !sdir.join("run.json").is_file() {
                 continue;
             }
             match load_run_from_dir(&sdir) {
                 Ok((handle, _was_running)) => {
-                    let id = handle.state.lock().unwrap().id.clone();
+                    let id = handle.state.lock().unwrap_or_else(|e| e.into_inner()).id.clone();
                     loaded.insert(id, handle);
                 }
                 // Unreadable run record: set it aside (bytes kept) instead of hiding it forever.
@@ -1876,10 +1876,10 @@ impl TeamworkManager {
         {
             return;
         }
-        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap().values().cloned().collect();
+        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
         for h in handles {
             let should_resume = {
-                let mut st = h.state.lock().unwrap();
+                let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
                 if st.status == RunStatus::Running {
                     st.stop_requested = false;
                     let _ = st.append_board(
@@ -1905,16 +1905,16 @@ impl TeamworkManager {
 
     fn save_index(&self) {
         let Some(data_dir) = &self.data_dir else { return };
-        let runs = self.runs.lock().unwrap();
+        let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
         let dirs: Vec<String> = runs
             .values()
-            .map(|h| h.state.lock().unwrap().storage_dir.to_string_lossy().into_owned())
+            .map(|h| h.state.lock().unwrap_or_else(|e| e.into_inner()).storage_dir.to_string_lossy().into_owned())
             .collect();
         let _ = write_json_atomic(&data_dir.join("teamwork-runs.json"), &json!({ "runs": dirs }));
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<RunHandle>> {
-        self.runs.lock().unwrap().get(id).cloned()
+        self.runs.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
     }
 
     /// v1.52.0 glue: a swarm resume passes the swarm id, while the bound
@@ -1922,9 +1922,9 @@ impl TeamworkManager {
     /// snapshot stored under the run's project dir. Only a real on-disk
     /// binding counts; a guess never resurrects an unrelated run.
     pub fn find_run_by_swarm_id(&self, swarm_id: &str) -> Option<Arc<RunHandle>> {
-        let runs: Vec<Arc<RunHandle>> = self.runs.lock().unwrap().values().cloned().collect();
+        let runs: Vec<Arc<RunHandle>> = self.runs.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
         runs.into_iter().find(|h| {
-            let st = h.state.lock().unwrap();
+            let st = h.state.lock().unwrap_or_else(|e| e.into_inner());
             crate::swarm_default::safe_swarm_run_path(&st.project_dir, swarm_id)
                 .is_ok_and(|p| p.is_file())
         })
@@ -2195,7 +2195,7 @@ fn serve_sse_stream(
     let _ = stream.set_nodelay(true);
 
     let (mut cursor, init_json, missed) = {
-        let st = handle.state.lock().unwrap();
+        let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let (max_c, active_c, _, quota) = handle.scheduler.snapshot();
         let lease = mgr.studio_lease();
         let recent: Vec<Value> = st
@@ -2254,10 +2254,10 @@ fn serve_sse_stream(
 
     loop {
         let batch: Vec<TeamEvent> = {
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             let head = st.events.back().map(|e| e.event_seq).unwrap_or(0);
             if head <= cursor && !st.stop_requested {
-                let (g, _) = handle.sse_cv.wait_timeout(st, KEEPALIVE_INTERVAL).unwrap();
+                let (g, _) = handle.sse_cv.wait_timeout(st, KEEPALIVE_INTERVAL).unwrap_or_else(|e| e.into_inner());
                 st = g;
             }
             let list: Vec<TeamEvent> = st
@@ -2306,7 +2306,7 @@ pub fn image_file(shared: &Shared, full_path: &str) -> Option<Result<(&'static s
     }
     let read = || {
         let handle = shared.teamwork.get(id).ok_or("unknown run")?;
-        let dir = handle.state.lock().unwrap().project_dir.clone();
+        let dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
         read_project_image(&dir, &crate::opencloud::percent_decode(rel))
     };
     Some(read())
@@ -2504,7 +2504,7 @@ fn create_run(shared: &Arc<Shared>, body: &Value) -> TeamworkReply {
         .teamwork
         .runs
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(run_id, Arc::clone(&handle));
     shared.teamwork.save_index();
 
@@ -2640,10 +2640,10 @@ fn build_initial_roster(
 
 fn list_runs(shared: &Arc<Shared>, query: &str) -> TeamworkReply {
     let filter_proj = parse_query_str(query, "project_id");
-    let handles: Vec<Arc<RunHandle>> = shared.teamwork.runs.lock().unwrap().values().cloned().collect();
+    let handles: Vec<Arc<RunHandle>> = shared.teamwork.runs.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
     let mut items: Vec<(u64, Value)> = Vec::new();
     for h in handles {
-        let st = h.state.lock().unwrap();
+        let st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pid) = &filter_proj {
             if st.project_id.as_deref() != Some(pid.as_str()) {
                 continue;
@@ -2663,7 +2663,7 @@ fn get_run(shared: &Arc<Shared>, id: &str, since_seq: u64) -> TeamworkReply {
     };
     let (max_c, active_c, peak_c, quota) = h.scheduler.snapshot();
     let lease = shared.teamwork.studio_lease();
-    let st = h.state.lock().unwrap();
+    let st = h.state.lock().unwrap_or_else(|e| e.into_inner());
     TeamworkReply::json(
         "200 OK",
         st.detail_json(max_c, active_c, peak_c, &quota, lease.as_ref(), since_seq),
@@ -2691,7 +2691,7 @@ fn human_post(shared: &Arc<Shared>, id: &str, body: &Value) -> TeamworkReply {
 
     let mut need_spawn = false;
     let (msg, woken) = {
-        let mut st = h.state.lock().unwrap();
+        let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         let msg = match st.append_board(author, BoardKind::Human, text, None) {
             Ok(m) => m,
             Err(e) => return TeamworkReply::err("500 Internal Server Error", e),
@@ -2774,7 +2774,7 @@ fn mutation_tracker() -> &'static MutationTracker {
 /// in-flight worker deterministically; the worker loop uses MutationGuard.
 pub fn begin_in_flight_mutation(run_id: &str) -> u32 {
     let tracker = mutation_tracker();
-    let mut counts = tracker.counts.lock().unwrap();
+    let mut counts = tracker.counts.lock().unwrap_or_else(|e| e.into_inner());
     let n = counts.entry(run_id.to_string()).or_insert(0);
     *n = n.saturating_add(1);
     *n
@@ -2783,7 +2783,7 @@ pub fn begin_in_flight_mutation(run_id: &str) -> u32 {
 /// Mark one worker mutation complete. Saturating and always wakes drainers.
 pub fn end_in_flight_mutation(run_id: &str) -> u32 {
     let tracker = mutation_tracker();
-    let mut counts = tracker.counts.lock().unwrap();
+    let mut counts = tracker.counts.lock().unwrap_or_else(|e| e.into_inner());
     let remaining = match counts.get_mut(run_id) {
         Some(n) => {
             *n = n.saturating_sub(1);
@@ -2823,7 +2823,7 @@ pub fn drain_in_flight_mutations(
     let budget = timeout_ms.min(MAX_DRAIN_TIMEOUT_MS);
     let tracker = mutation_tracker();
     let started = Instant::now();
-    let mut counts = tracker.counts.lock().unwrap();
+    let mut counts = tracker.counts.lock().unwrap_or_else(|e| e.into_inner());
     let in_flight_before = counts.get(run_id).copied().unwrap_or(0);
     let mut remaining = in_flight_before;
     while remaining > 0 {
@@ -2853,12 +2853,12 @@ pub fn drain_in_flight_mutations(
 /// this resolved id rather than the caller's swarm id.
 fn bound_team_run_id(shared: &Arc<Shared>, run_id: &str) -> Option<String> {
     if let Some(h) = shared.teamwork.get(run_id) {
-        return Some(h.state.lock().unwrap().id.clone());
+        return Some(h.state.lock().unwrap_or_else(|e| e.into_inner()).id.clone());
     }
     shared
         .teamwork
         .find_run_by_swarm_id(run_id)
-        .map(|h| h.state.lock().unwrap().id.clone())
+        .map(|h| h.state.lock().unwrap_or_else(|e| e.into_inner()).id.clone())
 }
 
 /// Rebind a persisted swarm run to its live Teamwork run. Idempotent: an
@@ -2876,7 +2876,7 @@ pub fn resume_run_now(shared: &Arc<Shared>, run_id: &str) -> Result<Value, Strin
         .teamwork
         .get(&team_id)
         .is_some_and(|h| {
-            let st = h.state.lock().unwrap();
+            let st = h.state.lock().unwrap_or_else(|e| e.into_inner());
             st.status == RunStatus::Running && !st.stop_requested
         });
     let resumed = if already_live {
@@ -2964,7 +2964,7 @@ fn stop_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
     // THEN drain. Draining before cancellation can wait on a worker that is
     // still running and never settles within the bound.
     let summary = {
-        let mut st = h.state.lock().unwrap();
+        let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         let ts = now_ms();
         st.stop_requested = true;
         st.status = RunStatus::Stopped;
@@ -3007,7 +3007,7 @@ fn resume_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
         return TeamworkReply::err("404 Not Found", format!("unknown teamwork run '{id}'"));
     };
     let (summary, woken) = {
-        let mut st = h.state.lock().unwrap();
+        let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         let ts = now_ms();
         st.stop_requested = false;
         st.status = RunStatus::Running;
@@ -3049,7 +3049,7 @@ fn kill_agent(shared: &Arc<Shared>, id: &str, raw_name: &str, body: &Value) -> T
         .unwrap_or("killed by owner");
 
     let agent_json = {
-        let mut st = h.state.lock().unwrap();
+        let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(idx) = st.agent_index(raw_name) else {
             return TeamworkReply::err("404 Not Found", format!("unknown agent '{raw_name}'"));
         };
@@ -3107,7 +3107,7 @@ fn restart_agent(shared: &Arc<Shared>, id: &str, raw_name: &str, body: &Value) -
     let brief = body.get("brief").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
 
     let (agent_json, gen, agent_name, should_spawn) = {
-        let mut st = h.state.lock().unwrap();
+        let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(idx) = st.agent_index(raw_name) else {
             return TeamworkReply::err("404 Not Found", format!("unknown agent '{raw_name}'"));
         };
@@ -3153,7 +3153,7 @@ fn get_agent_trace(shared: &Arc<Shared>, id: &str, raw_name: &str, since: u64) -
         return TeamworkReply::err("404 Not Found", format!("unknown teamwork run '{id}'"));
     };
     let (agent_json, trace_path, messages) = {
-        let st = h.state.lock().unwrap();
+        let st = h.state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(idx) = st.agent_index(raw_name) else {
             return TeamworkReply::err("404 Not Found", format!("unknown agent '{raw_name}'"));
         };
@@ -3198,7 +3198,7 @@ fn resolve_project_target(
         .filter(|s| !s.is_empty())
         .map(String::from);
     {
-        let store = shared.projects.lock().unwrap();
+        let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
         let target_id = want.as_deref().or(store.active.as_deref());
         if let Some(id) = target_id {
             if let Some(r) = store.find(id) {
@@ -3239,7 +3239,7 @@ pub(crate) fn juice_vision_client(shared: &Shared) -> Option<ModelClient> {
 }
 
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
-    let mut cfg = shared.config.lock().unwrap().clone();
+    let mut cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let explicit = override_model.map(str::trim).filter(|s| !s.is_empty());
     // Always the provider chosen in Settings (or the env vars set for it). A run that
     // names another model only changes the model name, never the provider.
@@ -3259,7 +3259,7 @@ fn spawn_all_workers(
     handle: &Arc<RunHandle>,
 ) {
     let to_spawn: Vec<(String, u64)> = {
-        let st = handle.state.lock().unwrap();
+        let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         st.roster
             .iter()
             .filter(|a| !a.killed)
@@ -3287,7 +3287,7 @@ fn spawn_worker(
 }
 
 fn is_cancelled(handle: &Arc<RunHandle>, agent_name: &str, gen: u64) -> bool {
-    let st = handle.state.lock().unwrap();
+    let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     if st.stop_requested || st.status != RunStatus::Running {
         return true;
     }
@@ -3307,7 +3307,7 @@ fn worker_loop(
 ) {
     loop {
         let should_work = {
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if st.stop_requested || st.status != RunStatus::Running {
                     if let Some(idx) = st.agent_index(agent_name) {
@@ -3332,7 +3332,7 @@ fn worker_loop(
                 let (g, _) = handle
                     .wake_cv
                     .wait_timeout(st, Duration::from_secs(2))
-                    .unwrap();
+                    .unwrap_or_else(|e| e.into_inner());
                 st = g;
             }
         };
@@ -3341,7 +3341,7 @@ fn worker_loop(
         }
 
         if let Err(err_msg) = run_agent_wake_cycle(shared, mgr, handle, agent_name, gen) {
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             let mut resume_with_gen = None;
             if let Some(idx) = st.agent_index(agent_name) {
                 if st.roster[idx].generation == gen && !st.stop_requested {
@@ -3749,7 +3749,7 @@ fn handle_coordinator_empty_task_step_cap(
 /// A coordinator that spends a whole wake after every task is settled without finishing
 /// would be re-woken forever. Finish for it, and say what was not verified.
 fn finish_run_at_step_cap(handle: &Arc<RunHandle>, agent_name: &str) -> bool {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let is_coordinator = st.agent_index(agent_name).is_some_and(|i| st.roster[i].role == "coordinator");
     let settled = !st.tasks.is_empty()
         && st.tasks.iter().all(|t| matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled));
@@ -3789,7 +3789,7 @@ fn run_agent_wake_cycle(
             return Ok(());
         }
         let (mut model_client, messages_snapshot, pending_cursor, turn_num, pushed_board_msg) = {
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(idx) = st.agent_index(agent_name) else { return Ok(()) };
             if st.roster[idx].killed || st.roster[idx].generation != gen {
                 return Ok(());
@@ -3799,7 +3799,7 @@ fn run_agent_wake_cycle(
             if st.roster[idx].messages.is_empty() {
                 let mut sys = build_role_system_prompt(&st, idx);
                 sys.push_str(&shared.data_dir.as_deref().map(crate::launch_loop::brief).unwrap_or_default());
-                let pref_wf = shared.config.lock().unwrap().preferred_art_workflow.clone();
+                let pref_wf = shared.config.lock().unwrap_or_else(|e| e.into_inner()).preferred_art_workflow.clone();
                 sys.push_str(&shared.data_dir.as_deref().map(|d| crate::art_workflow::brief_with_preferred(d, pref_wf.as_deref())).unwrap_or_default());
                 st.roster[idx].messages.push(json!({ "role": "system", "content": sys }));
             }
@@ -3908,7 +3908,7 @@ fn run_agent_wake_cycle(
                 "Saved {provider} credential was rejected; refreshing it and retrying ({credential_retries}/{MAX_CREDENTIAL_REFRESHES}) in {backoff_ms}ms"
             );
             {
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.set_agent_state(agent_name, AgentWorkState::Retrying);
                 st.append_trace(
                     agent_name,
@@ -3943,7 +3943,7 @@ fn run_agent_wake_cycle(
             Ok(text) => {
                 transient_retries = 0;
                 if handle.scheduler.clear_quota_on_success() {
-                    let mut st = handle.state.lock().unwrap();
+                    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                     let (max_c, _, _, q) = handle.scheduler.snapshot();
                     st.save_run_file(max_c, &q);
                     st.emit_event("quota", json!({ "ts_ms": now_ms(), "quota": q.to_json() }));
@@ -3955,7 +3955,7 @@ fn run_agent_wake_cycle(
                 if let Some((reset_in, backoff_ms)) = parse_quota_error(&err) {
                     let q = handle.scheduler.record_quota_error(reset_in.clone(), backoff_ms, err.clone());
                     {
-                        let mut st = handle.state.lock().unwrap();
+                        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                         let reset_label = reset_in.as_deref().unwrap_or("shortly");
                         let notice = format!(
                             "Model quota reached for {agent_name}; resets in {reset_label}. Backing off."
@@ -3983,7 +3983,7 @@ fn run_agent_wake_cycle(
                         "Transient model error for {agent_name}; retry {transient_retries}/{MAX_TRANSIENT_MODEL_RETRIES} in {backoff_ms}ms: {err}"
                     );
                     {
-                        let mut st = handle.state.lock().unwrap();
+                        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                         st.append_trace(
                             agent_name,
                             turn_num,
@@ -4010,7 +4010,7 @@ fn run_agent_wake_cycle(
         if is_text_only_tool_refusal(&reply) {
             tool_refusal_retries += 1;
             {
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(idx) = st.agent_index(agent_name) {
                     if pending_cursor > st.roster[idx].cursor_seq {
                         st.roster[idx].cursor_seq = pending_cursor;
@@ -4043,7 +4043,7 @@ fn run_agent_wake_cycle(
 
         let thought = extract_assistant_thought(&reply);
         {
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(idx) = st.agent_index(agent_name) {
                 if pending_cursor > st.roster[idx].cursor_seq {
                     st.roster[idx].cursor_seq = pending_cursor;
@@ -4081,7 +4081,7 @@ fn run_agent_wake_cycle(
                 if parse_failures >= 4 {
                     return Err(format!("agent produced unparseable replies: {e}"));
                 }
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(idx) = st.agent_index(agent_name) {
                     let size_hint = if reply.len() > 14_000 {
                         format!(
@@ -4137,7 +4137,7 @@ fn run_agent_wake_cycle(
                     return Ok(());
                 }
                 let run_id = {
-                    let mut st = handle.state.lock().unwrap();
+                    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.append_trace(
                         agent_name,
                         turn_num,
@@ -4153,7 +4153,7 @@ fn run_agent_wake_cycle(
                             "submit_task blocked: {gate_err}. Fix those defects first, re-verify, and call submit_task on a subsequent turn."
                         );
                         results_lines.push(format!("tool_result (submit_task) error: {msg}"));
-                        let mut st = handle.state.lock().unwrap();
+                        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                         st.append_trace(
                             agent_name,
                             turn_num,
@@ -4192,7 +4192,7 @@ fn run_agent_wake_cycle(
                     if let Ok(v) = &tool_out {
                         if v.get("passed").and_then(Value::as_bool) == Some(false) {
                             let caller_role = {
-                                let st = handle.state.lock().unwrap();
+                                let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                                 st.agent_index(agent_name)
                                     .map(|i| st.roster[i].role.clone())
                                     .unwrap_or_else(|| agent_name.to_string())
@@ -4212,7 +4212,7 @@ fn run_agent_wake_cycle(
                             };
                             // Formatting of files this agent does not claim cannot be fixed by it.
                             let foreign_format_only = tool == "project_check" && {
-                                let st = handle.state.lock().unwrap();
+                                let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                                 let claimed: Vec<&str> = st.claims.values().filter(|c| c.owner == agent_name).map(|c| c.path.as_str()).collect();
                                 only_unclaimed_format_diffs(v, &claimed)
                             };
@@ -4258,7 +4258,7 @@ fn run_agent_wake_cycle(
                             // uncompacted in history — never trap an agent whose prior read
                             // was already compacted out (#261).
                             let still_in_history = {
-                                let st = handle.state.lock().unwrap();
+                                let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                                 st.agent_index(agent_name).is_some_and(|idx| {
                                     st.roster[idx].messages.iter().any(|m| {
                                         let Some(raw) = m.get("content").and_then(Value::as_str) else { return false };
@@ -4286,7 +4286,7 @@ fn run_agent_wake_cycle(
                     Ok(v) => format!("tool_result ({tool}): {v}"),
                     Err(e) => format!("tool_result ({tool}) error: {e}"),
                 });
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Err(err_msg) = &tool_out {
                     let is_done_lock = err_msg.contains("has no active task")
                         || (err_msg.starts_with("task '") && err_msg.ends_with("' is done"));
@@ -4338,7 +4338,7 @@ fn run_agent_wake_cycle(
             let mut combined = cap_turn_tool_results(&results_lines, batch_aborted, batched);
             let mut parked_spin = false;
             {
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(idx) = st.agent_index(agent_name) {
                     let role = st.roster[idx].role.as_str();
                     let is_worker = !matches!(role, "coordinator" | "verifier");
@@ -4453,7 +4453,7 @@ fn run_agent_wake_cycle(
 
         if !batch_aborted && step.get("done").and_then(|v| v.as_bool()) == Some(true) {
             let coordinator_empty_done_nudge = if !wake_action_nudged {
-                let st = handle.state.lock().unwrap();
+                let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.agent_index(agent_name).is_some_and(|i| {
                     st.roster[i].role == "coordinator" && st.tasks.is_empty()
                 })
@@ -4462,7 +4462,7 @@ fn run_agent_wake_cycle(
             };
             if coordinator_empty_done_nudge {
                 wake_action_nudged = true;
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(idx) = st.agent_index(agent_name) {
                     let nudge = "Do NOT park {\"done\":true} with 0 tasks created — no workers have been dispatched yet! Call `create_task` for your parallel workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) and `board_post` @mentions right now.";
                     st.roster[idx].parked_at_seq = None;
@@ -4486,7 +4486,7 @@ fn run_agent_wake_cycle(
                 && step.get("post").and_then(|v| v.as_str()).is_none_or(|s| s.trim().is_empty())
             {
                 wake_action_nudged = true;
-                let mut st = handle.state.lock().unwrap();
+                let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(idx) = st.agent_index(agent_name) {
                     st.roster[idx].messages.push(json!({
                         "role": "user",
@@ -4502,7 +4502,7 @@ fn run_agent_wake_cycle(
                 .unwrap_or("Done.")
                 .to_string();
             let post_text = step.get("post").and_then(|v| v.as_str()).map(String::from);
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(text) = post_text {
                 let _ = st.append_board(agent_name, BoardKind::Post, &text, None);
             }
@@ -4556,7 +4556,7 @@ fn run_agent_wake_cycle(
                 Ok(src) => format!("skill_result: {skill} generated {} bytes:\n{src}", src.len()),
                 Err(e) => format!("skill_result: error: {e}"),
             };
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             st.append_trace(agent_name, turn_num, "tool_result", &format!("skill {skill}"), json!({ "skill": skill }));
             if let Some(idx) = st.agent_index(agent_name) {
                 st.roster[idx].messages.push(json!({ "role": "user", "content": msg }));
@@ -4569,7 +4569,7 @@ fn run_agent_wake_cycle(
         }
 
         // Unrecognized object
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(idx) = st.agent_index(agent_name) {
             st.roster[idx].messages.push(json!({
                 "role": "user",
@@ -4583,7 +4583,7 @@ fn run_agent_wake_cycle(
         return Ok(());
     }
     let need_notify = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         handle_coordinator_empty_task_step_cap(&mut st, agent_name, last_turn_num)
     };
     if need_notify {
@@ -5548,7 +5548,7 @@ fn execute_agent_tool(
             | "studio_cua_keyboard"
             | "studio_cua_window"
     )
-    .then(|| STUDIO_TOOL_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap());
+    .then(|| STUDIO_TOOL_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner()));
     match tool {
         "board_read" | "read_board" => {
             let since = args
@@ -5560,7 +5560,7 @@ fn execute_agent_tool(
                 .get("limit")
                 .and_then(|v| v.as_u64())
                 .map(|n| n as usize);
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             let mut msgs: Vec<Value> = st.board.since(since).into_iter().map(|m| m.to_json()).collect();
             if let Some(lim) = limit {
                 if lim > 0 && msgs.len() > lim {
@@ -5585,7 +5585,7 @@ fn execute_agent_tool(
                 .filter(|s| !s.is_empty())
                 .ok_or("board_post requires non-empty args.text")?;
             let task_id = args.get("task_id").and_then(|v| v.as_str()).map(String::from);
-            let mut st = handle.state.lock().unwrap();
+            let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
             let kind = if crate::board::is_done_post(text) {
                 BoardKind::Done
             } else {
@@ -5609,7 +5609,7 @@ fn execute_agent_tool(
             tool_verify_task(handle, agent_name, &args)
         }
         "finish_run" => {
-            let dir = handle.state.lock().unwrap().project_dir.clone();
+            let dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             if studio_should_be_required(shared) && !crate::playtest::latest_passed(&dir) {
                 return Err("cannot finish: the game has not passed a real Studio playtest. Run project_playtest, have the owner of each error fix it, then play again.".to_string());
             }
@@ -5617,7 +5617,7 @@ fn execute_agent_tool(
         }
         "quality_scorecard" => tool_quality_scorecard(handle, agent_name, args),
         "icon_audit" => {
-            let dir = handle.state.lock().unwrap().project_dir.clone();
+            let dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let mut res = crate::icon_quality::audit(&crate::icon_quality::load_dir(&dir, args["dir"].as_str().unwrap_or("art/ui/icons"))?);
             crate::placeholder_art::annotate(&dir, &mut res);
             Ok(res)
@@ -5627,7 +5627,7 @@ fn execute_agent_tool(
             Ok(json!({ "ok": hits.is_empty(), "real_names": hits.iter().map(|(n, t)| json!({ "name": n, "use_title": t })).collect::<Vec<_>>() }))
         }
         "content_safety" => {
-            let dir = handle.state.lock().unwrap().project_dir.clone();
+            let dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             if args["check"].as_bool() == Some(true) {
                 // look only, over one image or every image in a folder; never edits
                 let rel = args["dir"].as_str().or_else(|| args["path"].as_str()).ok_or("path or dir is required")?;
@@ -5675,7 +5675,7 @@ fn execute_agent_tool(
             }
         }
         "ui_audit" => {
-            let dir = handle.state.lock().unwrap().project_dir.clone();
+            let dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::ui_quality::audit_png(&dir, args["path"].as_str().ok_or("path is required: a screenshot png")?)
         }
         "project_list" => Ok(tool_project_list(shared)),
@@ -5711,18 +5711,18 @@ fn execute_agent_tool(
         "teardown_play_live" => tool_teardown_play_live(handle, args),
         "teardown_youtube_frames" => tool_teardown_youtube_frames(handle, args),
         "watch_and_map" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::watch_map::tool(&project_dir, args)
         }
         "market_taste_snapshot" => tool_market_taste_snapshot(shared, args),
         "market_taste_refresh" => tool_market_taste_refresh(shared),
         "art_workflow" => crate::art_workflow::tool(shared.data_dir.as_deref().ok_or("art_workflow needs OpenRO started with a data folder")?, args),
         "render_pixel_sprite" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::codeart_pixel::render(&project_dir, args)
         }
         "pixel_slice_sheet" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::codeart_pixel::slice_single_sheet(&project_dir, args)
         }
         "launch_loop" => crate::launch_loop::tool(shared.data_dir.as_deref().ok_or("launch_loop needs OpenRO started with a data folder")?, args),
@@ -5765,11 +5765,11 @@ fn execute_agent_tool(
             // LEAD GLUE (src/agent.rs): first call
             // crate::contract::contract_get(&proj).map_err(|e| e.msg)? then refuse
             // when director_contract_directive(&get) == ContractDirective::GetFirst.
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::contract::contract_init(&project_dir, args).map_err(|oc| oc.msg)
         }
         "contract_get" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::contract::contract_get(&project_dir).map_err(|oc| oc.msg)
         }
         "contract_verify_update" => {
@@ -5779,11 +5779,11 @@ fn execute_agent_tool(
             tool_contract_verify_update(handle, agent_name, args)
         }
         "project_inspect_image" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::image_ops::inspect_project_image(&project_dir, args).map_err(|oc| oc.msg)
         }
         "skills_search" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let q = args
                 .get("query")
                 .or_else(|| args.get("q"))
@@ -5793,7 +5793,7 @@ fn execute_agent_tool(
             Ok(crate::skills::search_oss_skill_packs_in(q, limit, Some(&project_dir)))
         }
         "skills_read" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::skills::read_oss_skill_pack_in(args, Some(&project_dir)).map_err(|oc| oc.msg)
         }
         "web_fetch" => tool_web_fetch(args),
@@ -5816,7 +5816,7 @@ fn execute_agent_tool(
             Ok(res)
         }
         "asset_forge_autoproduce" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let _forge_pause = shared.studio_stream.begin_heavy_forge();
             let args_c = args.clone();
             let res = run_with_timeout_cancellable(
@@ -5833,13 +5833,13 @@ fn execute_agent_tool(
             Ok(res)
         }
         "sheet_from_art" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::asset_forge::reframe_sheet_from_art(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "sheet_validate" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let mut g = teamwork_forge_manager()
                 .lock()
                 .map_err(|_| "forge state lock is unavailable".to_string())?;
@@ -5856,32 +5856,32 @@ fn execute_agent_tool(
             Ok(res)
         }
         "juice_critic_judge" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let client = juice_vision_client(shared);
             let reports = project_dir.join("build/reports");
             let vision = |prompt: &str| client.as_ref().and_then(|c| c.look_at_pictures(&reports, prompt).ok());
             Ok(crate::juice_critic::judge(&project_dir, args, Some(&vision))?)
         }
         "vfx_flipbook_generate" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::vfx_forge::vfx_flipbook_generate(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "pbr_material_generate" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::vfx_forge::pbr_material_generate(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "blender_session_exec" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::mesh::blender_session_exec(&project_dir, args, None)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "blender_session_export" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::mesh::blender_session_export(&project_dir, args, None)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
@@ -5892,7 +5892,7 @@ fn execute_agent_tool(
         }
         "polyhaven_import" => {
             let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::polyhaven::polyhaven_import(data_dir, &project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
@@ -5929,7 +5929,7 @@ fn execute_agent_tool(
         }
         "sfx_pack_use" => {
             let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::audio_library::use_sfx_clip(data_dir, Some(&project_dir), args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
@@ -5945,7 +5945,7 @@ fn execute_agent_tool(
         }
         "music_import" => {
             let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::audio_library::import_youtube_music(data_dir, Some(&project_dir), args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
@@ -5991,13 +5991,13 @@ fn execute_agent_tool(
             Ok(res)
         }
         "r15_clothing_generate" | "generate_r15_clothing" | "clothing_generate" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = tool_r15_clothing_generate(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "world_kit_generate" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let args_c = args.clone();
             let res = run_with_timeout(Duration::from_secs(120), "world_kit_generate", move || {
                 crate::world_kit::world_kit_generate(&project_dir, &args_c)
@@ -6006,7 +6006,7 @@ fn execute_agent_tool(
             Ok(res)
         }
         "terrain_sculpt" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let args_c = args.clone();
             let res = run_with_timeout(Duration::from_secs(60), "terrain_sculpt", move || {
                 crate::terrain::terrain_sculpt(&project_dir, &args_c)
@@ -6015,23 +6015,23 @@ fn execute_agent_tool(
             Ok(res)
         }
         "scene_graph_plan" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::scene_graph::scene_graph_plan(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "scene_graph_audit" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::scene_graph::scene_graph_audit(&project_dir, args)
         }
         "anime_face_generate" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let res = crate::world_kit::anime_face_generate(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "custom_characters_compile" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let args_c = args.clone();
             let res = run_with_timeout(Duration::from_secs(120), "custom_characters_compile", move || {
                 crate::world_kit::custom_characters_compile(&project_dir, &args_c)
@@ -6040,7 +6040,7 @@ fn execute_agent_tool(
             Ok(res)
         }
         "project_packages_install" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let args_c = args.clone();
             let res = run_with_timeout(Duration::from_secs(120), "project_packages_install", move || {
                 crate::projects::install_wally_packages_with_options(&project_dir, &args_c)
@@ -6049,7 +6049,7 @@ fn execute_agent_tool(
             Ok(res)
         }
         "ui_kit_scaffold" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let with_wally_fusion = args
                 .get("with_wally_fusion")
                 .and_then(Value::as_bool)
@@ -6060,7 +6060,7 @@ fn execute_agent_tool(
         }
         "e2e_prove_game" => {
             let (id, dir) = {
-                let st = handle.state.lock().unwrap();
+                let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 let id = st
                     .project_id
                     .clone()
@@ -6265,7 +6265,7 @@ fn execute_agent_tool(
             Ok(crate::tool_adapters::AdapterRegistry::load(data_dir).list_json(&store, cap))
         }
         "adapter_invoke" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
             let store = crate::secrets::SecretStore::for_data_dir(data_dir);
             let cap = args.get("capability").and_then(Value::as_str);
@@ -6287,11 +6287,11 @@ fn execute_agent_tool(
             if tool != "studio_cua_screenshot" {
                 return Ok(out);
             }
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             crate::server::save_shot_into_project(out, Some(&project_dir), args)
         }
         "studio_stage_content" => {
-            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
             let slug = args
                 .get("slug")
                 .or_else(|| args.get("studio_project_slug"))
@@ -6304,7 +6304,7 @@ fn execute_agent_tool(
         }
         "studio_verify_device" | "studio_verify_audio" | "studio_verify_ui_craft" => {
             let (project_ref, target_task_id) = {
-                let st = handle.state.lock().unwrap();
+                let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
                 let tid = args
                     .get("task_id")
                     .and_then(|v| v.as_str())
@@ -6370,7 +6370,7 @@ fn execute_agent_tool(
 }
 
 fn tool_create_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let Some(c_idx) = st.agent_index(caller) else {
         return Err("unknown caller".to_string());
     };
@@ -6709,7 +6709,7 @@ fn auto_reopen_done_tasks_for_message(
 }
 
 fn tool_reopen_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let Some(c_idx) = st.agent_index(caller) else {
         return Err("unknown caller".to_string());
     };
@@ -6743,7 +6743,7 @@ fn tool_reopen_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
 }
 
 fn tool_claim_files(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let task_id = resolve_caller_task_id(&st, caller, args.get("task_id").and_then(|v| v.as_str()))?;
     let t_idx = st
         .task_index(&task_id)
@@ -6807,7 +6807,7 @@ fn tool_claim_files(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
 }
 
 fn tool_release_files(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let task_id = resolve_caller_task_id(&st, caller, args.get("task_id").and_then(|v| v.as_str()))?;
     let t_idx = st
         .task_index(&task_id)
@@ -6843,7 +6843,7 @@ fn tool_release_files(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Re
 }
 
 fn tool_submit_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let task_id = resolve_caller_task_id(&st, caller, args.get("task_id").and_then(|v| v.as_str()))?;
     let t_idx = st
         .task_index(&task_id)
@@ -6923,7 +6923,7 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
 
     // Validate verifier role, task state, and game-code playtest gate under lock.
     let commit_plan: Option<(PathBuf, Vec<String>, String, String, String, String)> = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(c_idx) = st.agent_index(caller) else {
             return Err("unknown verifier".to_string());
         };
@@ -7221,7 +7221,7 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
     let (project_dir, commit_files, commit_msg, task_id, title, verdict) = commit_plan.unwrap();
     let commit_res = projects::git_commit(&project_dir, &commit_files, &commit_msg);
 
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let mut commit_note = String::new();
     if let Some(t_idx) = st.task_index(&task_id) {
         match commit_res {
@@ -7251,7 +7251,7 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
 const MAX_REWORK_ROUNDS: usize = 5;
 
 fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let Some(c_idx) = st.agent_index(caller) else {
         return Err("unknown caller".to_string());
     };
@@ -7309,7 +7309,7 @@ fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resul
 }
 
 fn tool_quality_scorecard(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
-    let st = handle.state.lock().unwrap();
+    let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let role = st.agent_index(caller).map(|i| st.roster[i].role.clone()).unwrap_or_default();
     if !matches!(role.as_str(), "critic" | "critic_2" | "verifier" | "tester" | "tester_2") {
         return Err("only the critic or verifier may score work".to_string());
@@ -7429,7 +7429,7 @@ fn resolve_caller_task_id(
 // ---------------------------------------------------------------------------
 
 fn tool_project_list(shared: &Shared) -> Value {
-    let store = shared.projects.lock().unwrap();
+    let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
     let list = store.list();
     json!({
         "active": store.active,
@@ -7438,7 +7438,7 @@ fn tool_project_list(shared: &Shared) -> Value {
 }
 
 fn tool_project_grep(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let query = args
         .get("query")
         .or_else(|| args.get("pattern"))
@@ -7457,7 +7457,7 @@ fn tool_project_grep(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, Str
 }
 
 fn tool_research_roblox_game(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let target = args
         .get("target")
         .or_else(|| args.get("url"))
@@ -7476,22 +7476,22 @@ fn tool_research_roblox_game(handle: &Arc<RunHandle>, args: &Value) -> Result<Va
 }
 
 fn tool_teardown_game(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::teardown::teardown_roblox_game(&project_dir, args).map_err(|oc| oc.msg)
 }
 
 fn tool_teardown_screenshot(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::teardown::record_teardown_screenshot(&project_dir, args).map_err(|oc| oc.msg)
 }
 
 fn tool_teardown_spec(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::teardown::merge_teardown_spec(&project_dir, args).map_err(|oc| oc.msg)
 }
 
 fn tool_teardown_get(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let uid = args
         .get("universe_id")
         .or_else(|| args.get("teardown_id"))
@@ -7509,12 +7509,12 @@ fn tool_teardown_get(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, Str
 }
 
 fn tool_teardown_play_live(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::teardown::teardown_play_live(&project_dir, args).map_err(|oc| oc.msg)
 }
 
 fn tool_teardown_youtube_frames(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::teardown::teardown_youtube_frames(&project_dir, args).map_err(|oc| oc.msg)
 }
 
@@ -7528,14 +7528,14 @@ fn tool_market_taste_snapshot(shared: &Arc<Shared>, args: &Value) -> Result<Valu
         Some(raw) => Some(crate::market_taste::normalize_niche_id(raw)?),
         None => None,
     };
-    Ok(shared.market_taste.lock().unwrap().snapshot_json(niche))
+    Ok(shared.market_taste.lock().unwrap_or_else(|e| e.into_inner()).snapshot_json(niche))
 }
 
 fn tool_market_taste_refresh(shared: &Arc<Shared>) -> Result<Value, String> {
     shared
         .market_taste
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .refresh_live(std::time::Duration::from_secs(12))
 }
 
@@ -7579,7 +7579,7 @@ fn tool_contract_verify_update(
     args: &Value,
 ) -> Result<Value, String> {
     let (project_dir, caller_role) = {
-        let st = handle.state.lock().unwrap();
+        let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let role = st
             .agent_index(agent_name)
             .map(|i| st.roster[i].role.clone())
@@ -7615,7 +7615,7 @@ fn tool_web_search(args: &Value) -> Result<Value, String> {
 }
 
 fn tool_project_files(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let rel = args
         .get("dir")
         .or_else(|| args.get("path"))
@@ -7662,7 +7662,7 @@ fn tool_project_files(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, St
 }
 
 fn tool_project_read_file(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let raw = args
         .get("path")
         .and_then(|v| v.as_str())
@@ -7838,7 +7838,7 @@ fn tool_project_write_file(
     let explicit_task = args.get("task_id").and_then(|v| v.as_str());
 
     let (project_dir, norm, task_id) = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let pdir = st.project_dir.clone();
         let norm = normalize_rel_path(&pdir, raw_path, true)?;
         let tid = ensure_write_claim(&mut st, caller, &norm, explicit_task)?;
@@ -7853,7 +7853,7 @@ fn tool_project_write_file(
     std::fs::write(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &full).map_err(|e| e.to_string())?;
 
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     record_task_file_mutation(&mut st, &task_id, &norm);
     Ok(json!({ "path": norm, "bytes": content.len(), "task_id": task_id }))
 }
@@ -7899,7 +7899,7 @@ fn tool_project_edit_file(
     let explicit_task = args.get("task_id").and_then(|v| v.as_str());
 
     let (project_dir, norm, task_id) = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let pdir = st.project_dir.clone();
         let norm = normalize_rel_path(&pdir, raw_path, true)?;
         let tid = ensure_write_claim(&mut st, caller, &norm, explicit_task)?;
@@ -7947,7 +7947,7 @@ fn tool_project_edit_file(
     std::fs::write(&tmp, text.as_bytes()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &full).map_err(|e| e.to_string())?;
 
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     record_task_file_mutation(&mut st, &task_id, &norm);
     Ok(json!({ "path": norm, "edits": edits.len(), "bytes": text.len(), "task_id": task_id }))
 }
@@ -7964,7 +7964,7 @@ fn tool_project_delete_file(
     let explicit_task = args.get("task_id").and_then(|v| v.as_str());
 
     let (project_dir, norm, task_id) = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let pdir = st.project_dir.clone();
         let norm = normalize_rel_path(&pdir, raw_path, true)?;
         let tid = ensure_write_claim(&mut st, caller, &norm, explicit_task)?;
@@ -7979,13 +7979,13 @@ fn tool_project_delete_file(
     } else {
         std::fs::remove_file(&full).map_err(|e| e.to_string())?;
     }
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     record_task_file_mutation(&mut st, &task_id, &norm);
     Ok(json!({ "path": norm, "deleted": true }))
 }
 
 fn tool_luau_check(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let path = args
         .get("path")
         .and_then(|v| v.as_str())
@@ -8002,7 +8002,7 @@ fn tool_luau_check(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, Strin
 }
 
 fn tool_project_symbols(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let mut index = crate::projects::workspace_luau_symbols(&project_dir)?;
     if let Some(path) = args
         .get("path")
@@ -8017,13 +8017,13 @@ fn tool_project_symbols(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, 
 }
 
 fn tool_project_typecheck(handle: &Arc<RunHandle>) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let index = crate::projects::typecheck_project(&project_dir)?;
     Ok(index.to_json())
 }
 
 fn project_ref_for_run(handle: &Arc<RunHandle>) -> ProjectRef {
-    let st = handle.state.lock().unwrap();
+    let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let id = st
         .project_id
         .clone()
@@ -8062,7 +8062,7 @@ fn reply_to_tool_result(res: Result<crate::project_api::Reply, crate::project_ap
 }
 
 fn tool_project_build(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let engine = args.get("engine").and_then(|v| v.as_str()).unwrap_or("auto");
     let out_rel = args.get("out").and_then(|v| v.as_str());
     projects::build(&project_dir, engine, out_rel)
@@ -8095,7 +8095,7 @@ fn tool_project_scene_mutate(
         crate::scene::SCENE_MODEL_REL
     };
     let task_id = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         ensure_write_claim(&mut st, caller, claim_target, explicit_task)?
     };
     let mut res = crate::scene::mutate_scene(&project_ref.dir, &project_ref.id, args)?;
@@ -8105,7 +8105,7 @@ fn tool_project_scene_mutate(
         .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
         .unwrap_or_default();
     {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         for f in &modified {
             record_task_file_mutation(&mut st, &task_id, f);
         }
@@ -8147,12 +8147,12 @@ fn tool_gui_save(
     let rel_path = format!("{}/{slug}.screen.json", crate::gui_designer::UI_DIR_REL);
     let project_ref = project_ref_for_run(handle);
     let task_id = {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         ensure_write_claim(&mut st, caller, &rel_path, explicit_task)?
     };
     let mut res = crate::gui_designer::save_project_screen(&project_ref.dir, &slug, args)?;
     {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         record_task_file_mutation(&mut st, &task_id, &rel_path);
     }
     if let Some(obj) = res.as_object_mut() {
@@ -8184,7 +8184,7 @@ fn tool_gui_compile(
         });
     let project_ref = project_ref_for_run(handle);
     let task_id = if should_write {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         Some(ensure_write_claim(&mut st, caller, &out_rel, explicit_task)?)
     } else {
         None
@@ -8196,7 +8196,7 @@ fn tool_gui_compile(
             .and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
             .unwrap_or_default();
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         for f in &modified {
             record_task_file_mutation(&mut st, tid, f);
         }
@@ -8380,7 +8380,7 @@ fn prepare_scoped_format_plan(
     caller: &str,
     requested: Option<&[String]>,
 ) -> Result<ScopedFormatPlan, String> {
-    let st = handle.state.lock().unwrap();
+    let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     let project_dir = st.project_dir.clone();
     let root_canon = project_dir
         .canonicalize()
@@ -8536,7 +8536,7 @@ fn prepare_scoped_format_plan(
 }
 
 fn record_formatted_owned_files(handle: &Arc<RunHandle>, caller: &str, plan: &ScopedFormatPlan) {
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     for (task_id, rel_path) in &plan.owned_files {
         let can_record = st
             .task_index(task_id)
@@ -8558,12 +8558,12 @@ fn tool_project_format(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> R
 }
 
 fn tool_evidence_record(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::study_check::record_evidence(&project_dir, args).map_err(|e| e.message)
 }
 
 fn tool_evidence_list(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let filter = crate::study_check::EvidenceFilter {
         confidence: args
             .get("confidence")
@@ -8589,12 +8589,12 @@ fn tool_evidence_list(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, St
 }
 
 fn tool_unknown_add(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::study_check::add_unknown(&project_dir, args).map_err(|e| e.message)
 }
 
 fn tool_unknown_update(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let id = args
         .get("id")
         .or_else(|| args.get("unknown_id"))
@@ -8604,7 +8604,7 @@ fn tool_unknown_update(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, S
 }
 
 fn tool_unknowns_list(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let opt = |k: &str| {
         args.get(k)
             .and_then(Value::as_str)
@@ -8616,7 +8616,7 @@ fn tool_unknowns_list(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, St
 }
 
 fn tool_mechanics_check(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let path = args.get("path").and_then(Value::as_str);
     let strict = match args.get("strict") {
         None | Some(Value::Null) => false,
@@ -8627,7 +8627,7 @@ fn tool_mechanics_check(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, 
 }
 
 fn tool_study_status(handle: &Arc<RunHandle>) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     crate::study_check::study_status(&project_dir).map_err(|e| e.message)
 }
 
@@ -8654,7 +8654,7 @@ fn tool_project_check(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Re
     };
     let requested = parse_format_paths_arg(args)?;
     if !format {
-        let project_dir = handle.state.lock().unwrap().project_dir.clone();
+        let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
         return projects::check_project_with_full_options(
             &project_dir,
             false,
@@ -8680,7 +8680,7 @@ fn tool_project_run_lune(
     agent_name: &str,
     args: &Value,
 ) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let script = args
         .get("script")
         .or_else(|| args.get("path"))
@@ -8701,7 +8701,7 @@ fn tool_project_run_lune(
         .to_string();
     let explicit_tid = args.get("task_id").and_then(|v| v.as_str()).map(String::from);
     {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let target_tid = explicit_tid
             .or_else(|| {
                 st.tasks
@@ -8771,7 +8771,7 @@ fn tool_project_update_manifest(
     caller: &str,
     args: &Value,
 ) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let current = projects::manifest(&project_dir)?;
     let mut patch = args.get("patch").unwrap_or(args).clone();
     normalize_manifest_patch_aliases(&mut patch);
@@ -8782,7 +8782,7 @@ fn tool_project_update_manifest(
     let explicit_task = args.get("task_id").and_then(|v| v.as_str());
     let mut recorded_task_id: Option<String> = None;
     {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Ok(tid) = resolve_caller_task_id(&st, caller, explicit_task) {
             let can_record = st
                 .task_index(&tid)
@@ -8860,7 +8860,7 @@ fn tool_project_sync_pull(
 
 fn tool_sandbox_playtest(handle: &Arc<RunHandle>, agent_name: &str, args: &Value) -> Result<Value, String> {
     let (project_dir, target_task_id) = {
-        let st = handle.state.lock().unwrap();
+        let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let tid = args
             .get("task_id")
             .and_then(|v| v.as_str())
@@ -8916,7 +8916,7 @@ fn tool_sandbox_playtest(handle: &Arc<RunHandle>, agent_name: &str, args: &Value
         .and_then(Value::as_bool)
         .unwrap_or(true);
     if let Some(tid) = &target_task_id {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t_idx) = st.task_index(tid) {
             st.tasks[t_idx].last_sandbox = Some(SandboxRecord {
                 at_ms,
@@ -8948,7 +8948,7 @@ fn tool_project_playtest(
     args: &Value,
 ) -> Result<Value, String> {
     let (project_ref, target_task_id) = {
-        let st = handle.state.lock().unwrap();
+        let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let tid = args
             .get("task_id")
             .and_then(|v| v.as_str())
@@ -9044,7 +9044,7 @@ fn tool_project_playtest(
 
     let at_ms = now_ms();
     if let Some(tid) = &target_task_id {
-        let mut st = handle.state.lock().unwrap();
+        let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t_idx) = st.task_index(tid) {
             st.tasks[t_idx].last_playtest = Some(PlaytestCheckRecord {
                 passed,
@@ -9272,13 +9272,13 @@ fn record_generated_asset_files(
     if raw_paths.is_empty() {
         return;
     }
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let keep = projects::filter_unignored_rel_paths(&project_dir, &raw_paths);
     if keep.is_empty() {
         return;
     }
     let explicit_task = args.get("task_id").and_then(Value::as_str);
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(tid) = resolve_caller_task_id(&st, caller, explicit_task) {
         let can_record = st
             .task_index(&tid)
@@ -9936,7 +9936,7 @@ fn tool_blender_generate(
     handle: &Arc<RunHandle>,
     args: &Value,
 ) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
     let store = crate::secrets::SecretStore::for_data_dir(data_dir);
     let actx = crate::tool_adapters::InvokeCtx {
@@ -10302,7 +10302,7 @@ pub fn studio_should_be_required(shared: &Shared) -> bool {
     if crate::project_api::with_studio(shared, |_| Ok(())).is_ok() {
         return true;
     }
-    let workspace_mode = shared.config.lock().unwrap().workspace_mode.clone();
+    let workspace_mode = shared.config.lock().unwrap_or_else(|e| e.into_inner()).workspace_mode.clone();
     if workspace_mode.as_deref() == Some("local_place") {
         return false;
     }
@@ -10519,7 +10519,7 @@ fn tool_visual_critique(
     args: &Value,
 ) -> Result<Value, String> {
     let (project_dir, caller_role) = {
-        let st = handle.state.lock().unwrap();
+        let st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
         let role = st
             .agent_index(caller)
             .map(|i| st.roster[i].role.clone())
@@ -10555,7 +10555,7 @@ fn tool_visual_critique(
         obj.insert("domain_passed".to_string(), json!(!domain_blocked));
         obj.insert("domain_relevant_defects".to_string(), json!(domain_defects));
     }
-    let mut st = handle.state.lock().unwrap();
+    let mut st = handle.state.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(tid) = st.roster.iter().find(|a| a.name.eq_ignore_ascii_case(caller)).and_then(|a| a.current_task_id.clone()) {
         if !domain_blocked {
             st.visual_critique_blocks.remove(&tid);
@@ -10571,7 +10571,7 @@ fn tool_blender_build_map(
     handle: &Arc<RunHandle>,
     args: &Value,
 ) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
     crate::mesh::build_map_kit(data_dir, Some(&project_dir), args, None)
 }
@@ -10581,7 +10581,7 @@ fn tool_audio_generate(
     handle: &Arc<RunHandle>,
     args: &Value,
 ) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
     let store = crate::secrets::SecretStore::for_data_dir(data_dir);
     let actx = crate::tool_adapters::InvokeCtx {
@@ -10680,10 +10680,10 @@ fn run_opencloud_route(
     args: &Value,
 ) -> Result<Value, String> {
     let (route_path, route_query) = path.split_once('?').unwrap_or((path, ""));
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    let project_dir = handle.state.lock().unwrap_or_else(|e| e.into_inner()).project_dir.clone();
     let mut body = args.clone();
     if route_path == "/api/art/generate" && body.get("provider").is_none() {
-        if let Some(prov) = shared.config.lock().unwrap().image_provider.clone() {
+        if let Some(prov) = shared.config.lock().unwrap_or_else(|e| e.into_inner()).image_provider.clone() {
             if !prov.is_empty() {
                 body["provider"] = json!(prov);
             }

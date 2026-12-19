@@ -345,7 +345,7 @@ pub fn record_evidence(project_dir: &Path, input: &Value) -> Result<Value, Study
     });
     let id = evidence_id_for(&core);
 
-    let _guard = ledger_lock().lock().unwrap();
+    let _guard = ledger_lock().lock().unwrap_or_else(|e| e.into_inner());
     let existing = read_all_evidence(project_dir)?;
     if let Some(prev) = existing.into_iter().find(|e| e["id"].as_str() == Some(&id)) {
         return Ok(json!({
@@ -680,7 +680,7 @@ pub fn add_unknown(project_dir: &Path, input: &Value) -> Result<Value, StudyErro
         .or_else(|| obj.get("if_revision"))
         .and_then(Value::as_u64);
 
-    let _guard = ledger_lock().lock().unwrap();
+    let _guard = ledger_lock().lock().unwrap_or_else(|e| e.into_inner());
     validate_resolution_gate(
         project_dir,
         &status,
@@ -755,7 +755,7 @@ pub fn update_unknown(
         .and_then(Value::as_u64);
     let expected_ledger_rev = obj.get("expected_ledger_revision").and_then(Value::as_u64);
 
-    let _guard = ledger_lock().lock().unwrap();
+    let _guard = ledger_lock().lock().unwrap_or_else(|e| e.into_inner());
     let (cur_ledger_rev, mut items) = read_unknowns_doc(project_dir)?;
     if let Some(want_l) = expected_ledger_rev {
         if want_l != cur_ledger_rev {
@@ -2235,7 +2235,7 @@ pub fn lookup_kept_check(
         return None;
     }
     let key = kept_cache_key(kind, fingerprint, mode_spec);
-    let _guard = ledger_lock().lock().unwrap();
+    let _guard = ledger_lock().lock().unwrap_or_else(|e| e.into_inner());
     let entries = read_kept_doc(project_dir);
     let entry = entries.get(&key)?;
     let mut result = entry.get("result")?.clone();
@@ -2262,7 +2262,7 @@ pub fn store_kept_check(
     result: &Value,
 ) {
     let key = kept_cache_key(kind, fingerprint, mode_spec);
-    let _guard = ledger_lock().lock().unwrap();
+    let _guard = ledger_lock().lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = read_kept_doc(project_dir);
     if result["passed"].as_bool() != Some(true) {
         if entries.remove(&key).is_some() {
@@ -2300,7 +2300,7 @@ pub fn study_status(project_dir: &Path) -> Result<Value, StudyError> {
     let mech = check_mechanics(project_dir, None, false)?;
 
     let kept_entries = {
-        let _guard = ledger_lock().lock().unwrap();
+        let _guard = ledger_lock().lock().unwrap_or_else(|e| e.into_inner());
         read_kept_doc(project_dir)
     };
     let static_check_kept = kept_entries.values().any(|e| {

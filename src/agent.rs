@@ -1401,7 +1401,7 @@ impl Agent {
 
     fn sync_undo(&self) {
         if let Some(sink) = &self.undo_sink {
-            let mut set = sink.lock().unwrap();
+            let mut set = sink.lock().unwrap_or_else(|e| e.into_inner());
             set.clear();
             set.extend(
                 self.changes_by_chat
@@ -1411,7 +1411,7 @@ impl Agent {
             );
         }
         if let Some(sink) = &self.redo_sink {
-            let mut set = sink.lock().unwrap();
+            let mut set = sink.lock().unwrap_or_else(|e| e.into_inner());
             set.clear();
             set.extend(
                 self.redo_by_chat
@@ -8760,7 +8760,7 @@ pub mod runs {
         }
 
         pub fn enqueue(&self, req: EnqueueRun) -> AgentRun {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             g.seq += 1;
             let now = now_ms();
             let run_id = format!("run-{now}-{}", g.seq);
@@ -8802,7 +8802,7 @@ pub mod runs {
         }
 
         pub fn list_json(&self) -> Value {
-            let g = self.inner.lock().unwrap();
+            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let runs: Vec<Value> = g
                 .order
                 .iter()
@@ -8817,11 +8817,11 @@ pub mod runs {
         }
 
         pub fn get(&self, run_id: &str) -> Option<AgentRun> {
-            self.inner.lock().unwrap().runs.get(run_id).cloned()
+            self.inner.lock().unwrap_or_else(|e| e.into_inner()).runs.get(run_id).cloned()
         }
 
         pub fn resume(&self, run_id: &str, hint: Option<String>) -> Result<AgentRun, String> {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let run = g
                 .runs
                 .get_mut(run_id)
@@ -8853,7 +8853,7 @@ pub mod runs {
         }
 
         pub fn cancel(&self, run_id: &str) -> Result<AgentRun, String> {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if !g.runs.contains_key(run_id) {
                 return Err(format!("unknown run '{run_id}'"));
             }
@@ -8881,7 +8881,7 @@ pub mod runs {
         }
 
         pub fn pop_next(&self) -> (String, Arc<AtomicBool>) {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if let Some(id) = g.queue.pop_front() {
                     if let Some(run) = g.runs.get(&id) {
@@ -8897,12 +8897,12 @@ pub mod runs {
                     }
                     continue;
                 }
-                g = self.wake.wait(g).unwrap();
+                g = self.wake.wait(g).unwrap_or_else(|e| e.into_inner());
             }
         }
 
         pub fn update<F: FnOnce(&mut AgentRun)>(&self, run_id: &str, f: F) {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(run) = g.runs.get_mut(run_id) {
                 f(run);
                 run.checkpoint_seq += 1;
@@ -8914,7 +8914,7 @@ pub mod runs {
         }
 
         pub fn finish_active(&self, run_id: &str) {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if g.active.as_deref() == Some(run_id) {
                 g.active = None;
             }
