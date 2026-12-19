@@ -10,6 +10,8 @@ Finish, grow and run a Roblox game. Roblox Build makes the first draft; this sta
 
 Launcher: `Read playbook/PLAYBOOK.md in the open-ro repo and follow it to finish and grow <game name>.`
 
+Every change to this repository (code, notes, docs, scripts) follows the [repository standard](../AGENTS.md#repository-standard).
+
 ## Start here (owner, 16 Dec)
 Work on **Untitled Anime Card Game**, **Anime Pixel X** and the new game, **Snipe For Packs** (owner, 16 Dec: picked from three concepts; Steal and Smith is harvested for parts). Everything else is parked.
 

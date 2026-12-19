@@ -93,7 +93,6 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 ## Presets
 
 - [Anime Pixel X production preset (was Anime Card Legends)](playbook/presets/anime-card-legends.md) - owner(2026-12-11): the game is now branded Anime Pixel X.
-- [Snipe for Anime Pixel production preset](playbook/presets/snipe-for-anime-pixel.md) - Target: ~/Work/projects/snipe-for-anime-pixel.
 - [Untitled Anime Card Game production preset](playbook/presets/untitled-anime-card-game.md) - Target: ~/Work/projects/untitled-anime-card-game-v2 and its own delegated worktrees only.
 - [Snipe For Packs production preset](playbook/presets/snipe-for-packs.md) - active; snipe packs, rip characters.
 - [Steal and Smith production preset](playbook/presets/steal-and-smith.md) - parked 16 Dec; steal ore, forge gear.
@@ -104,7 +103,6 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 
 - [<game name>](playbook/state/GAME-TEMPLATE.md) - Template for a new game state file: what shipped, numbers, lessons and open items.
 - [Anime Pixel X (was Anime Card Legends)](playbook/state/anime-card-legends.md) - owner(2026-12-11): renamed to Anime Pixel X; repo, place and group keep the old names.
-- [Snipe for Anime Pixel](playbook/state/snipe-for-anime-pixel.md) - Page / link: none yet (no place, no publish).
 - [Snipe For Packs](playbook/state/snipe-for-packs.md) - launching 16 Dec.
 - [Steal and Smith](playbook/state/steal-and-smith.md) - parked; private place.
 - Parked (15 Dec): [Seal an Anime](playbook/state/seal-an-anime.md), [Fly Anime into Space](playbook/state/fly-anime-into-space.md), [Break and Steal an Anime Egg](playbook/state/break-and-steal-an-anime-egg.md), [v2](playbook/state/break-and-steal-an-anime-egg-v2.md), [Reel a Myth](playbook/state/reel-a-myth.md), [Smith for Loot](playbook/state/smith-for-loot.md), [Sneeze for Eggs](playbook/state/sneeze-for-eggs.md), [Steal a Meme Pack](playbook/state/steal-a-meme-pack.md), [Untitled Anime Tower Defense](playbook/state/untitled-anime-tower-defense.md), [Untitled Street Game](playbook/state/untitled-street-game.md).
@@ -192,19 +190,11 @@ One folder per skill under skills/openro-quality/. Each link opens that folder S
 - [Asset Forge v1.40.0](docs/ASSET-FORGE-v140.md) - A first-class, reusable Reference-Blended Sheet -> Image-to-3D -> Blender Polish pipeline.
 - [Asset Forge v1.41.0 — agent-native parts workflow](docs/ASSET-FORGE-v141.md) - Agent-native parts workflow for Asset Forge v1.41.0.
 - [End-to-End Autopilot map — OpenRO v1.40.0](docs/E2E-AUTOPILOT-v140.md) - Scope: an honest map of what the code in this branch actually does.
-- [Handoff: VFX and model quality (Dec 8 2026)](docs/HANDOFF-vfx-models.md) - Done: - Skill vfx-model-pipeline: lighting/bloom preset, layered effects, image-to-3D budgets, asset contract. -...
-- [Handoff (8 Dec 2026)](docs/HANDOFF.md) - Handoff note from 8 Dec 2026.
 - [Releasing Open-Ro](docs/RELEASING.md) - How Open-Ro releases are built and published.
 - [Open-Ro v3 Roblox Craft Constitution (Primary-Sourced Architecture)](docs/ROBLOX-CRAFT-CONSTITUTION.md) - Every Open-Ro crate, Blender/ChatGPT craft pipeline, Luau kit, swarm role charter, and verification gate enforces these...
-- [Note for the desktop: cutscenes start from one image with both frames (Dec 11)](docs/desktop-note-cinematics-20261211.md) - Why: Cayleb, Dec 11: team-ups, ultimates and anything that needs a cutscene can play as a short cinematic in a pop-up...
-- [Desktop note: delusional goals, proven floors (Dec 11)](docs/desktop-note-delusional-goals-20261211.md) - From now on, every goal you hand a worker that has a number in it reads like this:
 - [Note for the desktop: put the new effect layer on the ACL cast (Dec 11)](docs/desktop-note-effect-layer-cast-20261211.md) - Why: Cayleb graded the new effect layer on Dec 11, "Looks right" and "Looks drawn in", and asked for it to be the...
 - [Note for the desktop: Finger Bearer gets a robe, and effects now blend in (Dec 11)](docs/desktop-note-finger-bearer-robe-20261211.md) - Why: Cayleb, Dec 11: "finger bearers gotta keep a shirt/rope, its a fully nude looking cursed spirit, even with no...
-- [Note for the desktop: ACL animation is frame by frame now (Dec 11)](docs/desktop-note-frame-by-frame-20261211.md) - What changed: Cayleb made frame by frame the default for Anime Card Legends and for pixel-art character animation...
 - [v1.41.0 Swarm-by-default API](docs/v141-swarm-api.md) - Swarm is the default execution model for every OpenRO chat task.
-- [v1.42.0 - Sober confined Vulkan backend](docs/v142-sober-vulkan.md) - Sober confined Vulkan backend (v1.42.0).
-- [OpenRO v1.43.0 — Phase 0 Empirical Capability Audit (2026-11-28)](docs/v143-phase0-audit.md) - Phase 0 empirical capability audit, 2026-11-28.
-- [v1.43.0 - Sober host compositor audit (evidence-only)](docs/v143-sober-host-audit.md) - Evidence-only audit of the Sober host compositor.
 - [Open-Ro v2.0.1 — Studio Pipeline Architecture](docs/v200-studio-architecture.md) - SmoothVoxel Terrain Engine (src/terrain.rs) - Tool: terrain_sculpt / POST /api/projects/:id/terrain/sculpt - Generates...
 - [Voxel 3D methods removed (2026-12-12)](docs/voxel-methods-removed-20261212.md) - Owner, 2026-12-12, on the game that used them: "please wipe everything weve done in terms of work, save that our...
 

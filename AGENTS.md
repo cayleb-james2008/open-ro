@@ -31,7 +31,8 @@ director; the tool draws; Cayleb owns the IP risk. Full rule and the paste promp
   presets/, checks/, state/, PARKED.md.
 - decisions/ - owner rulings, one ART-*.md file each, indexed by README.md.
 - skills/openro-quality/ - one folder per skill, each with a SKILL.md.
-- docs/ - long-form docs (API notes, handoffs, audits).
+- docs/ - long-form docs (API contracts, ADRs, lessons). Handoffs,
+  audits and run captures do not go in the repo.
 - Methods.base and Decisions.base - Obsidian Bases views over note
   properties. If a .base file does not show in Obsidian, enable the Bases
   core plugin in Settings, Core plugins.
@@ -60,3 +61,16 @@ Run: python3 scripts/vault_lint.py
 It fails on unresolved relative links, missing frontmatter in
 playbook/ or decisions/ART-*.md, and unparseable .base files.
 Its test is scripts/test_vault_lint.py (pytest, or run it directly).
+
+## Repository standard
+
+This is the default for every change, by every agent, in every repository Cayleb owns. Fleet (https://github.com/cayleb-james2008/fleet) is the reference repository; the full checklist is Fleet's `repository-stewardship` skill and its `references/github-presentation.md`.
+
+- **README is true today.** It describes what the project is now, grounded in the code: `# Name`, one bold plain sentence on what it does and for whom, a `&nbsp;·&nbsp;` link strip, real screenshots if there is a UI, `## Install` near the top (an agent prompt plus one command, backed by `INSTALL.md` when installable), how it works, exact test commands, honest limits, license. Any change that makes the README wrong updates it in the same pull request.
+- **Clean root.** README, LICENSE, SECURITY, CONTRIBUTING, CHANGELOG, INSTALL (when installable), manifest and lockfile, source, tests, docs, scripts, config dotfiles. Anything else at the top level needs a reason.
+- **Never committed.** `node_modules`, build output, caches, agent scratch, run logs, review and audit dumps, captures, local editor state, `.env*`, home-directory paths, secrets, large media. Run output goes to gitignored folders or release assets. Add the `.gitignore` rule before the first run, not after.
+- **Delete, don't park.** Dead code, stale docs, retired experiments and old plans are deleted, not kept "just in case". Git history keeps them.
+- **Branches and commits.** Work on a branch, open a pull request, merge it once checks pass, then delete the branch. Small focused commits with Conventional Commit titles (`feat:`, `fix:`, `docs:`, `chore:`). No AI co-author trailers. Delete only fully merged branches. Never force-push `main` or rewrite shared history.
+- **CI stays green.** Tests and lint run on every push and pull request, with minimal `permissions`, superseded runs cancelled, and third-party actions pinned.
+- **One version** across manifest, `CHANGELOG.md` and the release tag.
+- **Nothing private goes public.** No tokens, keys, private names, customer data or machine paths. If a secret was ever committed, report it: a new commit does not remove it from history.

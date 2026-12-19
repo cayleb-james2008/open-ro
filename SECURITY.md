@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest minor release on `main`.
+Security fixes go to `main`. Releases of the local app are paused, so older release builds get no fixes.
 
 | Version | Supported |
 | --- | --- |
-| Latest release (`main`) | Yes |
+| `main` | Yes |
 | Older releases | No |
 
 ## Reporting a Vulnerability

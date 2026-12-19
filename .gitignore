@@ -1,21 +1,37 @@
+# Build output
 /target
 /demo-dist
 /web-dist
+dist/
+node_modules/
+
+# Python
 __pycache__/
 *.pyc
+.pytest_cache/
+.venv/
+
+# Environment and secrets
+.env
+.env.*
+
+# Local agent working state, run output and captures (never published)
 graphify-out/
 .harness/
 verify/
-
-# Local-only agent working artifacts (never published)
 docs/JOB.md
 docs/ROLE-COVERAGE.md
-.venv/
+tools/hunyuan-voxel/
+tools/voxel-viewer/
 
-# Obsidian vault (shared config committed; per-machine workspace state ignored)
-.obsidian/workspace.json
-.obsidian/workspace-mobile.json
+# Obsidian vault (shared config committed; per-machine state ignored)
+.obsidian/workspace*.json
 .obsidian/graph.json
+.obsidian/cache
 .obsidian/plugins/*/data.json
 .obsidian/plugins/*/binaries/
 .trash/
+
+# OS and editor
+.DS_Store
+Thumbs.db
