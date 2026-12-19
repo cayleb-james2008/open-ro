@@ -226,6 +226,15 @@ impl Guild {
                 self.rules.push(v.clone());
                 ok(v)
             }
+            ("PATCH", ["guilds", _, "auto-moderation", "rules", id]) => match self.rules.iter_mut().find(|r| r["id"] == *id) {
+                Some(r) => {
+                    for (k, v) in body.as_object().into_iter().flatten() {
+                        r[k] = v.clone();
+                    }
+                    ok(r.clone())
+                }
+                None => missing,
+            },
             ("GET", ["guilds", _, "webhooks"]) => ok(Value::Array(self.hooks.clone())),
             ("POST", ["channels", c, "webhooks"]) => {
                 let v = json!({"id": self.id(), "channel_id": c, "name": body["name"], "token": WEBHOOK_SECRET});
@@ -432,7 +441,7 @@ fn preview_writes_nothing_and_apply_is_idempotent_and_never_deletes() {
     assert!(!m.writes().iter().any(|r| r.path.ends_with(OWNER_CHANNEL)), "owner channel was touched");
     {
         let g = m.guild.lock().unwrap();
-        assert_eq!(g.rules.len(), 9);
+        assert_eq!(g.rules.len(), 10);
         assert_eq!(g.events.len(), 1);
         assert_eq!(g.hooks.len(), 1);
         assert_eq!(g.everyone_permissions, 1 << 11);
@@ -925,7 +934,7 @@ fn automod_rules_block_alert_and_time_out_as_intended() {
     let alerts = m.channel("automod-alerts")["id"].clone();
     let rules = m.guild.lock().unwrap().rules.clone();
     // Action types: 1 block message, 2 alert, 3 timeout, 4 block member interaction.
-    let expected: [(&str, &[u64], u64); 9] = [
+    let expected: [(&str, &[u64], u64); 10] = [
         ("Blocked language", &[1, 2], 0),
         ("Mention spam", &[1, 2, 3], 600),
         ("Spam", &[1, 2], 0),
@@ -933,6 +942,7 @@ fn automod_rules_block_alert_and_time_out_as_intended() {
         ("Invite links", &[1, 2], 0),
         ("Cross-trading", &[1, 2], 0),
         ("Exploits", &[1, 2], 0),
+        ("Self-promotion & AI slop", &[1, 2, 3], 3600),
         ("Possible under-13", &[2], 0),
         ("Staff impersonation", &[4], 0),
     ];
@@ -1518,4 +1528,56 @@ fn discord_cli_covers_status_read_server_post_image_art_and_blocks_mass_pings() 
     ])).unwrap()).unwrap();
     assert_eq!(art_out["ok"], true);
     assert_eq!(art_out["target"], "rules");
+
+    let rename_out: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&[
+        "rename", dir.to_str().unwrap(),
+        "--name", "[Updated] Test Game",
+    ])).unwrap()).unwrap();
+    assert_eq!(rename_out["ok"], true);
+    assert!(m.writes().iter().any(|r| r.method == "PATCH" && r.path.ends_with(&format!("/guilds/{GUILD}"))));
+
+    m.clear();
+    let link_out: Value = serde_json::from_str(&openro_rs::growth::discord_cli(&args(&[
+        "link-game", dir.to_str().unwrap(),
+        "--universe", "10788778102",
+        "--place", "134477062755701",
+    ])).unwrap()).unwrap();
+    assert_eq!(link_out["ok"], true);
+    assert!(m.writes().iter().all(|r| !(r.method == "POST" && r.path.contains("/messages"))));
+}
+
+#[test]
+fn anti_promo_detector_catches_ai_slop_and_spares_normal_chat() {
+    assert!(discord::is_self_promo_slop("Hey! Commissions open for GFX & 3D models, DM me for affordable prices"));
+    assert!(discord::is_self_promo_slop("We run an AI automation agency that can boost your game, check your dm"));
+    assert!(discord::is_self_promo_slop("d m m e if you need a thumbnail artist, my portfolio is on fiverr"));
+    assert!(!discord::is_self_promo_slop("Anyone want to raid the Frost boss or trade a Mythic?"));
+    assert!(!discord::is_self_promo_slop("How do I get more luck on the sniper scope?"));
+}
+
+#[test]
+fn scan_promo_deletes_and_times_out_unsolicited_promo_in_upkeep() {
+    let m = mock();
+    let (d, dir) = client("promo-upkeep", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let general = m.channel("general")["id"].as_str().unwrap().to_string();
+    let spammed_id = "222222222222222222".to_string();
+    {
+        let mut cursor = std::collections::BTreeMap::new();
+        cursor.insert(general.clone(), "222222222222222220".to_string());
+        set_state(&dir, &[("promo_cursor", json!(cursor))]);
+        m.guild.lock().unwrap().messages.push(json!({
+            "id": spammed_id,
+            "channel_id": general,
+            "type": 0,
+            "content": "Hi dev! I offer AI video and GFX services, dm me for my portfolio",
+            "author": { "id": "900000000000000077", "username": "spambot" }
+        }));
+    }
+    m.clear();
+    let res = d.upkeep().unwrap();
+    assert_eq!(res["promo_removed"], 1, "{res}");
+    assert!(m.writes().iter().any(|r| r.method == "DELETE" && r.path.ends_with(&format!("/messages/{spammed_id}"))));
+    assert!(m.writes().iter().any(|r| r.method == "PATCH" && r.path.ends_with("/members/900000000000000077")));
+    assert!(!m.guild.lock().unwrap().messages.iter().any(|msg| msg["id"] == spammed_id));
 }

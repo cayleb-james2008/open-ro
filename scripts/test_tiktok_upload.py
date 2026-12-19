@@ -134,3 +134,44 @@ def test_a_stuck_keyframe_render_times_out(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="k.png"):
         machine.render_keyframes(batch_path=batch, chatgpt_cli=tmp_path / "cli")
     assert seen["timeout"] > 420  # longer than the image tool's own wait
+
+
+def test_upload_dismisses_discard_and_waits_for_enabled_draft(monkeypatch, tmp_path):
+    class DelayedPage(Page):
+        def __init__(self):
+            super().__init__(button="disabled", shows="Draft saved")
+            self.checks = 0
+            self.discard_clicks = 0
+
+        def get_by_role(self, role, name=None):
+            page = self
+            class DiscardBtn:
+                def __init__(self):
+                    self.first = self
+                def count(self):
+                    return 1
+                def is_visible(self):
+                    return page.discard_clicks == 0
+                def click(self):
+                    page.discard_clicks += 1
+            return DiscardBtn()
+
+        def locator(self, selector, has_text=None):
+            if selector == "button" and has_text == "Save draft":
+                page = self
+                class DraftBtn(El):
+                    def is_enabled(self):
+                        page.checks += 1
+                        if page.checks >= 3:
+                            page.button = "ready"
+                        return page.button == "ready"
+                return DraftBtn(self, "Save draft", self.button)
+            return super().locator(selector, has_text=has_text)
+
+    pg = DelayedPage()
+    run, ledger = upload(monkeypatch, tmp_path, pg, "draft")
+    rec = run()
+    assert rec["ok"] is True
+    assert pg.discard_clicks == 1
+    assert pg.checks >= 3
+    assert ledger.is_file()

@@ -69,6 +69,7 @@
     "active": true,
     "asset_lock": "assets.lock.json",
     "asset_map": "asset_map.json",
+    "groupId": 346985076,
     "seat": 2,
     "discord": "~/Work/scratch/openro-live/data",
     "report": "card",

@@ -1130,7 +1130,7 @@ def phonk_bed(seconds: float, bpm: float = 103.0, drop: float = 0.0, calm: tuple
     return m.a
 
 
-DEFAULT_SOUNDFONT = Path("/home/cayleb/Work/scratch/iter-1216/ads/soundfont/GeneralUser-GS.sf2")
+DEFAULT_SOUNDFONT = Path.home() / "Work/scratch/iter-1216/ads/soundfont/GeneralUser-GS.sf2"
 
 
 def _encode_vlq(value: int) -> bytes:

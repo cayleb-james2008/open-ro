@@ -191,6 +191,59 @@ for _, themeId in THEMES do
 	end
 end
 
+-- Verify all 4 Kit.progressBar layout variants build cleanly with striped well + diamond fill
+do
+	local variants = {
+		{ id = "capsule_breakout", theme = loadedThemes["T4_ArcadeCelTag"], frac = 0.54, badge = "XP", gem = "bar_gem_xp", left = "Level 3133", right = "1.68Sp/3.1Sp", reward = "+5", rIcon = "star", h = 44 },
+		{ id = "beveled_ribbon", theme = loadedThemes["T1_TacticalSniperCrest"], frac = 0.68, badge = "LV", gem = "bar_gem_lv", left = "Rank 14", right = "680/1,000", reward = "+250", rIcon = "coin", h = 40 },
+		{ id = "segmented_milestone", theme = loadedThemes["T5_ArcaneRelicBanner"], frac = 0.75, badge = "BOSS", gem = "bar_gem_boss", left = "Tier 3/4", right = "75/100", reward = "1x", rIcon = "gem", h = 42 },
+		{ id = "compact_rail", theme = loadedThemes["T3_CyberHoloBracket"], frac = 1.0, badge = "RNG", gem = "bar_gem_range", left = "MAX", right = "3.05Sp/3.05Sp", reward = nil, rIcon = nil, h = 22 },
+	}
+	for _, spec in variants do
+		local host = Instance.new("Frame")
+		host.Name = "BarHost"
+		host.Size = UDim2.fromOffset(560, 64)
+		host.BackgroundTransparency = 1
+		host.BorderSizePixel = 0
+		local ok, res = pcall(Kit.progressBar, host, spec.theme, { 16, 10, 520, spec.h }, spec.frac, Shim.Color3.fromRGB(28, 152, 248), {
+			variant = spec.id,
+			badgeText = spec.badge,
+			gemKey = spec.gem,
+			leftText = spec.left,
+			rightText = spec.right,
+			rewardText = spec.reward,
+			rewardIcon = spec.rIcon,
+		})
+		if not ok then
+			fail("progressbars", `{spec.id} build error: {res}`)
+		else
+			local track = res:FindFirstChild("Track")
+			local stripes = track and track:FindFirstChild("TrackStripes")
+			local fill = track and track:FindFirstChild("Fill")
+			local diamond = fill and fill:FindFirstChild("FillDiamond")
+			local gem = res:FindFirstChild("BreakoutGem")
+			if not (track and stripes and stripes.ScaleType == Shim.Enum.ScaleType.Tile and stripes:FindFirstChildOfClass("UICorner")) then
+				fail("progressbars", `{spec.id} missing tiled TrackStripes with UICorner`)
+			end
+			if not (fill and diamond and diamond.ScaleType == Shim.Enum.ScaleType.Tile and diamond:FindFirstChildOfClass("UICorner")) then
+				fail("progressbars", `{spec.id} missing tiled FillDiamond with UICorner`)
+			end
+			if spec.frac >= 0.98 and not fill:FindFirstChild("FullGlow") then
+				fail("progressbars", `{spec.id} missing FullGlow at frac={spec.frac}`)
+			end
+			if not (gem and gem.ClassName == "ImageLabel" and gem.ScaleType == Shim.Enum.ScaleType.Fit and gem:GetAttribute("ImageSrc")) then
+				fail("progressbars", `{spec.id} missing image-generated BreakoutGem ImageLabel (ScaleType.Fit + ImageSrc)`)
+			end
+			if res:FindFirstChild("BreakoutBadge") or res:FindFirstChild("DockedBadge") then
+				fail("progressbars", `{spec.id} uses banned bare programmatic breakout Frame badge`)
+			end
+			if gem and gem:GetAttribute("BakedText") and gem:FindFirstChild("BadgeLabel") then
+				fail("progressbars", `{spec.id} overlays duplicate BadgeLabel onto baked-text gem {spec.gem}`)
+			end
+		end
+	end
+end
+
 -- Check all 5 plaques + 5 close badges exist on disk with 5 unique SHA-256 hashes & silhouettes
 local assetCheck = process.exec("python3", {
 	"-c",
@@ -230,7 +283,41 @@ for group, names in groups:
             corr = float(np.dot(vecs[i], vecs[j]))
             if corr > 0.90:
                 print(f"CLONED_ART {group} {names[i-1]} vs {names[j-1]} luma_corr={corr:.3f}"); sys.exit(2)
-print("UI_ASSETS_OK: 5 unique plaques + 5 unique close badges + 5 unique polygonal skill sockets verified")
+stud_path = os.path.join(root, "assets", "ui", "stud_button_tile.png")
+if not os.path.isfile(stud_path):
+    print(f"MISSING {stud_path}"); sys.exit(2)
+stud_im = Image.open(stud_path).convert("RGBA")
+if stud_im.size != (64, 64):
+    print(f"BAD_STUD_SIZE {stud_im.size} != (64, 64)"); sys.exit(2)
+sa = np.asarray(stud_im.getchannel("A"))
+if int(sa.min()) != 0 or int(sa.max()) < 200:
+    print(f"BAD_STUD_ALPHA ({int(sa.min())},{int(sa.max())})"); sys.exit(2)
+for bname in ("bar_track_stripes.png", "bar_fill_diamond.png"):
+    bp = os.path.join(root, "assets", "ui", bname)
+    if not os.path.isfile(bp):
+        print(f"MISSING {bp}"); sys.exit(2)
+    bim = Image.open(bp).convert("RGBA")
+    if bim.size != (64, 64):
+        print(f"BAD_BAR_TILE_SIZE {bname} {bim.size} != (64, 64)"); sys.exit(2)
+    ba = np.asarray(bim.getchannel("A"))
+    if int(ba.min()) != 0 or int(ba.max()) < 180:
+        print(f"BAD_BAR_TILE_ALPHA {bname} ({int(ba.min())},{int(ba.max())})"); sys.exit(2)
+gem_hashes = {}
+for gname in ("bar_gem_xp.png", "bar_gem_lv.png", "bar_gem_range.png", "bar_gem_boss.png"):
+    gp = os.path.join(root, "assets", "ui", gname)
+    if not os.path.isfile(gp):
+        print(f"MISSING {gp}"); sys.exit(2)
+    gh = hashlib.sha256(open(gp, "rb").read()).hexdigest()
+    if gh in gem_hashes:
+        print(f"DUPLICATE_GEM_SHA {gp}"); sys.exit(2)
+    gem_hashes[gh] = gp
+    gim = Image.open(gp).convert("RGBA")
+    if gim.size != (256, 256):
+        print(f"BAD_GEM_SIZE {gname} {gim.size} != (256, 256)"); sys.exit(2)
+    ga = np.asarray(gim.getchannel("A"))
+    if int(ga.min()) != 0 or int(ga.max()) < 240:
+        print(f"BAD_GEM_ALPHA {gname} ({int(ga.min())},{int(ga.max())})"); sys.exit(2)
+print("UI_ASSETS_OK: 5 unique plaques + 5 unique close badges + 5 unique polygonal skill sockets + 64x64 stud/stripe/diamond tiles + 4 bar breakout gems verified")
 ]],
 	HERE,
 	table.concat(nodeFiles, ","),
@@ -450,6 +537,32 @@ for _, pageKey in pageKeys do
 			for _, e in entries do
 				local inst = e.inst
 				if inst:IsA("GuiButton") and inst:FindFirstChild("Face") and inst.Name ~= "CloseBadge" and not inst:GetAttribute("FlushTile") then
+					-- 6-layer stud-bevel anatomy check on every Kit.button
+					local lip = inst:FindFirstChild("Lip")
+					local face = inst:FindFirstChild("Face")
+					local lipStroke = lip and lip:FindFirstChildOfClass("UIStroke")
+					local innerBevel = face and face:FindFirstChild("InnerBevel")
+					local stud = face and face:FindFirstChild("StudPattern")
+					local gloss = face and face:FindFirstChild("Gloss")
+					local faceLbl = face and face:FindFirstChild("Label")
+					if not (lip and lipStroke and lipStroke.ApplyStrokeMode == Shim.Enum.ApplyStrokeMode.Border) then
+						fail("btnlayers", `{tag}: {e.path} missing outer Lip + Border UIStroke`)
+					end
+					if not (face and face:FindFirstChildOfClass("UIGradient") and face:FindFirstChildOfClass("UICorner")) then
+						fail("btnlayers", `{tag}: {e.path} Face missing UIGradient or UICorner`)
+					end
+					if not (innerBevel and innerBevel:FindFirstChildOfClass("UIStroke")) then
+						fail("btnlayers", `{tag}: {e.path} missing InnerBevel + UIStroke`)
+					end
+					if not (stud and stud.ClassName == "ImageLabel" and stud.ScaleType == Shim.Enum.ScaleType.Tile and stud:FindFirstChildOfClass("UICorner") and stud:GetAttribute("ImageSrc") and stud.ImageTransparency >= 0.78 and stud.ImageTransparency <= 0.90) then
+						fail("btnlayers", `{tag}: {e.path} missing tiled StudPattern ImageLabel with UICorner and 0.78-0.90 transparency`)
+					end
+					if not gloss then
+						fail("btnlayers", `{tag}: {e.path} missing upper Gloss sheen`)
+					end
+					if not (faceLbl and faceLbl:FindFirstChildOfClass("UIStroke")) then
+						fail("btnlayers", `{tag}: {e.path} Label missing contextual outline UIStroke`)
+					end
 					local p = inst.Parent
 					btnsByParent[p] = btnsByParent[p] or {}
 					table.insert(btnsByParent[p], e)
@@ -590,6 +703,233 @@ for _, pageKey in pageKeys do
 		local W, H = Catalog.shellSize(layout)
 		minFit = math.min(minFit, math.min(1, (844 - 16) / W, (390 - 16) / H))
 	end
+end
+
+-- deterministic micro-motion helper checks (valuePop, tweenBar, animateNumber)
+do
+	local microOk = 0
+	local function check(cond, msg)
+		if cond then
+			microOk += 1
+		else
+			fail("micromotion", msg)
+		end
+	end
+	check(type(Kit.valuePop) == "function", "Kit.valuePop missing")
+	check(type(Kit.tweenBar) == "function", "Kit.tweenBar missing")
+	check(type(Kit.animateNumber) == "function", "Kit.animateNumber missing")
+	if type(Kit.valuePop) == "function" and type(Kit.tweenBar) == "function" and type(Kit.animateNumber) == "function" then
+		local host = Instance.new("Frame")
+		host.Name = "MicroMotionTestHost"
+		local badge = Instance.new("Frame")
+		badge.Name = "Badge"
+		badge.Parent = host
+		local presetScale = Instance.new("UIScale")
+		presetScale.Name = "PopScale"
+		presetScale.Scale = 1.25
+		presetScale:SetAttribute("Base", 1.25)
+		presetScale.Parent = badge
+		local fill = Instance.new("Frame")
+		fill.Name = "Fill"
+		fill.Size = UDim2.new(0.2, 0, 1, 0)
+		fill.Parent = host
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "Readout"
+		lbl.Text = "0"
+		lbl.Parent = host
+
+		-- 1. valuePop: preserves Base, clamps peak/dur, re-triggers safely
+		table.clear(Shim.tweenLog)
+		local sc = Kit.valuePop(badge, { peak = 9.0, dur = -1.0 })
+		check(sc == presetScale, "valuePop should reuse existing PopScale")
+		check(sc:GetAttribute("Base") == 1.25, "valuePop must preserve pre-set Base attribute")
+		check(#Shim.tweenLog == 1, `valuePop expected 1 phase-1 tween in shim, got {#Shim.tweenLog}`)
+		if Shim.tweenLog[1] then
+			check(math.abs(Shim.tweenLog[1].goals.Scale - 1.25 * 1.35) < 1e-4, "valuePop must clamp peak to 1.35x Base")
+			check(Shim.tweenLog[1].info.Time >= 0.014 and Shim.tweenLog[1].info.Time <= 0.045, "valuePop must clamp phase-1 dur safely")
+		end
+		Kit.valuePop(badge, { peak = 1.16, dur = 0.20 })
+		check(#Shim.tweenLog == 2, "valuePop rapid re-trigger should emit new tween cleanly")
+
+		-- 1b. valuePop reduced motion: zero tweens, restores exact Base
+		host:SetAttribute("ReducedMotion", true)
+		presetScale.Scale = 1.5
+		table.clear(Shim.tweenLog)
+		Kit.valuePop(badge, { peak = 1.16, dur = 0.20 })
+		check(#Shim.tweenLog == 0, "valuePop must not tween when ReducedMotion is true")
+		check(presetScale.Scale == 1.25, "valuePop reduced motion must restore exact Base scale")
+
+		-- 2. tweenBar: clamps [0, 1], pulses popTarget only when increasing, respects reduced motion
+		host:SetAttribute("ReducedMotion", false)
+		table.clear(Shim.tweenLog)
+		Kit.tweenBar(fill, 1.8, { popTarget = badge, dur = 0.22 })
+		check(#Shim.tweenLog == 2, `tweenBar increase+pop expected 2 tweens, got {#Shim.tweenLog}`)
+		if Shim.tweenLog[1] then
+			check(Shim.tweenLog[1].goals.Size.X.Scale == 1, "tweenBar must clamp targetScaleX > 1 to 1")
+		end
+		if Shim.tweenLog[2] then
+			check(math.abs(Shim.tweenLog[2].goals.Scale - 1.25 * 1.06) < 1e-4, "tweenBar popTarget must pulse 1.06x Base")
+		end
+
+		fill.Size = UDim2.new(0.8, 0, 1, 0)
+		table.clear(Shim.tweenLog)
+		Kit.tweenBar(fill, -0.5, { popTarget = badge, dur = 0.22 })
+		check(#Shim.tweenLog == 1, `tweenBar decrease should emit 1 bar tween and no pop, got {#Shim.tweenLog}`)
+		if Shim.tweenLog[1] then
+			check(Shim.tweenLog[1].goals.Size.X.Scale == 0, "tweenBar must clamp targetScaleX < 0 to 0")
+		end
+
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		Kit.tweenBar(fill, 0.65, { popTarget = badge })
+		check(#Shim.tweenLog == 0, "tweenBar must not tween when ReducedMotion is true")
+		check(math.abs(fill.Size.X.Scale - 0.65) < 1e-4, "tweenBar reduced motion must snap Size.X.Scale")
+
+		-- 3. animateNumber: rolls up on Heartbeat, pops when to > from, skips pop when to <= from, respects reduced motion
+		local hb = Shim.env.game:GetService("RunService").Heartbeat
+		host:SetAttribute("ReducedMotion", false)
+		table.clear(Shim.tweenLog)
+		Kit.animateNumber(lbl, 100, 200, function(n)
+			return "+" .. tostring(math.floor(n + 0.5))
+		end, { dur = 0.20 })
+		check(lbl.Text == "+100", `animateNumber should initialize at formatted start, got {lbl.Text}`)
+		check(#Shim.tweenLog == 1 and lbl:FindFirstChild("PopScale") ~= nil, "animateNumber must trigger valuePop when to > from")
+		hb:Fire(0.10)
+		local midNum = tonumber(string.match(lbl.Text, "%d+")) or 0
+		check(midNum > 100 and midNum < 200, `animateNumber mid-roll should be between 100 and 200, got {lbl.Text}`)
+		hb:Fire(0.15)
+		check(lbl.Text == "+200", `animateNumber must land on exact target, got {lbl.Text}`)
+
+		table.clear(Shim.tweenLog)
+		Kit.animateNumber(lbl, 200, 150, nil, { dur = 0.20 })
+		check(#Shim.tweenLog == 0, "animateNumber must not pop when to <= from")
+		hb:Fire(0.25)
+		check(lbl.Text == "150", `animateNumber downward roll must land on 150, got {lbl.Text}`)
+
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		Kit.animateNumber(lbl, 150, 999, function(n)
+			return tostring(math.floor(n + 0.5))
+		end)
+		check(lbl.Text == "999", `animateNumber reduced motion must snap to final text, got {lbl.Text}`)
+		check(#Shim.tweenLog == 0, "animateNumber reduced motion must not pop")
+
+		-- 4. layeredModalEntrance: panel + corner widgets, Base preserved, reduced motion safe
+		host:SetAttribute("ReducedMotion", false)
+		local modalPanel = Instance.new("Frame")
+		modalPanel.Name = "ModalPanel"
+		modalPanel.Parent = host
+		local plaque = Instance.new("Frame")
+		plaque.Name = "Plaque"
+		plaque.Parent = modalPanel
+		local plaqueScale = Instance.new("UIScale")
+		plaqueScale.Name = "PopScale"
+		plaqueScale.Scale = 1.15
+		plaqueScale:SetAttribute("Base", 1.15)
+		plaqueScale.Parent = plaque
+		local closeX = Instance.new("Frame")
+		closeX.Name = "CloseX"
+		closeX.Parent = modalPanel
+		table.clear(Shim.tweenLog)
+		Kit.layeredModalEntrance(modalPanel, { plaque, closeX }, { delay = 0.04, startScale = 0.90, peak = 1.06 })
+		check(#Shim.tweenLog == 1, `layeredModalEntrance expected 1 panel tween in shim, got {#Shim.tweenLog}`)
+		check(plaqueScale:GetAttribute("Base") == 1.15, "layeredModalEntrance must preserve corner widget Base")
+		check(math.abs(plaqueScale.Scale - 1.15 * 0.90) < 1e-4, "layeredModalEntrance should start corner widget at startScale * Base")
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		Kit.layeredModalEntrance(modalPanel, { plaque, closeX })
+		check(#Shim.tweenLog == 0, "layeredModalEntrance must not tween when ReducedMotion is true")
+		check(plaqueScale.Scale == 1.15, "layeredModalEntrance reduced motion must restore corner Base")
+
+		-- 5. ghostDrainBar: drop snaps main + trails ghost + shakes; heal snaps ghost; clamps; reduced motion
+		host:SetAttribute("ReducedMotion", false)
+		local gFill = Instance.new("Frame")
+		gFill.Name = "HpFill"
+		gFill.Size = UDim2.new(0.8, 0, 1, 0)
+		gFill.Parent = host
+		local gTrail = Instance.new("Frame")
+		gTrail.Name = "HpGhost"
+		gTrail.Size = UDim2.new(0.8, 0, 1, 0)
+		gTrail.Parent = host
+		local shakeBar = Instance.new("Frame")
+		shakeBar.Name = "HpBarWrap"
+		shakeBar.Position = UDim2.fromOffset(10, 20)
+		shakeBar.Parent = host
+		table.clear(Shim.tweenLog)
+		Kit.ghostDrainBar(gFill, gTrail, 0.3, { ghostDur = 0.35, shakeTarget = shakeBar })
+		check(math.abs(gFill.Size.X.Scale - 0.3) < 1e-4, "ghostDrainBar must drop main fill immediately")
+		check(#Shim.tweenLog == 1 and math.abs(Shim.tweenLog[1].goals.Size.X.Scale - 0.3) < 1e-4, "ghostDrainBar must tween ghostFill to target")
+		hb:Fire(0.05)
+		hb:Fire(0.20)
+		check(shakeBar.Position.X.Offset == 10, "ghostDrainBar shake must settle back to exact base Position")
+		gFill.Size = UDim2.new(0.3, 0, 1, 0)
+		table.clear(Shim.tweenLog)
+		Kit.ghostDrainBar(gFill, gTrail, 1.4)
+		check(gTrail.Size.X.Scale == 1, "ghostDrainBar heal must snap ghostFill up and clamp to 1")
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		Kit.ghostDrainBar(gFill, gTrail, -0.25)
+		check(#Shim.tweenLog == 0 and gFill.Size.X.Scale == 0 and gTrail.Size.X.Scale == 0, "ghostDrainBar reduced motion must clamp and snap both fills")
+
+		-- 6. progressEdgeFlare: creates once, reuses, pulses, quiets on reduced motion
+		host:SetAttribute("ReducedMotion", false)
+		table.clear(Shim.tweenLog)
+		local f1 = Kit.progressEdgeFlare(fill, { width = 12 })
+		local f2 = Kit.progressEdgeFlare(fill, { width = 16 })
+		check(f1 == f2 and f1.Name == "EdgeFlare", "progressEdgeFlare must reuse EdgeFlare instance")
+		check(#Shim.tweenLog == 2, "progressEdgeFlare should pulse transparency on each call")
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		Kit.progressEdgeFlare(fill)
+		check(#Shim.tweenLog == 0 and math.abs(f1.BackgroundTransparency - 0.85) < 1e-4, "progressEdgeFlare reduced motion must stay quiet")
+
+		-- 7. arrivalPop: arcs flyer to target, destroys on arrival, pops target; skipped on reduced motion
+		host:SetAttribute("ReducedMotion", false)
+		local screen = Instance.new("Frame")
+		screen.Name = "ArrivalScreen"
+		screen.Parent = host
+		local dst = Instance.new("Frame")
+		dst.Name = "TargetIcon"
+		dst.Position = UDim2.fromScale(0.2, 0.8)
+		dst.Parent = screen
+		table.clear(Shim.tweenLog)
+		local flyer = Kit.arrivalPop(screen, UDim2.fromScale(0.5, 0.5), dst, { dur = 0.30 })
+		check(flyer ~= nil and flyer.Parent == screen, "arrivalPop must spawn flyer on screen")
+		hb:Fire(0.15)
+		check(flyer ~= nil and flyer.Parent == screen, "arrivalPop flyer should stay active mid-flight")
+		hb:Fire(0.20)
+		check(flyer ~= nil and flyer.Parent == nil, "arrivalPop flyer must destroy on arrival")
+		check(#Shim.tweenLog == 1 and dst:FindFirstChild("PopScale") ~= nil, "arrivalPop must trigger Kit.valuePop on exact arrival")
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		local rmFlyer = Kit.arrivalPop(screen, UDim2.fromScale(0.5, 0.5), dst)
+		check(rmFlyer == nil and #Shim.tweenLog == 0, "arrivalPop must skip flyer and pop under ReducedMotion")
+
+		-- 8. cardHoverFoil: rarity glint, 1.04x hover + 2deg tilt + sweep on MouseEnter, reset on MouseLeave
+		host:SetAttribute("ReducedMotion", false)
+		local card = Instance.new("Frame")
+		card.Name = "PreviewCard"
+		card.Parent = host
+		local hit = Instance.new("TextButton")
+		hit.Name = "CardHit"
+		hit.Parent = card
+		local glint = Kit.cardHoverFoil(card, "Secret", { hitButton = hit })
+		check(glint.Name == "FoilGlint" and glint:GetAttribute("FoilRarity") == "Secret", "cardHoverFoil must attach rarity-tagged FoilGlint")
+		table.clear(Shim.tweenLog)
+		rawget(hit, "_props").MouseEnter:Fire()
+		check(card.Rotation == 2, "cardHoverFoil hover must tilt 2deg")
+		check(#Shim.tweenLog == 2, `cardHoverFoil hover expected scale + glint tweens, got {#Shim.tweenLog}`)
+		table.clear(Shim.tweenLog)
+		rawget(hit, "_props").MouseLeave:Fire()
+		check(card.Rotation == 0, "cardHoverFoil leave must reset Rotation to 0")
+		host:SetAttribute("ReducedMotion", true)
+		table.clear(Shim.tweenLog)
+		rawget(hit, "_props").MouseEnter:Fire()
+		check(card.Rotation == 0 and #Shim.tweenLog == 0, "cardHoverFoil reduced motion must not tilt or tween")
+
+		host:Destroy()
+	end
+	print(string.format("  motion   %d micro-motion assertions checked", microOk))
 end
 
 local elapsed = os.clock() - t0

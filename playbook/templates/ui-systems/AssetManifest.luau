@@ -72,6 +72,13 @@ return {
 		t5_close_badge = entry("assets/ui/t5_close_badge.png"),
 		t5_hex_node = entry("assets/ui/t5_hex_node.png"),
 		t5_octagon_node = entry("assets/ui/t5_octagon_node.png"),
+		stud_button_tile = { src = "assets/ui/stud_button_tile.png", id = "rbxassetid://93340976804262" },
+		bar_track_stripes = { src = "assets/ui/bar_track_stripes.png", id = "rbxassetid://84455680842273" },
+		bar_fill_diamond = { src = "assets/ui/bar_fill_diamond.png", id = "rbxassetid://77999204458491" },
+		bar_gem_xp = { src = "assets/ui/bar_gem_xp.png", id = "rbxassetid://117648173481922" },
+		bar_gem_lv = { src = "assets/ui/bar_gem_lv.png", id = "rbxassetid://132883311582347" },
+		bar_gem_range = { src = "assets/ui/bar_gem_range.png", id = "rbxassetid://82172833858168" },
+		bar_gem_boss = { src = "assets/ui/bar_gem_boss.png", id = "rbxassetid://120268514469504" },
 	},
 	icons = icons,
 }

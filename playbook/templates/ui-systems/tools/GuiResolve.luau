@@ -200,9 +200,17 @@ local function imageOf(inst)
 	local tint = inst.ImageColor3 or Color3.new(1, 1, 1)
 	local c = c255(tint)
 	local st = inst.ScaleType
+	local tileSize = nil
+	if st and st.Name == "Tile" and inst.TileSize then
+		local ts = inst.TileSize
+		if ts.X.Offset > 0 and ts.Y.Offset > 0 then
+			tileSize = { ts.X.Offset, ts.Y.Offset }
+		end
+	end
 	return {
 		src = src,
 		scaleType = if st then st.Name else "Stretch",
+		tileSize = tileSize,
 		rgba = { c[1], c[2], c[3], math.round((1 - (inst.ImageTransparency or 0)) * 255) },
 	}
 end

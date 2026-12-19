@@ -248,7 +248,7 @@ pub struct Blueprint {
 pub const PING_ROLES: [&str; 5] = ["Update Ping", "Code Ping", "Event Ping", "Sneak Ping", "Poll Ping"];
 const PING_QUESTION: &str = "What should we ping you for?";
 /// Raised when the blueprint gains something an already built server should get too.
-const BLUEPRINT_VERSION: u32 = 4;
+const BLUEPRINT_VERSION: u32 = 5;
 const COUNT_EVERY: u64 = 600;
 const MILESTONES: [u64; 6] = [100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000];
 const STARS: u64 = 3;
@@ -301,6 +301,39 @@ struct Flavor {
 }
 
 const XP_CHANNELS: [&str; 5] = ["general", "card-pulls", "squads-and-strategy", "help", "off-topic"];
+const PROMO_CHANNELS: [&str; 9] = [
+    "general", "card-pulls", "squads-and-strategy", "help", "off-topic",
+    "media", "questions", "team-building", "private-servers",
+];
+
+/// Deterministic detector for unsolicited self-promotion, service pitches, and AI-slop spam
+/// that tries to evade exact keyword filters (e.g. spaced-out "d m me", portfolio/commission spam).
+pub fn is_self_promo_slop(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let compact: String = lower.chars().filter(|c| c.is_ascii_alphanumeric() || c.is_ascii_whitespace()).collect();
+    let squished: String = lower.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+
+    const DIRECT: [&str; 26] = [
+        "commissions open", "open for commissions", "for hire", "hire me",
+        "my portfolio", "fiverr", "upwork", "behance", "artstation", "linktr.ee",
+        "linktree", "ai agency", "ai service", "ai services", "ai automation",
+        "ai slop", "promote your game", "boost your game", "grow your server",
+        "discord growth", "affordable prices", "affordable rates", "cheap gfx",
+        "cheap vfx", "check your dm", "sent you a dm",
+    ];
+    if DIRECT.iter().any(|p| compact.contains(p)) {
+        return true;
+    }
+
+    let has_pitch = ["dm me", "pm me", "message me", "hmu", "reach out", "offer", "offering", "selling", "providing", "i make", "i create", "i design", "available for", "open for"]
+        .iter().any(|p| compact.contains(p))
+        || ["dmme", "pmme", "hitmeup", "commissionsopen", "forhire", "hireme"].iter().any(|p| squished.contains(p));
+    let has_service = ["commission", "portfolio", "gfx", "vfx", "3d model", "3d artist", "thumbnail", "banner", "logo", "marketing", "promo", "promotion", "ai art", "ai video", "ai tool", "ai bot", "agency", "freelance", "rates", "pricing", "service"]
+        .iter().any(|p| compact.contains(p))
+        || ["gfxartist", "vfxartist", "3dartist", "3dmodeler", "thumbnailartist", "aiart", "aivideo", "aiservice", "aiagency"].iter().any(|p| squished.contains(p));
+
+    has_pitch && has_service
+}
 
 /// What a blueprint channel is called on the server; the blueprint name stays its key.
 pub fn shown_name(name: &str) -> String {
@@ -447,12 +480,31 @@ pub fn blueprint() -> Blueprint {
             rule("Mention spam", 5, json!({ "mention_total_limit": 5 }), true, 600),
             rule("Spam", 3, json!({}), true, 0),
             rule("Scams", 1, words(&["*free robux*", "*free nitro*", "*gift card*", "*.ROBLOSECURITY*", "*send your password*"]), true, 3600),
-            rule("Invite links", 1, words(&["*discord.gg/*", "*discord.com/invite*"]), true, 0),
+            rule("Invite links", 1, words(&["*discord.gg/*", "*discord.com/invite*", "*t.me/*", "*linktr.ee*"]), true, 0),
             rule("Cross-trading", 1, words(&["*paypal*", "*cashapp*", "*selling account*", "*selling gems*"]), true, 0),
             rule("Exploits", 1, words(&["*executor*", "*dupe script*", "*auto farm script*"]), true, 0),
+            rule("Self-promotion & AI slop", 1, json!({
+                "keyword_filter": [
+                    "*commissions open*", "*open for commissions*", "*for hire*", "*hire me*",
+                    "*my portfolio*", "*dm me for*", "*check your dm*", "*sent you a dm*",
+                    "*ai art*", "*ai video*", "*ai service*", "*ai agency*", "*ai automation*",
+                    "*gfx artist*", "*vfx artist*", "*3d artist*", "*3d modeler*", "*thumbnail artist*",
+                    "*promote your game*", "*boost your game*", "*grow your server*", "*discord growth*",
+                    "*affordable prices*", "*fiverr.com*", "*upwork.com*", "*behance.net*", "*artstation.com*"
+                ],
+                "regex_patterns": [
+                    r"(?i)\b(dm|pm|message|hmu)\s+(me|us)\b.{0,40}\b(commission|portfolio|rate|price|service|hire|gfx|vfx|3d|thumb|banner|logo|promo|marketing|agency|bot|ai)\b",
+                    r"(?i)\b(open|available)\s+for\s+(commissions?|work|hire|freelance)\b",
+                    r"(?i)\b(offering|selling|providing)\b.{0,35}\b(gfx|vfx|thumbnails?|banners?|logos?|3d\s+models?|commissions?|ai\s+services?|marketing)\b",
+                    r"(?i)\b(check\s+out\s+my|join\s+my)\s+(server|portfolio|shop|service|agency)\b"
+                ]
+            }), true, 3600),
             // Alert only: a person decides what to do about a possible under-13.
             rule("Possible under-13", 1, json!({ "regex_patterns": [r"(?i)\b(i am|i'm|im) ([5-9]|1[0-2])\b"] }), false, 0),
-            rule("Staff impersonation", 6, words(&["*official staff*", "*game moderator*", "*admin support*"]), true, 0),
+            rule("Staff impersonation", 6, words(&[
+                "*official staff*", "*game moderator*", "*admin support*",
+                "*commissions open*", "*for hire*", "*dm for gfx*", "*dm for 3d*", "*ai agency*", "*ai service*",
+            ]), true, 0),
         ],
         webhooks: vec![("update-log", "Game Updates")],
         welcome_description: "Cards, squads, updates and help for the game.",
@@ -470,11 +522,11 @@ pub fn blueprint() -> Blueprint {
             14,
         )],
         messages: vec![
-            ("rules", "**Rules**\n1. You must be 13 or older.\n2. Be kind. No harassment or hate.\n3. No selling, buying or cross-trading.\n4. No exploits or scripts.\n5. No ads or invite links.\n6. Staff never ask for your password, cookies, codes or payment.\n7. Messages that break a rule are blocked. Repeats lead to a timeout, and a person decides about any ban.\n\nAn AI agent helps run and moderate this server. To reach a human, open a ticket and say so."),
+            ("rules", "**Rules**\n1. You must be 13 or older.\n2. Be kind. No harassment or hate.\n3. No selling, buying or cross-trading.\n4. No exploits or scripts.\n5. No self-promotion, commissions, AI services, ads, invite links, or cold-DMing members (auto-blocked; promo DMs are an instant ban).\n6. Staff never ask for your password, cookies, codes or payment.\n7. Messages that break a rule are blocked. Repeats lead to a timeout, and a person decides about any ban.\n\nAn AI agent helps run and moderate this server. To reach a human, open a ticket and say so."),
             ("faq", "**Help**\nQuestions go in #help, bugs in #bug-reports (include your device and the steps), ideas in #suggestions. For anything private, use #open-a-ticket."),
             ("codes", "Codes are posted here only after they work in the live game. They are free and open to everyone."),
             ("links", "**Official links**\nThe game link is posted here the moment it is live. Trust only links in this channel."),
-            ("scam-awareness", "**Stay safe**\nNobody here gives free Robux. Never click \"free\" links, never share your password or cookie, and never run a file or script someone sends. Staff will not DM you first."),
+            ("scam-awareness", "**Stay safe**\nNobody here gives free Robux. Never click \"free\" links, never share your password or cookie, and never run a file or script someone sends. Staff will not DM you first.\n\n**Block spam & promo DMs:** Right-click this server > Privacy Settings > turn Direct Messages **Off**. If anyone DMs you pitching services, commissions, or AI slop, open a ticket in #open-a-ticket with a screenshot for an instant ban."),
             ("dont-type-here", "**Do not type here.** This channel catches hacked and spam accounts: anything sent here is deleted and the sender is timed out for a day."),
             ("open-a-ticket", "React with 🎫 to open a private ticket (report a player, lost progress, appeal). Staff will never ask for your password."),
         ],
@@ -572,6 +624,9 @@ struct State {
     /// Members past the last automatic step. A person decides about a ban.
     #[serde(default)]
     review: BTreeSet<String>,
+    /// Channel id -> newest message already scanned by anti-promo upkeep.
+    #[serde(default)]
+    promo_cursor: BTreeMap<String, String>,
 }
 
 const STRIKE_WINDOW: u64 = 7 * 86_400;
@@ -957,6 +1012,18 @@ impl Discord {
         st.alias = name.to_string();
         self.save(&st)?;
         Ok(st.alias)
+    }
+
+    /// Rename the Discord server itself (2..=100 characters) to match a new update title.
+    pub fn set_server_name(&self, name: &str) -> R<String> {
+        let name = name.trim();
+        let count = name.chars().count();
+        if count < 2 || count > 100 || name.chars().any(char::is_control) {
+            return Err("Pick a server name of 2 to 100 characters without control characters.".to_string());
+        }
+        let g = self.connected()?.guild_id;
+        self.write("alias", "PATCH", &format!("/guilds/{g}"), Some(&json!({ "name": name })), Some("owner renamed the server"))?;
+        Ok(name.to_string())
     }
 
     /// The server's icon or banner, or the helper's picture, from an image file the owner names.
@@ -1365,6 +1432,14 @@ impl Discord {
         let mut run = Run { d: self, write, st, steps: Vec::new() };
         let flavor = self.flavor()?;
 
+        // Raise verification level to Medium (verified email + 5 min account age) to stop throwaway spam bots.
+        if guild["verification_level"].as_u64().is_some_and(|v| v < 2) {
+            run.change(
+                "update", "server", "verification level", "sets Medium verification (email + 5 min account age)",
+                "PATCH", &format!("/guilds/{g}"), Some(json!({ "verification_level": 2 })),
+            )?;
+        }
+
         let roles = self.get(&format!("/guilds/{g}/roles"))?;
         let mut role_ids = BTreeMap::new();
         for r in &bp.roles {
@@ -1508,17 +1583,9 @@ impl Discord {
         let channel = |name: &str| channel_ids.get(name).cloned();
 
         let rules = self.get(&format!("/guilds/{g}/auto-moderation/rules"))?;
+        let mut added_by_type: BTreeMap<u8, usize> = BTreeMap::new();
         for r in &bp.automod {
             let key = format!("automod:{}", r.name);
-            if let Some(v) = find(&rules, run.st.managed.get(&key), |v| v["name"] == r.name) {
-                run.keep(&key, text(&v["id"]))?;
-                continue;
-            }
-            let same_type = list(&rules).iter().filter(|v| v["trigger_type"] == r.trigger_type).count();
-            if same_type >= if r.trigger_type == 1 { 6 } else { 1 } {
-                run.blocked("automod rule", r.name, "the server already has the most rules of this type");
-                continue;
-            }
             let profile = r.trigger_type == 6;
             let mut actions = Vec::new();
             if profile {
@@ -1534,6 +1601,36 @@ impl Discord {
                     actions.push(json!({ "type": 3, "metadata": { "duration_seconds": r.timeout_seconds } }));
                 }
             }
+            if let Some(v) = find(&rules, run.st.managed.get(&key), |v| v["name"] == r.name) {
+                let id = run.keep(&key, text(&v["id"]))?;
+                let need_sync = matches!(r.trigger_type, 1 | 6) && (
+                    v["enabled"] != true
+                    || r.metadata.get("keyword_filter").is_some_and(|want| v["trigger_metadata"].get("keyword_filter") != Some(want))
+                    || r.metadata.get("regex_patterns").is_some_and(|want| v["trigger_metadata"].get("regex_patterns") != Some(want))
+                );
+                if need_sync {
+                    let updated = run.change(
+                        "update", "automod rule", r.name, "syncs expanded spam and self-promo filters",
+                        "PATCH", &format!("/guilds/{g}/auto-moderation/rules/{id}"),
+                        Some(json!({ "trigger_metadata": r.metadata, "actions": actions, "enabled": true,
+                            "exempt_roles": role_ids.get("Moderator").into_iter().collect::<Vec<_>>() })),
+                    );
+                    if let Err(e) = updated {
+                        if e.contains("Discord 403") {
+                            run.blocked("automod rule", r.name, "Discord does not allow updating this rule on this server");
+                        } else {
+                            return Err(e);
+                        }
+                    }
+                }
+                continue;
+            }
+            let same_type = list(&rules).iter().filter(|v| v["trigger_type"] == r.trigger_type).count()
+                + added_by_type.get(&r.trigger_type).copied().unwrap_or(0);
+            if same_type >= if r.trigger_type == 1 { 6 } else { 1 } {
+                run.blocked("automod rule", r.name, "the server already has the most rules of this type");
+                continue;
+            }
             let made = run.create(
                 "automod rule", &key, r.name, "", &format!("/guilds/{g}/auto-moderation/rules"),
                 json!({ "name": r.name, "event_type": if profile { 2 } else { 1 }, "trigger_type": r.trigger_type,
@@ -1545,6 +1642,7 @@ impl Discord {
                 Err(e) if e.contains("Discord 403") => run.blocked("automod rule", r.name, "Discord does not allow this rule on this server"),
                 other => {
                     other?;
+                    *added_by_type.entry(r.trigger_type).or_insert(0) += 1;
                 }
             }
         }
@@ -1926,10 +2024,11 @@ impl Discord {
         let roles = self.pick_roles(&mut st, &mut errors).map_err(|e| errors.push(format!("role picker: {e}"))).unwrap_or(0);
         let levels = self.level_up(&mut st, &mut errors).map_err(|e| errors.push(format!("levels: {e}"))).unwrap_or(0);
         let trapped = self.spring_trap(&mut st, &mut errors).map_err(|e| errors.push(format!("trap channel: {e}"))).unwrap_or(0);
+        let promo_removed = self.scan_promo(&mut st, &mut errors).map_err(|e| errors.push(format!("promo filter: {e}"))).unwrap_or(0);
         self.daily(&mut st).map_err(|e| errors.push(format!("daily posts: {e}"))).ok();
         self.starboard(&mut st).map_err(|e| errors.push(format!("starboard: {e}"))).ok();
         self.count(&mut st).map_err(|e| errors.push(format!("counters: {e}"))).ok();
-        Ok(json!({ "trapped": trapped, "roles_changed": roles, "level_ups": levels, "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
+        Ok(json!({ "trapped": trapped, "promo_removed": promo_removed, "roles_changed": roles, "level_ups": levels, "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
     }
 
     /// The ladder. Discord's AutoMod already blocks the message and says why. Each alert it
@@ -2154,6 +2253,56 @@ impl Discord {
         Ok(caught.len())
     }
 
+    /// Secondary bot-level sweep catching obfuscated self-promotion or AI-slop pitches that
+    /// slip past Discord AutoMod keywords: deletes the message, times out for 24 h, logs in #mod-log.
+    fn scan_promo(&self, st: &mut State, errors: &mut Vec<String>) -> R<usize> {
+        let mut removed = 0usize;
+        let mut timed_out = HashSet::new();
+        for name in PROMO_CHANNELS {
+            let Some(cid) = st.managed.get(&format!("channel:{name}")).cloned() else { continue };
+            let Some(cursor) = st.promo_cursor.get(&cid).cloned() else {
+                let now = (now_secs() * 1000).saturating_sub(DISCORD_EPOCH_MS) << 22;
+                st.promo_cursor.insert(cid, now.to_string());
+                continue;
+            };
+            let mut new = match self.get(&format!("/channels/{cid}/messages?after={cursor}&limit=50")) {
+                Ok(v) => list(&v).to_vec(),
+                Err(e) => { errors.push(format!("promo scan {name}: {e}")); continue }
+            };
+            new.sort_by_key(|m| text(&m["id"]).parse::<u64>().unwrap_or(0));
+            for m in &new {
+                let (id, user) = (text(&m["id"]), text(&m["author"]["id"]));
+                st.promo_cursor.insert(cid.clone(), id.to_string());
+                if m["author"]["bot"] == true || !(m["type"] == 0 || m["type"] == 19) || snowflake(user).is_err() || snowflake(id).is_err() {
+                    continue;
+                }
+                let content = text(&m["content"]);
+                if content.is_empty() || !is_self_promo_slop(content) {
+                    continue;
+                }
+                if let Err(e) = self.write("delete", "DELETE", &format!("/channels/{cid}/messages/{id}"), None, Some("self-promotion / AI slop filter")) {
+                    errors.push(format!("promo delete: {e}"));
+                } else {
+                    removed += 1;
+                }
+                if !timed_out.insert(user.to_string()) {
+                    continue;
+                }
+                let what = match self.timeout_member(user, 1440, "Self-promotion / unsolicited AI service spam") {
+                    Ok(_) => "timed out for 24 h",
+                    Err(_) => "could not be timed out",
+                };
+                if let Some(log) = st.managed.get("channel:mod-log").cloned() {
+                    if let Err(e) = self.post_message(&log, &format!("🧹 Blocked self-promotion / AI-slop spam from <@{user}> in <#{cid}> ({what})."), None) {
+                        errors.push(format!("mod-log: {e}"));
+                    }
+                }
+            }
+        }
+        self.save(st)?;
+        Ok(removed)
+    }
+
     /// A question a day and a poll a week, so the server never looks empty.
     fn daily(&self, st: &mut State) -> R<()> {
         let (now, mut failed) = (now_secs(), None);
@@ -2272,6 +2421,19 @@ impl Discord {
     fn roblox(&self, host: &str, path: &str) -> R<Value> {
         let base = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10").to_string() } else { format!("https://{host}.roblox.com") };
         self.http.get(&format!("{base}{path}")).call().map_err(|_| "could not reach Roblox".to_string())?.into_json().map_err(|e| e.to_string())
+    }
+
+    /// Remember the Roblox universe & place for counters and #links WITHOUT posting a public launch announcement
+    /// (use while the game is still Private / in playtest).
+    pub fn link_game_silent(&self, universe: &str, place: &str) -> R<()> {
+        let (universe, place) = (snowflake_free_id(universe)?, snowflake_free_id(place)?);
+        let _s = lock(&STATE);
+        let mut st = self.connected()?;
+        st.place = place.to_string();
+        st.universe = universe.to_string();
+        st.counted_at = 0;
+        self.save(&st)?;
+        self.dress_cards(&mut st)
     }
 
     /// The game went live: remember it for the counters and put its link in #links, once.

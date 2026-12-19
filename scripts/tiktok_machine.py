@@ -1615,9 +1615,21 @@ def upload_to_tiktok_studio(
 
             page.goto("https://www.tiktok.com/tiktokstudio/upload", wait_until="domcontentloaded", timeout=25000)
             page.wait_for_timeout(3500)
+            if hasattr(page, "get_by_role"):
+                discard_btn = page.get_by_role("button", name=re.compile(r"^Discard$", re.I)).first
+                if discard_btn.count() > 0 and discard_btn.is_visible():
+                    discard_btn.click()
+                    page.wait_for_timeout(1200)
+                    modal_discard = page.locator(
+                        ".TUXModal-overlay button, [role='dialog'] button, [data-floating-ui-portal] button",
+                        has_text=re.compile(r"^Discard$", re.I),
+                    ).first
+                    if modal_discard.count() > 0 and modal_discard.is_visible():
+                        modal_discard.click()
+                        page.wait_for_timeout(1200)
             file_input = page.locator("input[type='file']").first
             file_input.set_input_files(str(video_path))
-            page.wait_for_timeout(8000)
+            page.wait_for_timeout(3000)
 
             caption_box = page.locator("div[contenteditable='true']").first
             if caption_box.count() > 0:
@@ -1626,11 +1638,20 @@ def upload_to_tiktok_studio(
                 page.keyboard.type(caption, delay=10)
                 page.wait_for_timeout(1200)
 
+            button = (
+                page.locator("button", has_text="Save draft").first
+                if mode == "draft"
+                else page.locator("button", has_text=re.compile(r"^Post$", re.I)).last
+            )
+            # Wait up to 75s for TikTok Studio to finish transcoding before Save draft / Post becomes enabled.
+            for _ in range(75):
+                if button.count() > 0 and button.is_enabled():
+                    break
+                page.wait_for_timeout(1000)
+
             if mode == "draft":
-                button = page.locator("button", has_text="Save draft").first
                 confirmed, action_taken = _submit(page, button, "Save draft", mode), "saved_draft"
             else:
-                button = page.locator("button", has_text=re.compile(r"^Post$", re.I)).last
                 confirmed, action_taken = _submit(page, button, "Post", mode), "published"
 
             record = {

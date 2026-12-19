@@ -286,7 +286,7 @@ def nine_slice(img: Image.Image, w: int, h: int, center, scale: float) -> Image.
     return out
 
 
-def place_image(size, origin, rect, img, scale_type="Stretch", slice_center=None, slice_scale=1.0):
+def place_image(size, origin, rect, img, scale_type="Stretch", slice_center=None, slice_scale=1.0, tile_size=None):
     """Lay img out inside rect (SS px) per Roblox ScaleType; return a region-sized RGBA layer."""
     rx0, ry0 = origin
     x, y, w, h = rect
@@ -302,9 +302,12 @@ def place_image(size, origin, rect, img, scale_type="Stretch", slice_center=None
             pic = pic.crop((l, t, l + W, t + H))
     elif st == "Tile":
         pic = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        for ty in range(0, H, img.height * SS):
-            for tx in range(0, W, img.width * SS):
-                pic.alpha_composite(img.resize((img.width * SS, img.height * SS), Image.LANCZOS), (tx, ty))
+        tw = max(1, int(round((tile_size[0] if tile_size else img.width) * SS)))
+        th = max(1, int(round((tile_size[1] if tile_size else img.height) * SS)))
+        tiled = img.resize((tw, th), Image.LANCZOS)
+        for ty in range(0, H, th):
+            for tx in range(0, W, tw):
+                pic.alpha_composite(tiled, (tx, ty))
     else:
         pic = img.resize((W, H), Image.LANCZOS)
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -468,7 +471,7 @@ def paint_node(canvas: Image.Image, node, W, H):
     if image:  # ImageLabel/ImageButton picture: ScaleType + ImageColor3 tint, clipped by UICorner
         pic = tint(load_png(resolve_src(image["src"])), image.get("rgba"))
         lay = place_image(size, (rx0, ry0), (x * S, y * S, w * S, h * S), pic, image.get("scaleType", "Stretch"),
-                          image.get("sliceCenter"), float(image.get("sliceScale", 1.0)))
+                          image.get("sliceCenter"), float(image.get("sliceScale", 1.0)), image.get("tileSize"))
         layer.alpha_composite(apply_alpha(lay, body))
 
     if art:  # stand-in content picture: image-generated PNG, fit + 10% inset (UI pieces stretch to the rect)

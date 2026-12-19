@@ -40,10 +40,13 @@ pub fn discord_for(data_dir: &Path) -> Discord {
 
 const DISCORD_CLI_USAGE: &str = "\
 usage:
-  openro-rs discord <digest|preview|apply|status|read-server> <data-dir>
+  openro-rs discord <digest|preview|apply|status|read-server|upkeep> <data-dir>
   openro-rs discord post <data-dir> --channel <name-or-id> [--ping <role>] [--content-file <path>]
   openro-rs discord image <data-dir> --channel <name-or-id> --path <img-path> [--caption <text>]
-  openro-rs discord art <data-dir> --target <target> --path <img-path>";
+  openro-rs discord art <data-dir> --target <target> --path <img-path>
+  openro-rs discord alias <data-dir> --name <bot-alias>
+  openro-rs discord rename <data-dir> --name <server-name>
+  openro-rs discord link-game <data-dir> --universe <id> --place <id>";
 
 fn parse_cli_flags(rest: &[String], allowed: &[&str]) -> Result<std::collections::HashMap<String, String>, String> {
     let mut out = std::collections::HashMap::new();
@@ -218,6 +221,37 @@ fn discord_cli_with_stdin(args: &[String], stdin_override: Option<&str>) -> Resu
                 .get("--path")
                 .ok_or_else(|| format!("missing --path\n{DISCORD_CLI_USAGE}"))?;
             pretty(&d.set_art(target, path)?)
+        }
+        "alias" => {
+            let flags = parse_cli_flags(rest, &["--name"])?;
+            let name = flags
+                .get("--name")
+                .ok_or_else(|| format!("missing --name\n{DISCORD_CLI_USAGE}"))?;
+            pretty(&json!({ "ok": true, "alias": d.set_alias(name)? }))
+        }
+        "rename" => {
+            let flags = parse_cli_flags(rest, &["--name"])?;
+            let name = flags
+                .get("--name")
+                .ok_or_else(|| format!("missing --name\n{DISCORD_CLI_USAGE}"))?;
+            pretty(&json!({ "ok": true, "name": d.set_server_name(name)? }))
+        }
+        "link-game" => {
+            let flags = parse_cli_flags(rest, &["--universe", "--place"])?;
+            let universe = flags
+                .get("--universe")
+                .ok_or_else(|| format!("missing --universe\n{DISCORD_CLI_USAGE}"))?;
+            let place = flags
+                .get("--place")
+                .ok_or_else(|| format!("missing --place\n{DISCORD_CLI_USAGE}"))?;
+            d.link_game_silent(universe, place)?;
+            pretty(&json!({ "ok": true, "universe": universe, "place": place }))
+        }
+        "upkeep" => {
+            if !rest.is_empty() {
+                return Err(DISCORD_CLI_USAGE.into());
+            }
+            pretty(&d.upkeep()?)
         }
         _ => Err(DISCORD_CLI_USAGE.into()),
     }

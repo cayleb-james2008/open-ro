@@ -178,6 +178,7 @@
         "playbook/workflows/46-character-auras.md",
         "playbook/workflows/47-art-testing.md",
         "playbook/workflows/49-safe-set.md",
+        "playbook/workflows/52-mock-up-first-ui-rebuild.md",
         "playbook/radar/art.md"
       ],
       "skills": [
@@ -286,6 +287,10 @@
         "playbook/workflows/33-comparable-bar-loop.md",
         "playbook/workflows/36-server-authority-and-saves.md",
         "playbook/workflows/40-mobile-ui-and-performance.md",
+        "playbook/workflows/51-trend-ready-rubric.md",
+        "playbook/workflows/53-game-audit.md",
+        "playbook/workflows/game-audit-keywords.md",
+        "playbook/workflows/game-audit-quick.md",
         "playbook/radar/testing.md"
       ],
       "skills": [
@@ -444,6 +449,7 @@
         "roblox_analytics.py",
         "roblox_analytics_key.py",
         "video_ad_studio.py",
+        "ad_safe_zones.py",
         "launch_package_gate.py"
       ],
       "gates": [
