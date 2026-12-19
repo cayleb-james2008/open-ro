@@ -337,6 +337,24 @@ class GameRun(unittest.TestCase):
         self.assertEqual((self.repo / "build/played.txt").read_text(), "played\n")
         self.assertEqual(len(Roblox.posts), 1)
 
+    def test_seat_2_queue_wait_is_opt_in_and_forwarded_with_the_limit(self):
+        seat = self.tmp / "seat.py"
+        log = self.tmp / "seat-args.log"
+        seat.write_text("import subprocess, sys\n"
+                        f"open({str(log)!r}, 'a').write(' '.join(sys.argv[1:sys.argv.index('--')]) + '\\n')\n"
+                        "sys.exit(subprocess.run(sys.argv[sys.argv.index('--') + 1:]).returncode)\n")
+        with mock.patch.dict(os.environ, {"GAME_RUN_SEAT": str(seat)}):
+            r1 = self.run_game(seat=2, studio=["mkdir -p build && echo one > build/studio.txt"])
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            r2 = self.run_game("--wait-seat", "30", seat=2, studio=["echo two >> build/studio.txt"])
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        first, second = log.read_text().splitlines()
+        self.assertIn("--seat 2", first)
+        self.assertIn("--limit 7200", first)
+        self.assertNotIn("--wait", first)  # default: report the holder and exit 75, never queue
+        self.assertIn("--wait 30", second)
+        self.assertIn("--limit 7200", second)
+
     def test_studio_a_failed_capture_left_open_is_closed(self):
         wrapper = self.tmp / "wrapper.py"
         wrapper.write_text("import os, runpy, sys\n"
