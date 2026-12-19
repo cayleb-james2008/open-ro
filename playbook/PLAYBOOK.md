@@ -62,6 +62,7 @@ Files are in `workflows/`. `python3 scripts/factory.py route "a need"` searches 
 | Animation / movement | `28-video-mocap-animation.md`, `30-movement-feel.md` |
 | Achievements / events | `31-achievements.md`, `32-events.md` |
 | QA / game feel / compare moving moments | `03-qa-and-playtest.md`, `26-game-feel-gate.md`, `33-comparable-bar-loop.md` |
+| Whole-game audit: cold pass, verdict + ranked fix list | `53-game-audit.md`, `game-audit-quick.md` (companion: `game-audit-keywords.md`, `game-audit-items.csv`) |
 | Players: panel / one deep audit / test suite | `24-player-panel.md`, `21-synthetic-persona-playtest.md`, `20-game-test-suite-meta-workflow.md` |
 | Game basically done | `03b-polish-loop.md` with `03b-polish-loop-checklist.md` |
 | Update run / release / packaging | `23-update-run.md`, `35-release.md`, `11-release-packaging.md` |
