@@ -35,6 +35,7 @@ python3 scripts/roblox_analytics.py <game>    # measure
 ```
 - Always pass `--models` to the panel: the free default taps small phone buttons too low and reports working ones as dead.
 - **Visual work** (owner, 14 Dec: compare it to the bar before turning it in): run `workflows/44-taste-gate.md` against the game's `docs/ART_BIBLE.md`. No game has one yet; writing it is the first taste job. Characters (owner, 14 Dec): a spec per character before sourcing or building, a reviewer names each from a game-distance render, and he approves a lineup before it ships.
+- **Every UI rebuild or polish pass is mock-up-first** (owner, 2026-12-18): render desktop 1920x1080 + phone 844x390 mock-ups from the game's real assets first (3 real options + owner's pick for a new direction), image-generate hero art on flat magenta and chroma-key it, build to the mock-up's geometry, capture every screen at both sizes and clear the defect list, then a fresh image-capable reviewer verdict — passing specs is never a visual pass: [52](workflows/52-mock-up-first-ui-rebuild.md).
 - **A loop is done** only after you play it with real input (walk, press E, click). Steal passed every gate with teleports and a Mine prompt that never showed.
 - **Passes and products:** `scripts/roblox_products.py` ([37](workflows/37-monetization.md)). **No tool yet:** making audio (`audio_suite_audit.py` only checks it). The analytics key reads Untitled Anime Card Game only (checked 16 Dec); `roblox_analytics_key.py` makes one for another game.
 - **Helpers:** Sonnet 5.5 through claude agent, Muse Ember 1.1 free, or DeepSeek V4.1 Flash 1214 through OpenCode Go. Never the paid Anthropic API.
@@ -54,6 +55,7 @@ Files are in `workflows/`. `python3 scripts/factory.py route "a need"` searches 
 | First minute, funnels / phone UI and speed | `39-analytics-and-onboarding.md`, `40-mobile-ui-and-performance.md` |
 | Flags, rollback / policy, translation | `41-live-ops-safety.md`, `42-policy-moderation-localization.md` |
 | Taste check / art (icons, UI, characters, pixel) | `44-taste-gate.md`, `02-art-pipeline.md` |
+| UI rebuild / polish pass (any screen) | `52-mock-up-first-ui-rebuild.md` |
 | Pixel: fast pin, one grid, from clips | `02b-pixel-fast-path.md`, `29-pixel-art-one-grid.md`, `15-source-clip-pixelate.md` |
 | UI layout / 3D models, VFX, maps | `13-ui-taste-and-presets.md`, `18-forgegui-ropilot-methods.md`; `22-object-modeling-and-vfx.md`, `19-twinplayz-blender-model-method.md`, `25-map-build.md` |
 | Character auras (any character, from words) | `46-character-auras.md` |
