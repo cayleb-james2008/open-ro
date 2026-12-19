@@ -55,7 +55,7 @@ jobs:
       - name: Test helpers (Python imaging, Blender)
         run: |
           python3 -m pip install --user --break-system-packages numpy pillow scipy
-          sudo apt-get update -q && sudo apt-get install -y -q blender
+          sudo apt-get update -q && sudo apt-get install -y -q blender python3-numpy python3-pil
 
       - name: Rust tests
         run: cargo test --locked --offline
