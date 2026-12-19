@@ -51,5 +51,11 @@ jobs:
       - name: Fetch crates
         run: cargo fetch --locked
 
+      # Some tests drive Python imaging scripts and Blender (mirrors live-pack.yml).
+      - name: Test helpers (Python imaging, Blender)
+        run: |
+          python3 -m pip install --user --break-system-packages numpy pillow scipy
+          sudo apt-get update -q && sudo apt-get install -y -q blender
+
       - name: Rust tests
         run: cargo test --locked --offline
