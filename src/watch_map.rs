@@ -1690,7 +1690,9 @@ mod tests {
 
     #[test]
     fn project_tool_saves_json_md_latest_and_evidence() {
-        let dir = PathBuf::from(env!("CARGO_TARGET_DIR"))
+        let dir = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir())
             .join(format!("watch-map-unit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
