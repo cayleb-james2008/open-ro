@@ -9292,9 +9292,7 @@ fn record_generated_asset_files(
 }
 
 fn teamwork_forge_manager() -> &'static std::sync::Mutex<crate::asset_forge::ForgeManager> {
-    static FORGE_MGR: std::sync::OnceLock<std::sync::Mutex<crate::asset_forge::ForgeManager>> =
-        std::sync::OnceLock::new();
-    FORGE_MGR.get_or_init(|| std::sync::Mutex::new(crate::asset_forge::ForgeManager::new()))
+    crate::asset_forge::forge_manager()
 }
 
 // ---------------------------------------------------------------------------

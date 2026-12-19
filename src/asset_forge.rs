@@ -23,7 +23,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -2733,6 +2733,16 @@ impl ForgeManager {
     pub fn sessions(&self) -> &BTreeMap<String, ForgeSession> {
         &self.sessions
     }
+}
+
+/// The one process-wide forge session cache, shared by every entry point
+/// (agent autoproduce hook, HTTP forge route, teamwork tools) so sessions
+/// created via one path are visible to the others.
+static FORGE_MANAGER: OnceLock<Mutex<ForgeManager>> = OnceLock::new();
+
+/// Accessor for the shared [`FORGE_MANAGER`] instance.
+pub fn forge_manager() -> &'static Mutex<ForgeManager> {
+    FORGE_MANAGER.get_or_init(|| Mutex::new(ForgeManager::new()))
 }
 
 fn valid_key(key: &str) -> bool {

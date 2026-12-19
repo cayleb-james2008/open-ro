@@ -1595,12 +1595,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let dir = resolve_project_dir(&srv, &project_id)
                 .ok_or_else(|| format!("unknown project '{project_id}'"))?;
             let _forge_pause = srv.studio_stream.begin_heavy_forge();
-            static FORGE_MGR: std::sync::OnceLock<
-                std::sync::Mutex<crate::asset_forge::ForgeManager>,
-            > = std::sync::OnceLock::new();
-            let mgr = FORGE_MGR.get_or_init(|| {
-                std::sync::Mutex::new(crate::asset_forge::ForgeManager::new())
-            });
+            let mgr = crate::asset_forge::forge_manager();
             let mut g = mgr.lock().map_err(|_| "forge state lock is unavailable".to_string())?;
             crate::asset_forge::handle_forge_autoproduce(&mut g, args, &dir)
         }));
@@ -9335,12 +9330,7 @@ fn try_route_project_forge(
         return true;
     }
 
-    static FORGE_MANAGER: std::sync::OnceLock<
-        std::sync::Mutex<crate::asset_forge::ForgeManager>,
-    > = std::sync::OnceLock::new();
-    let mgr = FORGE_MANAGER.get_or_init(|| {
-        std::sync::Mutex::new(crate::asset_forge::ForgeManager::new())
-    });
+    let mgr = crate::asset_forge::forge_manager();
     let mut guard = match mgr.lock() {
         Ok(g) => g,
         Err(_) => {
