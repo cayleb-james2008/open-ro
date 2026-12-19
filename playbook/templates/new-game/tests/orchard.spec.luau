@@ -55,9 +55,16 @@ local before = Orchard.capacity(profile, Config)
 ok = Orchard.upgradeBasket(profile, Config)
 check("basket upgrade adds room", ok and Orchard.capacity(profile, Config) > before)
 
+profile.trees[2].growth = Config.trees.apple.growSeconds / 2
 local restored = Orchard.restore(profile, Config)
 check("save round trip", restored ~= nil and restored.coins == profile.coins)
 check("restore keeps trees", restored ~= nil and restored.trees[1].kind == "fig")
+check(
+	"restore keeps tree growth",
+	restored ~= nil
+		and restored.trees[2].growth == Config.trees.apple.growSeconds / 2
+		and Orchard.ripeness(restored, Config, 2) == 0.5
+)
 for name, bad in
 	{
 		negative = { coins = -1, basketLevel = 0, fruit = 0, fruitValue = 0, trees = { {} } },
@@ -70,10 +77,52 @@ for name, bad in
 			trees = { { kind = "rock" } },
 		},
 		text = "coins",
+		negativeGrowth = {
+			coins = 0,
+			basketLevel = 0,
+			fruit = 0,
+			fruitValue = 0,
+			trees = { { kind = "apple", growth = -1 } },
+		},
+		nanGrowth = {
+			coins = 0,
+			basketLevel = 0,
+			fruit = 0,
+			fruitValue = 0,
+			trees = { { kind = "apple", growth = 0 / 0 } },
+		},
+		infiniteGrowth = {
+			coins = 0,
+			basketLevel = 0,
+			fruit = 0,
+			fruitValue = 0,
+			trees = { { kind = "apple", growth = math.huge } },
+		},
+		textGrowth = {
+			coins = 0,
+			basketLevel = 0,
+			fruit = 0,
+			fruitValue = 0,
+			trees = { { kind = "apple", growth = "ripe" } },
+		},
+		overgrown = {
+			coins = 0,
+			basketLevel = 0,
+			fruit = 0,
+			fruitValue = 0,
+			trees = { { kind = "apple", growth = Config.trees.apple.growSeconds + 1 } },
+		},
 	}
 do
 	check(`restore rejects {name} data`, Orchard.restore(bad, Config) == nil)
 end
+local noGrowth =
+	{ coins = 0, basketLevel = 0, fruit = 0, fruitValue = 0, trees = { { kind = "apple" } } }
+local olderTrees = Orchard.restore(noGrowth, Config)
+check(
+	"trees saved before growth start at zero",
+	olderTrees ~= nil and olderTrees.trees[1].growth == 0
+)
 
 local fresh = Orchard.newProfile(Config)
 check(
