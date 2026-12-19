@@ -81,7 +81,7 @@ def path_matches(path: str, pattern: str) -> bool:
 
 def changed_paths(repo: Path, base: str, sources: list) -> list[str] | None:
     """Files under the game's sources that differ from the last published commit (working tree included)."""
-    result = git_raw(repo, "diff", "--name-only", "-z", base, "--", *sources)
+    result = git_raw(repo, "diff", "--name-only", "-z", "--no-renames", base, "--", *sources)
     if result.returncode:
         return None
     paths = {p.decode("utf-8", "surrogateescape") for p in result.stdout.split(b"\0") if p}

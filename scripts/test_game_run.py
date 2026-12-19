@@ -1,5 +1,6 @@
 """Real run of game_run.py on a throwaway git game; only Roblox's publish address is stood in."""
 
+import argparse
 import fcntl
 import hashlib
 import http.server
@@ -625,6 +626,50 @@ class GameRun(unittest.TestCase):
         self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 1)
         self.assertFalse((self.tmp / "narrow.log").exists())
         self.assertFalse((self.tmp / "always.log").exists())
+
+
+class PlaybookLightLanes(unittest.TestCase):
+    """The real games.json light allowlists stay UI-only and conservative."""
+
+    def test_declared_ui_files_take_light_and_logic_is_refused(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import game_run  # same scripts directory as this test
+        games = json.loads((Path(__file__).resolve().parents[1] / "playbook" / "games.json").read_text())
+        args = argparse.Namespace(light_shots="", light_profiles="")
+        uacg = games["untitled-anime-card-game"]
+        for path in ("src/ui/screens/BattleArenaScreen.luau", "src/ui/components/BattleCard.luau",
+                     "src/ui/fx/CinematicCutIn.luau"):
+            plan, reason = game_run.build_light_plan(uacg, [path], args)
+            self.assertTrue(plan, (path, reason))
+        for path in ("src/ui/state/UiState.luau", "src/shared/sim/BattleLoop.luau",
+                     "src/server/GameService.luau", "tools/studio_verify.py"):
+            plan, reason = game_run.build_light_plan(uacg, [path], args)
+            self.assertFalse(plan, (path, plan))
+            self.assertIn("non-UI", reason)
+        sfp = games["snipe-for-packs"]
+        pure_ui = (
+            "src/client/Hud.luau", "src/client/Ui.luau", "src/client/LoadingScreen.luau",
+            "src/replicatedfirst/Loading.client.luau", "src/client/ShootButton.luau",
+            "src/client/Panels.luau", "src/client/Evolve.luau", "src/client/Signs.luau",
+            "src/client/HolidayUi.luau", "src/client/GoalsPanel.luau", "src/client/SettingsPanel.luau",
+            "src/client/UiMotion.luau", "src/client/RelicInfo.luau", "src/client/RelicIcon.luau",
+            "src/client/RelicToast.luau", "src/client/ZoneTitle.luau",
+        )
+        for path in pure_ui:
+            plan, reason = game_run.build_light_plan(sfp, [path], args)
+            self.assertTrue(plan, (path, reason))
+            self.assertEqual(len(plan["checks"]), len(set(plan["checks"])), path)
+        for path in ("src/client/GalleryClient.luau", "src/client/SettingsClient.luau",
+                     "src/client/Verbs/snipe.luau", "src/client/Main.client.luau",
+                     "src/server/Core.luau", "src/shared/Economy.luau", "tools/build_safe.py"):
+            plan, reason = game_run.build_light_plan(sfp, [path], args)
+            self.assertFalse(plan, (path, plan))
+            self.assertIn("non-UI", reason)
+        for game in (uacg, sfp):
+            plan, reason = game_run.build_light_plan(game, [pure_ui[0] if game is sfp else "src/ui/screens/RollStage.luau",
+                                                             "src/server/Core.luau"], args)
+            self.assertFalse(plan)
+            self.assertIn("non-UI", reason)
 
 
 if __name__ == "__main__":
