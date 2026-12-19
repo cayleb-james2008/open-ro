@@ -254,7 +254,7 @@ impl StudioSubscription {
 
     /// Non-blocking drain of all queued messages after `cursor`.
     pub fn drain_pending(&mut self) -> Vec<StudioStreamMessage> {
-        let st = self.hub.state.lock().unwrap();
+        let st = self.hub.state.lock().unwrap_or_else(|e| e.into_inner());
         let batch: Vec<StudioStreamMessage> = st
             .stream_log
             .iter()
@@ -269,12 +269,12 @@ impl StudioSubscription {
 
     /// Wait up to `timeout` for new stream messages. Returns `None` if hub was shut down.
     pub fn recv_batch(&mut self, timeout: Duration) -> Option<Vec<StudioStreamMessage>> {
-        let mut st = self.hub.state.lock().unwrap();
+        let mut st = self.hub.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.closed {
             return None;
         }
         if st.latest_stream_seq <= self.cursor {
-            let (guard, _) = self.hub.notify.wait_timeout(st, timeout).unwrap();
+            let (guard, _) = self.hub.notify.wait_timeout(st, timeout).unwrap_or_else(|e| e.into_inner());
             st = guard;
         }
         if st.closed {
@@ -388,12 +388,12 @@ impl StudioStreamHub {
 
     pub fn set_studio_mode(&self, mode: impl Into<String>) {
         let normalized = normalize_studio_mode(&mode.into());
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.studio_mode = normalized;
     }
 
     pub fn studio_mode(&self) -> String {
-        self.state.lock().unwrap().studio_mode.clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).studio_mode.clone()
     }
 
     pub fn active_subscribers(&self) -> usize {
@@ -401,13 +401,13 @@ impl StudioStreamHub {
     }
 
     pub fn latest_action_seq(&self) -> u64 {
-        self.state.lock().unwrap().latest_action_seq
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).latest_action_seq
     }
 
     pub fn latest_frame_seq(&self) -> u64 {
         self.state
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .latest_frame
             .as_ref()
             .map(|f| f.seq)
@@ -422,7 +422,7 @@ impl StudioStreamHub {
         let ts_ms = now_ms();
 
         let ev = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let studio_mode = input
                 .studio_mode
                 .as_deref()
@@ -469,7 +469,7 @@ impl StudioStreamHub {
 
     /// Return all recorded actions strictly after `since_seq` (oldest first).
     pub fn actions_since(&self, since_seq: u64) -> Vec<StudioActionEvent> {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.actions
             .iter()
             .filter(|a| a.seq > since_seq)
@@ -479,7 +479,7 @@ impl StudioStreamHub {
 
     /// Return a full snapshot of the bounded ring buffer (up to 500 actions, oldest first).
     pub fn snapshot_actions(&self) -> Vec<StudioActionEvent> {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.actions.iter().cloned().collect()
     }
 
@@ -498,7 +498,7 @@ impl StudioStreamHub {
         frame.ts_ms = ts_ms;
 
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let frame_meta = frame.meta_json();
             st.latest_frame = Some(frame.clone());
             if st.stream_log.len() >= MAX_STREAM_LOG_ITEMS {
@@ -520,7 +520,7 @@ impl StudioStreamHub {
     pub fn push_cua_event(&self, event_json: Value) {
         let stream_seq = self.next_stream_seq.fetch_add(1, Ordering::SeqCst);
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.stream_log.len() >= MAX_STREAM_LOG_ITEMS {
                 st.stream_log.pop_front();
             }
@@ -550,7 +550,7 @@ impl StudioStreamHub {
         frame.ts_ms = ts_ms;
 
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let frame_meta = frame.meta_json();
             let summary = format!(
                 "Captured live Studio viewport frame #{frame_seq} ({}x{}, {})",
@@ -613,12 +613,12 @@ impl StudioStreamHub {
 
     /// Return the most recently captured `StudioFrame`, if any.
     pub fn latest_frame(&self) -> Option<StudioFrame> {
-        self.state.lock().unwrap().latest_frame.clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).latest_frame.clone()
     }
 
     /// JSON response payload for `GET /api/studio/actions` (and initial SSE `status` event).
     pub fn snapshot_json(&self, since_seq: u64) -> Value {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let actions: Vec<Value> = st
             .actions
             .iter()
@@ -659,7 +659,7 @@ impl StudioStreamHub {
     /// Shut down all active SSE subscribers cleanly (for graceful exit / tests).
     pub fn shutdown(&self) {
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.closed = true;
         }
         self.notify.notify_all();
@@ -690,7 +690,7 @@ impl StudioStreamHub {
         );
 
         let (init_payload, replay) = {
-            let st = self.state.lock().unwrap();
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let recent: Vec<Value> = st
                 .actions
                 .iter()
@@ -817,7 +817,7 @@ impl StudioStreamHub {
         let mut idle_waits = 0usize;
         loop {
             let next_frame = {
-                let mut st = self.state.lock().unwrap();
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if st.closed {
                     return Ok(());
                 }
@@ -826,7 +826,7 @@ impl StudioStreamHub {
                     let (guard, _) = self
                         .notify
                         .wait_timeout(st, Duration::from_secs(2))
-                        .unwrap();
+                        .unwrap_or_else(|e| e.into_inner());
                     st = guard;
                 }
                 if st.closed {

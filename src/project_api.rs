@@ -126,7 +126,7 @@ fn parse_format_paths(b: &Value) -> Result<Option<Vec<String>>, Reply> {
 /// Run `f` against the connected Studio MCP bridge.
 pub fn with_studio<T>(shared: &Shared, f: impl FnOnce(&mut McpClient) -> Result<T, String>) -> Result<T, Reply> {
     let dead_evicted = {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let Some(agent) = guard.as_mut() else {
             return Err(Reply::err("503 Service Unavailable", "Studio not connected"));
         };
@@ -167,7 +167,7 @@ pub fn with_studio<T>(shared: &Shared, f: impl FnOnce(&mut McpClient) -> Result<
 }
 
 fn project_of(shared: &Shared, id: &str) -> Result<ProjectRef, Reply> {
-    shared.projects.lock().unwrap().find(id).ok_or_else(|| Reply::err("404 Not Found", format!("no project '{id}'")))
+    shared.projects.lock().unwrap_or_else(|e| e.into_inner()).find(id).ok_or_else(|| Reply::err("404 Not Found", format!("no project '{id}'")))
 }
 
 /// Auto-open / transfer a project's `.rbxlx` into Embedded Studio before `sync` / `playtest`
@@ -192,7 +192,7 @@ pub(crate) fn ensure_studio_place_open_for_dir(
         return;
     }
     let (has_mcp, mcp_open) = {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_mut().and_then(|a| a.studio.as_mut()) {
             Some(PlaceBackend::Plugin(p)) if p.is_connected() => return,
             Some(PlaceBackend::Mcp(m)) => {
@@ -223,7 +223,7 @@ pub(crate) fn ensure_studio_place_open_for_dir(
     if shared
         .config
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .workspace_mode
         .as_deref()
         == Some("local_place")
@@ -328,7 +328,7 @@ pub fn route(shared: &Arc<Shared>, method: &str, full_path: &str, body: &[u8], l
 fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body: &[u8]) -> Result<Reply, Reply> {
     match (method, segs) {
         ("GET", []) => {
-            let store = shared.projects.lock().unwrap();
+            let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
             let list = store.list();
             Ok(Reply::ok(json!({
                 "roots": store.all_roots().iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>(),
@@ -338,13 +338,13 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
         }
         ("POST", ["workspace"]) => {
             let b = parse_body(body)?;
-            let mut store = shared.projects.lock().unwrap();
+            let mut store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
             store.add_root(b["path"].as_str().unwrap_or("")).map_err(Reply::bad)?;
             Ok(Reply::ok(json!({ "roots": store.all_roots().iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>() })))
         }
         ("POST", ["workspace", "remove"]) => {
             let b = parse_body(body)?;
-            let mut store = shared.projects.lock().unwrap();
+            let mut store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
             store.remove_root(b["path"].as_str().unwrap_or(""));
             Ok(Reply::ok(json!({ "roots": store.all_roots().iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>() })))
         }
@@ -355,19 +355,19 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
             let r = shared
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .create(b["name"].as_str().unwrap_or(""), b["parent"].as_str(), universe, place)
                 .map_err(Reply::bad)?;
             Ok(Reply::created(json!({ "project": projects::summary(&r) })))
         }
         ("POST", ["open"]) => {
             let b = parse_body(body)?;
-            let r = shared.projects.lock().unwrap().open(b["path"].as_str().unwrap_or("")).map_err(Reply::bad)?;
+            let r = shared.projects.lock().unwrap_or_else(|e| e.into_inner()).open(b["path"].as_str().unwrap_or("")).map_err(Reply::bad)?;
             Ok(Reply::ok(json!({ "project": projects::summary(&r) })))
         }
         ("GET", [id]) => {
             let r = project_of(shared, id)?;
-            shared.projects.lock().unwrap().set_active(&r.id);
+            shared.projects.lock().unwrap_or_else(|e| e.into_inner()).set_active(&r.id);
             Ok(Reply::ok(json!({ "project": detail(&r) })))
         }
         ("POST", [id, "manifest"]) => {
@@ -378,7 +378,7 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
             let merged = projects::merge_manifest_for_actor(&current, &patch, allow_price_approval)
                 .map_err(Reply::bad)?;
             {
-                let store = shared.projects.lock().unwrap();
+                let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
                 let universe = projects::body_id(&merged, "universeId").unwrap_or(None);
                 let place = projects::body_id(&merged, "placeId").unwrap_or(None);
                 let force = patch.get("force").and_then(Value::as_bool).unwrap_or(false);
@@ -539,7 +539,7 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
         }
         ("POST", [id, "open-in-studio"]) => {
             let r = project_of(shared, id)?;
-            shared.projects.lock().unwrap().set_active(&r.id);
+            shared.projects.lock().unwrap_or_else(|e| e.into_inner()).set_active(&r.id);
             let b = parse_body(body)?;
             let _busy = Busy::new(&shared.busy);
             let rebuild = b.get("rebuild").and_then(|v| v.as_bool()).unwrap_or(true);
@@ -665,7 +665,7 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
         }
         ("GET", [id, "workspace"]) => {
             let r = project_of(shared, id)?;
-            shared.projects.lock().unwrap().set_active(&r.id);
+            shared.projects.lock().unwrap_or_else(|e| e.into_inner()).set_active(&r.id);
             projects::load_workspace_bundle(&r.dir, &r.id)
                 .map(Reply::ok)
                 .map_err(Reply::bad)

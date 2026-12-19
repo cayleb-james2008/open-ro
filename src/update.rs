@@ -332,7 +332,7 @@ impl Updater {
             return self.snapshot();
         }
         let result = self.fetch_latest();
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.checked_at = Some(now_secs());
         match result {
             Ok(rel) => {
@@ -354,7 +354,7 @@ impl Updater {
 
     /// What the page shows.
     pub fn snapshot(&self) -> Value {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let available = s.latest.as_ref().map(|r| is_newer(&r.version, self.cfg.current)).unwrap_or(false);
         json!({
             "name": self.cfg.bin,
@@ -391,22 +391,22 @@ impl Updater {
         if self.is_dev_build() {
             return Err("this is a cargo-built binary; update it with git pull and cargo build".to_string());
         }
-        if self.state.lock().unwrap().latest.is_none() {
+        if self.state.lock().unwrap_or_else(|e| e.into_inner()).latest.is_none() {
             self.check_now();
         }
         let rel = {
-            let s = self.state.lock().unwrap();
+            let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
             match &s.latest {
                 Some(r) if is_newer(&r.version, self.cfg.current) => r.clone(),
                 Some(_) => return Err("already on the newest version".to_string()),
                 None => return Err(s.error.clone().unwrap_or_else(|| "could not look up the newest version".to_string())),
             }
         };
-        if self.state.lock().unwrap().applied.as_deref() == Some(rel.version.as_str()) {
+        if self.state.lock().unwrap_or_else(|e| e.into_inner()).applied.as_deref() == Some(rel.version.as_str()) {
             return Ok(rel.version);
         }
         install(&self.cfg, &rel)?;
-        self.state.lock().unwrap().applied = Some(rel.version.clone());
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).applied = Some(rel.version.clone());
         Ok(rel.version)
     }
 
@@ -415,7 +415,7 @@ impl Updater {
         if !self.cfg.may_apply {
             return Err("this installation is shared, so only its operator can restart it".to_string());
         }
-        if self.state.lock().unwrap().applied.is_none() {
+        if self.state.lock().unwrap_or_else(|e| e.into_inner()).applied.is_none() {
             return Err("no update is waiting for a restart".to_string());
         }
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -435,7 +435,7 @@ impl Updater {
                 let snap = me.check_now();
                 if me.cfg.mode == Mode::Auto && snap["available"] == json!(true) {
                     if let Err(e) = me.apply() {
-                        me.state.lock().unwrap().error = Some(e);
+                        me.state.lock().unwrap_or_else(|e| e.into_inner()).error = Some(e);
                     }
                 }
                 std::thread::sleep(CHECK_EVERY);

@@ -355,15 +355,15 @@ impl Shared {
     }
 
     pub fn active_project_dir(&self) -> Option<PathBuf> {
-        let store = self.projects.lock().unwrap();
+        let store = self.projects.lock().unwrap_or_else(|e| e.into_inner());
         let active = store.active.as_deref()?;
         store.find(active).map(|r| r.dir)
     }
 
     fn save(&self) {
         let Some(dir) = &self.data_dir else { return };
-        let chats = self.chats.lock().unwrap();
-        let active = self.active_chat.lock().unwrap();
+        let chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
+        let active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
         let v = json!({
             "chats": chats.iter().map(|c| {
                 let mut obj = json!({
@@ -388,8 +388,8 @@ impl Shared {
 
     /// The active chat's thread lines.
     pub fn thread_lines(&self) -> Vec<String> {
-        let chats = self.chats.lock().unwrap();
-        let active = self.active_chat.lock().unwrap();
+        let chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
+        let active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
         chats
             .iter()
             .find(|c| c.id == *active)
@@ -400,7 +400,7 @@ impl Shared {
     /// Append lines to the active chat; the first "You: ..." line of a
     /// fresh chat becomes its title.
     pub fn append_lines(&self, lines: &[String]) {
-        let active = self.active_chat.lock().unwrap().clone();
+        let active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
         self.append_lines_to(&active, lines);
     }
 
@@ -411,7 +411,7 @@ impl Shared {
     /// the right one.
     pub fn append_lines_to(&self, chat_id: &str, lines: &[String]) {
         {
-            let mut chats = self.chats.lock().unwrap();
+            let mut chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(chat) = chats.iter_mut().find(|c| c.id == chat_id) {
                 if chat.title == "New chat" {
                     if let Some(first) = lines.iter().find(|l| l.starts_with("You: ")) {
@@ -428,9 +428,9 @@ impl Shared {
     pub fn create_chat(&self) -> Chat {
         let chat = default_chat();
         {
-            let mut chats = self.chats.lock().unwrap();
+            let mut chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
             chats.push(chat.clone());
-            let mut active = self.active_chat.lock().unwrap();
+            let mut active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
             *active = chat.id.clone();
         }
         self.save();
@@ -441,7 +441,7 @@ impl Shared {
     /// Deleting the active chat moves to the next chat, or a fresh one if none is left.
     pub fn update_chat(&self, id: &str, action: &str, title: &str) -> Result<(), &'static str> {
         {
-            let mut chats = self.chats.lock().unwrap();
+            let mut chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
             let pos = chats.iter().position(|c| c.id == id).ok_or("chat not found")?;
             match action {
                 "pin" | "unpin" => chats[pos].pinned = action == "pin",
@@ -456,7 +456,7 @@ impl Shared {
                 }
                 "delete" => {
                     chats.remove(pos);
-                    let mut active = self.active_chat.lock().unwrap();
+                    let mut active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
                     if *active == id {
                         if chats.is_empty() {
                             let fresh = default_chat();
@@ -475,17 +475,17 @@ impl Shared {
     }
 
     pub fn select_chat(&self, id: &str) -> bool {
-        let exists = self.chats.lock().unwrap().iter().any(|c| c.id == id);
+        let exists = self.chats.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| c.id == id);
         if exists {
-            *self.active_chat.lock().unwrap() = id.to_string();
+            *self.active_chat.lock().unwrap_or_else(|e| e.into_inner()) = id.to_string();
             self.save();
         }
         exists
     }
 
     pub fn chats_json(&self) -> Value {
-        let chats = self.chats.lock().unwrap();
-        let active = self.active_chat.lock().unwrap();
+        let chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
+        let active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
         json!({
             "chats": chats.iter().map(|c| json!({
                 "id": c.id,
@@ -504,14 +504,14 @@ impl Shared {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
-            .unwrap_or_else(|| self.active_chat.lock().unwrap().clone());
+            .unwrap_or_else(|| self.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone());
         {
-            let mut chats = self.chats.lock().unwrap();
+            let mut chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
             let pos = chats
                 .iter()
                 .position(|c| c.id == target_id)
                 .or_else(|| {
-                    let active = self.active_chat.lock().unwrap();
+                    let active = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
                     chats.iter().position(|c| c.id == *active)
                 });
             if let Some(idx) = pos {
@@ -539,7 +539,7 @@ impl Shared {
         let explicit_id = chat_id.map(str::trim).filter(|s| !s.is_empty());
         let mut changed = false;
         {
-            let mut chats = self.chats.lock().unwrap();
+            let mut chats = self.chats.lock().unwrap_or_else(|e| e.into_inner());
             let pos = chats
                 .iter()
                 .position(|c| c.swarm_run_id.as_deref() == Some(run_id))
@@ -562,7 +562,7 @@ impl Shared {
     /// longer in the place, so the prerequisite gate stops counting
     /// them. A skill another remaining set still holds stays counted.
     pub fn forget_built(&self, chat_id: &str, reverted: &[String], kept: &[String]) {
-        let mut state = self.ideas.lock().unwrap();
+        let mut state = self.ideas.lock().unwrap_or_else(|e| e.into_inner());
         let Some(entry) = state.get_mut(chat_id) else { return };
         let before = entry.built.len();
         entry.built.retain(|s| !reverted.contains(s) || kept.contains(s));
@@ -574,7 +574,7 @@ impl Shared {
     /// Record skills a finished run used, so the creativity engine
     /// knows what this chat's game already has.
     pub fn note_built(&self, chat_id: &str, skills: &[String]) {
-        let mut state = self.ideas.lock().unwrap();
+        let mut state = self.ideas.lock().unwrap_or_else(|e| e.into_inner());
         let entry = state.entry(chat_id.to_string()).or_default();
         let mut changed = false;
         for s in skills {
@@ -590,7 +590,7 @@ impl Shared {
 
     /// Titles of the ideas this chat has already built (every skill built): the page says "Already in your game" for them.
     pub fn built_titles_for(&self, chat_id: &str) -> Vec<String> {
-        let state = self.ideas.lock().unwrap();
+        let state = self.ideas.lock().unwrap_or_else(|e| e.into_inner());
         let built = state.get(chat_id).map(|e| e.built.clone()).unwrap_or_default();
         crate::ideas::catalogue()
             .into_iter()
@@ -604,7 +604,7 @@ impl Shared {
     /// chat (the context changed since the last pitch). A pitch is
     /// spoken once per context, never repeated into the record.
     pub fn pitch_for(&self, chat_id: &str, intro: &str) -> (Vec<crate::ideas::Idea>, Vec<String>) {
-        let mut state = self.ideas.lock().unwrap();
+        let mut state = self.ideas.lock().unwrap_or_else(|e| e.into_inner());
         let entry = state.entry(chat_id.to_string()).or_default();
         let ideas = crate::ideas::ideas_for(&entry.built);
         let ids: Vec<String> = ideas.iter().map(|i| i.id.to_string()).collect();
@@ -829,6 +829,44 @@ impl Drop for HandlerSlot {
 const POOL_WORKERS_BOOT: usize = 2;
 const POOL_WORKERS: usize = 32;
 
+fn panic_payload_text(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "non-string panic payload".to_string()
+    }
+}
+
+/// Serve one connection, containing any panic inside the handler so a single
+/// bad request cannot take down the whole server. A cloned socket lets us
+/// still send a 500 after the handler's own stream was dropped by unwinding.
+fn serve_connection(
+    stream: TcpStream,
+    shared: &Arc<Shared>,
+    allowed: &[String],
+    slot: HandlerSlot,
+) {
+    let fallback = stream.try_clone().ok();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle(stream, shared, allowed, slot)
+    }));
+    if let Err(payload) = result {
+        eprintln!(
+            "openro: request handler panicked; contained: {}",
+            panic_payload_text(payload.as_ref())
+        );
+        if let Some(mut fallback) = fallback {
+            respond_err(
+                &mut fallback,
+                "500 Internal Server Error",
+                "Internal server error",
+            );
+        }
+    }
+}
+
 struct WorkerJob {
     stream: TcpStream,
     slot: HandlerSlot,
@@ -847,15 +885,15 @@ fn spawn_pool_worker(
         .spawn(move || loop {
             let job = {
                 let (lock, cvar) = &*q;
-                let mut guard = lock.lock().unwrap();
+                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                 while guard.is_empty() {
-                    guard = cvar.wait(guard).unwrap();
+                    guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
                 }
                 guard.pop_front()
             };
             if let Some(job) = job {
                 bw.fetch_add(1, Ordering::Relaxed);
-                let _ = handle(job.stream, &sh, &al, job.slot);
+                serve_connection(job.stream, &sh, &al, job.slot);
                 bw.fetch_sub(1, Ordering::Relaxed);
             }
         });
@@ -910,12 +948,12 @@ pub fn serve(listener: TcpListener, shared: Arc<Shared>) -> std::io::Result<()> 
             let sh = Arc::clone(&shared);
             let al = Arc::clone(&allowed);
             std::thread::spawn(move || {
-                let _ = handle(stream, &sh, &al, slot);
+                serve_connection(stream, &sh, &al, slot);
             });
         } else {
             let queued = {
                 let (lock, cvar) = &*queue;
-                let mut q = lock.lock().unwrap();
+                let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
                 q.push_back(WorkerJob { stream, slot });
                 let len = q.len();
                 cvar.notify_one();
@@ -1470,7 +1508,7 @@ pub(crate) fn resolve_project_for_agent(
     if let Some(pr) = req_project_root.filter(|s| !s.trim().is_empty()) {
         return (Some(PathBuf::from(pr.trim())), req_project_id.map(String::from));
     }
-    let store = shared.projects.lock().unwrap();
+    let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(id) = req_project_id.filter(|s| !s.trim().is_empty()) {
         if let Some(r) = store.find(id.trim()) {
             return (Some(r.dir), Some(r.id));
@@ -1532,7 +1570,7 @@ fn resolve_agent_project_id(shared: &Shared, args: &Value, tool: &str) -> Result
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from)
-        .or_else(|| shared.projects.lock().unwrap().active.clone())
+        .or_else(|| shared.projects.lock().unwrap_or_else(|e| e.into_inner()).active.clone())
         .ok_or_else(|| format!("{tool} needs an active project or args.project_id"))
 }
 
@@ -1562,7 +1600,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
     if agent.hooks.project_list.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.project_list = Some(Arc::new(move |_args| {
-            let store = srv.projects.lock().unwrap();
+            let store = srv.projects.lock().unwrap_or_else(|e| e.into_inner());
             let list: Vec<Value> = store.list().iter().map(crate::projects::summary).collect();
             Ok(json!({ "ok": true, "active": store.active, "projects": list }))
         }));
@@ -2079,7 +2117,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             let slug = args
@@ -2100,7 +2138,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             crate::playtest::verify_studio_device(&srv, &r, args).map_err(|(_, e)| e)
@@ -2113,7 +2151,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             crate::playtest::verify_studio_audio(&srv, &r, args).map_err(|(_, e)| e)
@@ -2126,7 +2164,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             crate::playtest::verify_studio_ui_craft(&srv, &r, args).map_err(|(_, e)| e)
@@ -2156,7 +2194,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
                 Some(raw) => Some(crate::market_taste::normalize_niche_id(raw)?),
                 None => None,
             };
-            Ok(srv.market_taste.lock().unwrap().snapshot_json(niche))
+            Ok(srv.market_taste.lock().unwrap_or_else(|e| e.into_inner()).snapshot_json(niche))
         }));
     }
     if agent.hooks.market_taste_refresh.is_none() {
@@ -2165,7 +2203,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let res = srv
                 .market_taste
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .refresh_live(std::time::Duration::from_secs(12))?;
             sync_agent_library_prompt(&srv);
             Ok(res)
@@ -2178,7 +2216,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             let action = args.get("action").and_then(Value::as_str).unwrap_or("list").trim();
@@ -2225,7 +2263,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             crate::project_api::ensure_studio_place_open_for_dir(&srv, &r.id, &r.dir, args);
@@ -2269,7 +2307,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let r = srv
                 .projects
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .find(&pid)
                 .ok_or_else(|| format!("no project '{pid}'"))?;
             crate::e2e_prove::run_e2e_prove(&srv, &r, args).map_err(|(_, e)| e)
@@ -2294,7 +2332,7 @@ pub(crate) fn ensure_run_worker(shared: &Arc<Shared>) {
     std::thread::spawn(move || loop {
         let (run_id, cancel) = srv.runs.pop_next();
         let _busy = BusyGuard::new(&srv.busy);
-        let mut guard = srv.agent.lock().unwrap();
+        let mut guard = srv.agent.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_mut() {
             Some(agent) => {
                 sync_agent_project(&srv, agent, None, None);
@@ -2361,7 +2399,7 @@ fn handle(
                 respond_err(&mut stream, "503 Service Unavailable", "Too many live build streams are open right now. Close an extra tab and retry.");
                 return Ok(());
             }
-            let active_chat = shared.active_chat.lock().unwrap().clone();
+            let active_chat = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let busy = shared.busy.load(Ordering::SeqCst) > 0;
             let last_id = if req.last_event_id > 0 {
                 req.last_event_id
@@ -2508,7 +2546,7 @@ fn handle(
                 let xml = shared
                     .snapshots
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .export_rbxlx(snap_id, &shared.game_name);
                 match xml {
                     Some(body) => {
@@ -2903,7 +2941,7 @@ fn handle(
             }
         }
         ("POST", "/api/studio/capture") => {
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 Some(agent) => match agent.capture_studio_frame() {
                     Ok(frame) => respond_json(
@@ -2942,7 +2980,7 @@ fn handle(
         }
         ("POST", "/api/studio/playtest") => {
             let _busy = BusyGuard::new(&shared.busy);
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 Some(agent) => match agent.run_studio_playtest() {
                     Ok(val) => respond_json(&mut stream, "200 OK", &val),
@@ -2983,12 +3021,12 @@ fn handle(
             let explicit_project = body
                 .get("project_id")
                 .and_then(Value::as_str)
-                .and_then(|pid| shared.projects.lock().unwrap().find(pid).map(|r| r.dir));
+                .and_then(|pid| shared.projects.lock().unwrap_or_else(|e| e.into_inner()).find(pid).map(|r| r.dir));
             let source = if let Some(dir) = explicit_project {
                 Some(SandboxSource::Rojo(dir))
             } else {
                 let agent_src = {
-                    let guard = shared.agent.lock().unwrap();
+                    let guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
                     guard.as_ref().and_then(|agent| match &agent.studio {
                         Some(PlaceBackend::Local(local)) => Some(SandboxSource::Local(
                             local.game_name().to_string(),
@@ -3000,7 +3038,7 @@ fn handle(
                 };
                 agent_src
                     .or_else(|| {
-                        let store = shared.projects.lock().unwrap();
+                        let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
                         store
                             .active
                             .as_deref()
@@ -3072,7 +3110,7 @@ fn handle(
                         let res = if let Some(dir) = proj_dir {
                             crate::gui_designer::get_project_screen(&dir, &clean)
                         } else {
-                            let store = shared.gui_store.lock().unwrap();
+                            let store = shared.gui_store.lock().unwrap_or_else(|e| e.into_inner());
                             match store.get(&clean) {
                                 Ok(Some(doc)) => {
                                     let analysis = crate::gui_designer::analyze_safe_areas(&doc);
@@ -3105,7 +3143,7 @@ fn handle(
                 let res = if let Some(dir) = proj_dir {
                     crate::gui_designer::list_project_screens(&dir)
                 } else {
-                    let store = shared.gui_store.lock().unwrap();
+                    let store = shared.gui_store.lock().unwrap_or_else(|e| e.into_inner());
                     let screens: Vec<Value> = store
                         .list()
                         .into_iter()
@@ -3160,7 +3198,7 @@ fn handle(
                 crate::gui_designer::save_project_screen(&dir, &clean, &body)
             } else {
                 crate::gui_designer::doc_from_save_body(&clean, &body).and_then(|doc| {
-                    let (saved_slug, validated, path) = shared.gui_store.lock().unwrap().save(&clean, doc)?;
+                    let (saved_slug, validated, path) = shared.gui_store.lock().unwrap_or_else(|e| e.into_inner()).save(&clean, doc)?;
                     let analysis = crate::gui_designer::analyze_safe_areas(&validated);
                     Ok(json!({
                         "ok": true,
@@ -3209,7 +3247,7 @@ fn handle(
                     shared
                         .gui_store
                         .lock()
-                        .unwrap()
+                        .unwrap_or_else(|e| e.into_inner())
                         .get(&clean)
                         .and_then(|opt| opt.ok_or_else(|| format!("screen '{clean}' not found")))
                 };
@@ -3275,8 +3313,8 @@ fn handle(
         }
         ("POST", "/api/studio/playtest/fix-all") => {
             let _busy = BusyGuard::new(&shared.busy);
-            let chat_id = shared.active_chat.lock().unwrap().clone();
-            let mut guard = shared.agent.lock().unwrap();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 Some(agent) => {
                     let scripts = crate::opencloud::monetization_pack_luau_scripts_with_preset(
@@ -3406,7 +3444,7 @@ fn handle(
             let mode = shared
                 .config
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .studio_audio_mode
                 .as_deref()
                 .and_then(crate::studio_audio::AudioMode::parse)
@@ -3452,11 +3490,11 @@ fn handle(
                                 "unmuted requires an explicit playtest reason (user_playtest or agent_playtest)",
                             );
                         } else {
-                            let mut cfg = shared.config.lock().unwrap().clone();
+                            let mut cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
                             cfg.studio_audio_mode = Some(mode.as_str().to_string());
                             let dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
                             let _ = cfg.save(dir);
-                            *shared.config.lock().unwrap() = cfg;
+                            *shared.config.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
                             let policy = crate::studio_audio::apply_mode(mode, &[]);
                             respond_json(
                                 &mut stream,
@@ -3495,7 +3533,7 @@ fn handle(
             let include_tree = query_param(query, "include_tree")
                 .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
             if include_tree {
-                let store = shared.snapshots.lock().unwrap();
+                let store = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner());
                 let payload = json!({
                     "ok": true,
                     "snapshots": store.list(true),
@@ -3504,7 +3542,7 @@ fn handle(
                 drop(store);
                 respond_json(&mut stream, "200 OK", &payload);
             } else {
-                let bytes = shared.snapshots.lock().unwrap().summary_response_bytes();
+                let bytes = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).summary_response_bytes();
                 respond_bytes(&mut stream, "200 OK", "application/json", "no-store", &bytes);
             }
         }
@@ -3518,7 +3556,7 @@ fn handle(
                 .unwrap_or("Manual snapshot")
                 .to_string();
             let tree = {
-                let mut guard = shared.agent.lock().unwrap();
+                let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
                 match guard.as_mut() {
                     Some(agent) => agent.place_tree(),
                     None => Err("Studio not connected".to_string()),
@@ -3526,8 +3564,8 @@ fn handle(
             };
             match tree {
                 Ok(t) => {
-                    let chat_id = shared.active_chat.lock().unwrap().clone();
-                    let snap = shared.snapshots.lock().unwrap().record(
+                    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                         label,
                         "manual",
                         Some(chat_id),
@@ -3544,7 +3582,7 @@ fn handle(
             }
         }
         ("GET", "/api/place/diff") => {
-            let mut latest = shared.snapshots.lock().unwrap().latest_diff();
+            let mut latest = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).latest_diff();
             latest["ok"] = json!(true);
             respond_json(&mut stream, "200 OK", &latest);
         }
@@ -3634,7 +3672,7 @@ fn handle(
             let current_tree = shared
                 .agent
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .and_then(|a| a.place_tree().ok())
                 .unwrap_or_else(|| json!({ "instances": {}, "scripts": {} }));
@@ -3648,13 +3686,13 @@ fn handle(
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             let Some(agent) = guard.as_mut() else {
                 respond_err(&mut stream, "503 Service Unavailable", "Studio not connected");
                 break 'req_done;
             };
             let current_tree = agent.place_tree().unwrap_or_else(|_| json!({ "instances": {}, "scripts": {} }));
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if action_filter.is_none() || action_filter == Some("prune_dependencies") {
                 let _ = crate::playtest::prune_or_fix_studio_place(agent, &chat_id);
             }
@@ -3663,7 +3701,7 @@ fn handle(
                 crate::playtest::studio_autofix_publish_guard_tree(&refreshed, action_filter);
             if fixed_count > 0 {
                 let _ = agent.apply_place_tree(&next_tree);
-                let _ = shared.snapshots.lock().unwrap().record(
+                let _ = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                     "Pre-publish-guard autofix checkpoint".to_string(),
                     "publish-guard",
                     Some(chat_id),
@@ -3689,7 +3727,7 @@ fn handle(
             let current_tree = shared
                 .agent
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .and_then(|a| a.place_tree().ok())
                 .unwrap_or_else(|| json!({ "instances": {}, "scripts": {} }));
@@ -3704,17 +3742,17 @@ fn handle(
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             let Some(agent) = guard.as_mut() else {
                 respond_err(&mut stream, "503 Service Unavailable", "Studio not connected");
                 break 'req_done;
             };
             let current_tree = agent.place_tree().unwrap_or_else(|_| json!({ "instances": {}, "scripts": {} }));
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let (next_tree, modified_files, fixed_count) =
                 crate::playtest::studio_repair_monetization_audit_tree(&current_tree, action_filter);
             if fixed_count > 0 {
-                let _ = shared.snapshots.lock().unwrap().record(
+                let _ = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                     "Pre-monetization-audit repair checkpoint".to_string(),
                     "monetization-audit",
                     Some(chat_id),
@@ -3742,7 +3780,7 @@ fn handle(
             let current_tree = shared
                 .agent
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .and_then(|a| a.place_tree().ok())
                 .unwrap_or_else(|| json!({ "instances": {}, "scripts": {} }));
@@ -3753,7 +3791,7 @@ fn handle(
         ("POST", "/api/studio/economy-sim") => {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
             let apply = body.get("apply_suggestions").and_then(Value::as_bool) == Some(true);
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             let Some(agent) = guard.as_mut() else {
                 respond_err(&mut stream, "503 Service Unavailable", "Studio not connected");
                 break 'req_done;
@@ -3776,11 +3814,11 @@ fn handle(
                 );
                 break 'req_done;
             }
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let (next_tree, modified_files, fixed_count) =
                 crate::playtest::studio_apply_economy_sim_tree(&current_tree, &body);
             if fixed_count > 0 {
-                let _ = shared.snapshots.lock().unwrap().record(
+                let _ = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                     "Pre-economy-sim balance checkpoint".to_string(),
                     "economy-sim",
                     Some(chat_id),
@@ -3806,11 +3844,11 @@ fn handle(
             );
         }
         ("GET", "/api/studio/sync-conflicts") => {
-            let latest_snap = shared.snapshots.lock().unwrap().latest().cloned();
+            let latest_snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).latest().cloned();
             let current_tree = shared
                 .agent
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .and_then(|a| a.place_tree().ok())
                 .unwrap_or_else(|| json!({ "instances": {}, "scripts": {} }));
@@ -3857,15 +3895,15 @@ fn handle(
                 respond_err(&mut stream, "400 Bad Request", "invalid sync conflict resolve payload");
                 break 'req_done;
             }
-            let latest_snap = shared.snapshots.lock().unwrap().latest().cloned();
-            let mut guard = shared.agent.lock().unwrap();
+            let latest_snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).latest().cloned();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             let Some(agent) = guard.as_mut() else {
                 respond_err(&mut stream, "503 Service Unavailable", "Studio not connected");
                 break 'req_done;
             };
             let current_tree = agent.place_tree().unwrap_or_else(|_| json!({ "instances": {}, "scripts": {} }));
-            let chat_id = shared.active_chat.lock().unwrap().clone();
-            let backup_snap = shared.snapshots.lock().unwrap().record(
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let backup_snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 format!("Sync backup ({action}: {path_key})"),
                 "sync-resolve",
                 Some(chat_id.clone()),
@@ -3888,7 +3926,7 @@ fn handle(
             }
             let after_tree = agent.place_tree().unwrap_or(current_tree);
             if action == "accept_local" || action == "keep_place" {
-                let _ = shared.snapshots.lock().unwrap().record(
+                let _ = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                     format!("Sync resolved ({action}: {path_key})"),
                     "sync-resolve",
                     Some(chat_id),
@@ -3942,11 +3980,11 @@ fn handle(
             );
         }
         ("GET", "/api/studio/snapshots/hook-integrity") => {
-            let latest_snap = shared.snapshots.lock().unwrap().latest().cloned();
+            let latest_snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).latest().cloned();
             let current_tree = shared
                 .agent
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .and_then(|a| a.place_tree().ok())
                 .unwrap_or_else(|| json!({ "instances": {}, "scripts": {} }));
@@ -3962,7 +4000,7 @@ fn handle(
             let tree = shared
                 .agent
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .and_then(|a| a.place_tree().ok())
                 .unwrap_or_else(|| json!({ "scripts": {} }));
@@ -3978,8 +4016,8 @@ fn handle(
             respond_json(&mut stream, "200 OK", &report);
         }
         ("POST", "/api/studio/dependencies/prune") => {
-            let chat_id = shared.active_chat.lock().unwrap().clone();
-            let mut guard = shared.agent.lock().unwrap();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 Some(agent) => match crate::playtest::prune_or_fix_studio_place(agent, &chat_id) {
                     Ok(res) => respond_json(&mut stream, "200 OK", &res),
@@ -4052,7 +4090,7 @@ fn handle(
         }
         ("GET", "/api/export/rbxlx") => {
             let stored = all_stored_assets(shared);
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 Some(agent) => {
                     if !stored.is_empty() {
@@ -4097,7 +4135,7 @@ fn handle(
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| s.trim().to_string())
-                .unwrap_or_else(|| shared.active_chat.lock().unwrap().clone());
+                .unwrap_or_else(|| shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone());
             let mode = body.get("mode").and_then(|v| v.as_str()).unwrap_or("plan_execute").to_string();
             let project_id = body.get("project_id").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             let explicit_root = body.get("project_root").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
@@ -4326,9 +4364,9 @@ fn handle(
         }
         ("GET", "/api/status") => {
             let info = status_info(shared);
-            let active = shared.active_chat.lock().unwrap().clone();
-            let can_undo = shared.undoable.lock().unwrap().contains(&active);
-            let can_redo = shared.redoable.lock().unwrap().contains(&active);
+            let active = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let can_undo = shared.undoable.lock().unwrap_or_else(|e| e.into_inner()).contains(&active);
+            let can_redo = shared.redoable.lock().unwrap_or_else(|e| e.into_inner()).contains(&active);
             let (embed_running, embed_studio_id) = match shared.studio_embed.try_lock() {
                 Ok(guard) => {
                     let st = guard.state();
@@ -4336,10 +4374,10 @@ fn handle(
                 }
                 Err(_) => (false, None),
             };
-            let active_lib_tools = shared.library.lock().unwrap().active_tools();
-            let active_niche = shared.market_taste.lock().unwrap().active_niche().to_string();
+            let active_lib_tools = shared.library.lock().unwrap_or_else(|e| e.into_inner()).active_tools();
+            let active_niche = shared.market_taste.lock().unwrap_or_else(|e| e.into_inner()).active_niche().to_string();
             let plugin_connected = shared.studio_plugin.is_connected();
-            let pending_proposals = shared.proposals.lock().unwrap().pending_count();
+            let pending_proposals = shared.proposals.lock().unwrap_or_else(|e| e.into_inner()).pending_count();
             respond_json(
                 &mut stream,
                 "200 OK",
@@ -4400,9 +4438,9 @@ fn handle(
         ("GET", "/api/chats") => {
             // can_undo / can_redo: active chat's undo & redo stacks.
             let mut body = shared.chats_json();
-            let active = shared.active_chat.lock().unwrap().clone();
-            body["can_undo"] = json!(shared.undoable.lock().unwrap().contains(&active));
-            body["can_redo"] = json!(shared.redoable.lock().unwrap().contains(&active));
+            let active = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            body["can_undo"] = json!(shared.undoable.lock().unwrap_or_else(|e| e.into_inner()).contains(&active));
+            body["can_redo"] = json!(shared.redoable.lock().unwrap_or_else(|e| e.into_inner()).contains(&active));
             respond_json(&mut stream, "200 OK", &body);
         }
         ("POST", "/api/chats") => {
@@ -4438,7 +4476,7 @@ fn handle(
                         let rev = agent.local_place_revision();
                         if let Some(r) = rev {
                             if let Some((Some(cached_rev), bytes)) =
-                                shared.cached_place_tree_bytes.lock().unwrap().as_ref()
+                                shared.cached_place_tree_bytes.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
                             {
                                 if *cached_rev == r {
                                     let bytes = Arc::clone(bytes);
@@ -4457,7 +4495,7 @@ fn handle(
                         match agent.place_tree_bytes() {
                             Ok(raw) => {
                                 let bytes = Arc::new(raw);
-                                *shared.cached_place_tree_bytes.lock().unwrap() =
+                                *shared.cached_place_tree_bytes.lock().unwrap_or_else(|e| e.into_inner()) =
                                     Some((rev, Arc::clone(&bytes)));
                                 drop(guard);
                                 respond_bytes(
@@ -4477,7 +4515,7 @@ fn handle(
                     // Agent mutex is held by an active build/chat turn (#31): return cached
                     // or single-flight on-disk LocalPlace bytes immediately without thundering-herd loads.
                     let cached = {
-                        let mut cache = shared.cached_place_tree_bytes.lock().unwrap();
+                        let mut cache = shared.cached_place_tree_bytes.lock().unwrap_or_else(|e| e.into_inner());
                         if cache.is_none() {
                             if let Some(dir) = shared.data_dir.as_ref().filter(|d| d.join("place.json").is_file()) {
                                 let bytes = Arc::new(LocalPlace::open(dir.clone(), shared.game_name.clone()).tree_bytes());
@@ -4558,7 +4596,7 @@ fn handle(
             // ask runs: every line it produces — the user's words,
             // the narration, the failure — is filed into THIS chat,
             // even if the user switches chats while it runs.
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             shared.append_lines_to(&chat_id, &[format!("You: {message}")]);
             let req_project_root = body
                 .get("project_root")
@@ -4599,7 +4637,7 @@ fn handle(
                 break 'req_done;
             }
             let _live = crate::model::live_guard(live_chat_sink(shared.events.clone(), chat_id.clone()));
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(agent) = guard.as_mut() {
                 sync_agent_project(shared, agent, req_project_id.as_deref(), req_project_root.as_deref());
             }
@@ -4657,7 +4695,7 @@ fn handle(
                         }
                         Ok(staged) => {
                             shared.append_lines_to(&chat_id, &staged.outcome.thread);
-                            let proposal = shared.proposals.lock().unwrap().create(
+                            let proposal = shared.proposals.lock().unwrap_or_else(|e| e.into_inner()).create(
                                 chat_id.clone(),
                                 message.clone(),
                                 staged.outcome.summary.clone(),
@@ -4742,7 +4780,7 @@ fn handle(
                                         "Built: {}",
                                         message.chars().take(48).collect::<String>()
                                     );
-                                    let snap = shared.snapshots.lock().unwrap().record(
+                                    let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                                         label,
                                         "build",
                                         Some(chat_id.clone()),
@@ -4806,7 +4844,7 @@ fn handle(
         }
         ("POST", "/api/ideas") => {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let has_custom_prompt = body
                 .get("prompt")
                 .and_then(|v| v.as_str())
@@ -4875,7 +4913,7 @@ fn handle(
                     break 'req_done;
                 }
             };
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             // The tap is the user's words for this build — recorded
             // first, like a typed ask, so a refused build never loses it.
             shared.append_lines_to(&chat_id, &[format!("You: Build this — {}", idea.title)]);
@@ -4886,7 +4924,7 @@ fn handle(
             // missing — a direct API call gets the same answer the
             // pitch engine would have given by never offering it.
             let missing: Vec<&str> = {
-                let state = shared.ideas.lock().unwrap();
+                let state = shared.ideas.lock().unwrap_or_else(|e| e.into_inner());
                 let built: &[String] = state
                     .get(&chat_id)
                     .map(|s| s.built.as_slice())
@@ -4903,7 +4941,7 @@ fn handle(
                 respond_err(&mut stream, "400 Bad Request", &error);
                 break 'req_done;
             }
-            let mut guard = shared.agent.lock().unwrap();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 None => {
                     let error =
@@ -4928,7 +4966,7 @@ fn handle(
                             let explicit = before_tree
                                 .as_ref()
                                 .map(|b| compute_diff(b, &after_tree));
-                            let snap = shared.snapshots.lock().unwrap().record(
+                            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                                 format!("Blueprint: {}", idea.title),
                                 "idea",
                                 Some(chat_id.clone()),
@@ -4968,7 +5006,7 @@ fn handle(
                             }
                             let gui_safe_area = match crate::gui_designer::template_screen_doc(idea.id) {
                                 Ok(doc) => {
-                                    let _ = shared.gui_store.lock().unwrap().save(fp.gui_screen_slug, doc.clone());
+                                    let _ = shared.gui_store.lock().unwrap_or_else(|e| e.into_inner()).save(fp.gui_screen_slug, doc.clone());
                                     crate::gui_designer::analyze_safe_areas(&doc).to_json()
                                 }
                                 Err(e) => json!({ "passed": false, "warning_count": 1, "error": e }),
@@ -5045,8 +5083,8 @@ fn handle(
         }
         ("POST", "/api/revert") => {
             let _busy = BusyGuard::new(&shared.busy);
-            let chat_id = shared.active_chat.lock().unwrap().clone();
-            let mut guard = shared.agent.lock().unwrap();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
             let reverted = guard.as_ref().map(|a| a.top_skills(&chat_id)).unwrap_or_default();
             match guard.as_mut() {
                 Some(agent) => {
@@ -5060,7 +5098,7 @@ fn handle(
                             let explicit = before_tree
                                 .as_ref()
                                 .map(|b| compute_diff(b, &after_tree));
-                            let snap = shared.snapshots.lock().unwrap().record(
+                            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                                 format!("Undo ({} change(s))", restored.len()),
                                 "revert",
                                 Some(chat_id.clone()),
@@ -5170,10 +5208,10 @@ fn extract_studio_gui_slug(body: &Value) -> Result<String, String> {
 
 fn resolve_studio_gui_project_dir(shared: &Arc<Shared>, project_id: Option<&str>) -> Option<PathBuf> {
     if let Some(pid) = project_id.map(str::trim).filter(|s| !s.is_empty()) {
-        return shared.projects.lock().unwrap().find(pid).map(|r| r.dir);
+        return shared.projects.lock().unwrap_or_else(|e| e.into_inner()).find(pid).map(|r| r.dir);
     }
     let from_agent = {
-        let guard = shared.agent.lock().unwrap();
+        let guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().and_then(|a| match &a.studio {
             Some(PlaceBackend::Local(_)) => None,
             _ => a.project_root.clone(),
@@ -5185,7 +5223,7 @@ fn resolve_studio_gui_project_dir(shared: &Arc<Shared>, project_id: Option<&str>
 fn handle_snapshot_restore(stream: &mut TcpStream, shared: &Shared, snap_id: &str) {
     let _busy = BusyGuard::new(&shared.busy);
     let snap = {
-        let store = shared.snapshots.lock().unwrap();
+        let store = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner());
         store.get(snap_id).cloned()
     };
     let Some(target) = snap else {
@@ -5196,16 +5234,16 @@ fn handle_snapshot_restore(stream: &mut TcpStream, shared: &Shared, snap_id: &st
         );
         return;
     };
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
     };
     match agent.apply_place_tree(&target.tree) {
         Ok(diff) => {
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let restored_tree = agent.place_tree().unwrap_or_else(|_| target.tree.clone());
-            let new_snap = shared.snapshots.lock().unwrap().record(
+            let new_snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 format!("Restored: {}", target.label),
                 "restore",
                 Some(chat_id.clone()),
@@ -5255,7 +5293,7 @@ fn handle_snapshot_restore_hooks(stream: &mut TcpStream, shared: &Shared, snap_i
         return;
     }
     let snap = {
-        let store = shared.snapshots.lock().unwrap();
+        let store = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner());
         store.get(snap_id).cloned()
     };
     let Some(target) = snap else {
@@ -5266,7 +5304,7 @@ fn handle_snapshot_restore_hooks(stream: &mut TcpStream, shared: &Shared, snap_i
         );
         return;
     };
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5276,9 +5314,9 @@ fn handle_snapshot_restore_hooks(stream: &mut TcpStream, shared: &Shared, snap_i
         crate::playtest::studio_restore_hooks_tree(&target.tree, &current_tree);
     match agent.apply_place_tree(&next_tree) {
         Ok(diff) => {
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let after_tree = agent.place_tree().unwrap_or(next_tree);
-            let _ = shared.snapshots.lock().unwrap().record(
+            let _ = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 format!("Restored hooks from {}", target.label),
                 "restore-hooks",
                 Some(chat_id),
@@ -5356,16 +5394,16 @@ fn handle_import_rbxlx(stream: &mut TcpStream, shared: &Shared, req: &Request) {
         }
     };
 
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
     };
     match agent.apply_place_tree(&parsed_tree) {
         Ok(diff) => {
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let final_tree = agent.place_tree().unwrap_or(parsed_tree);
-            let snap = shared.snapshots.lock().unwrap().record(
+            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 label.clone(),
                 "import",
                 Some(chat_id.clone()),
@@ -5431,7 +5469,7 @@ fn handle_place_instance(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8
     let class_name = body.get("class_name").and_then(|v| v.as_str());
     let properties = body.get("properties").cloned().unwrap_or_else(|| json!({}));
 
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5447,7 +5485,7 @@ fn handle_place_instance(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8
         Ok(instance_info) => {
             let after = agent.place_tree().unwrap_or_else(|_| json!({ "instances": {}, "scripts": {} }));
             let diff = compute_diff(&before, &after);
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             agent.record_direct_edit(&chat_id, &before, &after);
             let can_undo = agent.can_undo_chat(&chat_id);
             let can_redo = agent.can_redo_chat(&chat_id);
@@ -5456,7 +5494,7 @@ fn handle_place_instance(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8
             } else {
                 format!("Edited {path}")
             };
-            let snap = shared.snapshots.lock().unwrap().record(
+            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 label.clone(),
                 "edit",
                 Some(chat_id.clone()),
@@ -5536,8 +5574,8 @@ fn handle_place_create(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
         .and_then(|v| v.as_str())
         .or_else(|| props.and_then(|p| p.get("Color")).and_then(|v| v.as_str()));
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5554,7 +5592,7 @@ fn handle_place_create(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
             let can_undo = agent.can_undo_chat(&chat_id);
             let can_redo = agent.can_redo_chat(&chat_id);
             let label = format!("Added {} ({})", created.path, created.preset);
-            let snap = shared.snapshots.lock().unwrap().record(
+            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 label.clone(),
                 "edit",
                 Some(chat_id.clone()),
@@ -5603,8 +5641,8 @@ fn handle_place_duplicate(stream: &mut TcpStream, shared: &Shared, raw_body: &[u
         return;
     };
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5621,7 +5659,7 @@ fn handle_place_duplicate(stream: &mut TcpStream, shared: &Shared, raw_body: &[u
             let can_undo = agent.can_undo_chat(&chat_id);
             let can_redo = agent.can_redo_chat(&chat_id);
             let label = format!("Duplicated {} -> {}", dup.source_path, dup.new_path);
-            let snap = shared.snapshots.lock().unwrap().record(
+            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 label.clone(),
                 "edit",
                 Some(chat_id.clone()),
@@ -5670,8 +5708,8 @@ fn handle_place_delete(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
         return;
     };
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5688,7 +5726,7 @@ fn handle_place_delete(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
             let can_undo = agent.can_undo_chat(&chat_id);
             let can_redo = agent.can_redo_chat(&chat_id);
             let label = format!("Deleted {}", deleted.path);
-            let snap = shared.snapshots.lock().unwrap().record(
+            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 label.clone(),
                 "edit",
                 Some(chat_id.clone()),
@@ -5741,8 +5779,8 @@ fn handle_place_script(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
         return;
     };
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5759,7 +5797,7 @@ fn handle_place_script(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
             let can_undo = agent.can_undo_chat(&chat_id);
             let can_redo = agent.can_redo_chat(&chat_id);
             let label = format!("Edited script {}", updated.path);
-            let snap = shared.snapshots.lock().unwrap().record(
+            let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                 label.clone(),
                 "edit",
                 Some(chat_id.clone()),
@@ -5803,8 +5841,8 @@ fn handle_place_script(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8])
 
 fn handle_redo(stream: &mut TcpStream, shared: &Shared) {
     let _busy = BusyGuard::new(&shared.busy);
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5835,7 +5873,7 @@ fn handle_redo(stream: &mut TcpStream, shared: &Shared) {
                 let explicit = before_tree
                     .as_ref()
                     .map(|b| compute_diff(b, &after_tree));
-                let snap = shared.snapshots.lock().unwrap().record(
+                let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                     format!("Redo ({} change(s))", restored.len()),
                     "redo",
                     Some(chat_id.clone()),
@@ -5894,7 +5932,7 @@ fn handle_export_bundle(stream: &mut TcpStream, shared: &Shared) {
     let stored_meta = all_stored_assets(shared);
     let pack_assets = all_ship_pack_assets(shared);
     let (extra_files, extra_manifest) = collect_generated_media_for_bundle(shared);
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -5972,7 +6010,7 @@ fn handle_skill_build(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8]) 
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(def.default_path);
-    let chat_id = shared.active_chat.lock().unwrap().clone();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
     shared.append_lines_to(&chat_id, &[format!("You: Add system — {}", def.title)]);
 
     let steps = vec![
@@ -5981,7 +6019,7 @@ fn handle_skill_build(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8]) 
         json!({ "tool": "playtest", "args": {} }),
     ];
 
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         let error = "Studio not connected: set OPENRO_MCP_COMMAND to a Studio MCP server";
         shared.append_lines_to(&chat_id, &[format!("OpenRO: {error}")]);
@@ -5999,7 +6037,7 @@ fn handle_skill_build(stream: &mut TcpStream, shared: &Shared, raw_body: &[u8]) 
                 let explicit = before_tree
                     .as_ref()
                     .map(|b| compute_diff(b, &after_tree));
-                let snap = shared.snapshots.lock().unwrap().record(
+                let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
                     format!("System: {}", def.title),
                     "skill",
                     Some(chat_id.clone()),
@@ -6052,11 +6090,11 @@ fn handle_luau_check(stream: &mut TcpStream, shared: &Shared, is_post: bool, raw
             body
         }
     } else {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_mut() {
             Some(agent) => {
                 if let Some(rev) = agent.local_place_revision() {
-                    if let Some((cached_rev, bytes)) = shared.cached_luau_report.lock().unwrap().as_ref() {
+                    if let Some((cached_rev, bytes)) = shared.cached_luau_report.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                         if *cached_rev == rev {
                             let bytes = Arc::clone(bytes);
                             drop(guard);
@@ -6075,7 +6113,7 @@ fn handle_luau_check(stream: &mut TcpStream, shared: &Shared, is_post: bool, raw
                         out["ok"] = json!(true);
                         out["scripts_checked"] = json!(scripts_checked);
                         let bytes = Arc::new(out.to_string().into_bytes());
-                        *shared.cached_luau_report.lock().unwrap() = Some((rev, Arc::clone(&bytes)));
+                        *shared.cached_luau_report.lock().unwrap_or_else(|e| e.into_inner()) = Some((rev, Arc::clone(&bytes)));
                         drop(guard);
                         respond_bytes(stream, "200 OK", "application/json", "no-store", &bytes);
                         return;
@@ -6176,7 +6214,7 @@ pub(crate) fn evict_dead_studio_mcp(shared: &Shared, agent: &mut Agent) -> bool 
     if !is_dead_mcp {
         return false;
     }
-    let mode = shared.config.lock().unwrap().workspace_mode.clone();
+    let mode = shared.config.lock().unwrap_or_else(|e| e.into_inner()).workspace_mode.clone();
     let no_local = std::env::var("OPENRO_NO_LOCAL_PLACE")
         .ok()
         .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0");
@@ -6225,7 +6263,7 @@ pub fn auto_connect_studio(shared: &Arc<Shared>) {
         return;
     }
     let (mode, saved) = {
-        let cfg = shared.config.lock().unwrap();
+        let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner());
         (
             cfg.workspace_mode.clone(),
             cfg.mcp_command
@@ -6265,15 +6303,15 @@ fn status_info(shared: &Shared) -> StatusInfo {
     match shared.agent.try_lock() {
         Ok(mut guard) => {
             let info = extract_status_from_agent(guard.as_mut());
-            *shared.status_cache.lock().unwrap() = info.clone();
+            *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = info.clone();
             info
         }
-        Err(_) => shared.status_cache.lock().unwrap().clone(),
+        Err(_) => shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()).clone(),
     }
 }
 
 fn config_snapshot(shared: &Shared) -> Value {
-    let cfg = shared.config.lock().unwrap().clone();
+    let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let (
         base_url,
         model_id,
@@ -6318,7 +6356,7 @@ fn config_snapshot(shared: &Shared) -> Value {
             },
             Err(_) => {
                 // Agent busy (#31): return cached status + persisted config immediately.
-                let st = shared.status_cache.lock().unwrap().clone();
+                let st = shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let has = cfg.api_key.as_ref().is_some_and(|k| !k.trim().is_empty());
                 (
                     st.model_base_url,
@@ -6501,7 +6539,7 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
             }
         }
     }
-    let mut cfg = shared.config.lock().unwrap().clone();
+    let mut cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if !owner_ui {
         let new_mcp = body.get("mcp_command").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty());
         if new_mcp.is_some() && new_mcp != cfg.mcp_command.as_deref().map(str::trim) {
@@ -6509,7 +6547,7 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
         }
     }
     let (active_base, active_model) = {
-        let guard = shared.agent.lock().unwrap();
+        let guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_ref() {
             Some(a) => (Some(a.model.base_url().to_string()), Some(a.model.model_id().to_string())),
             None => (None, None),
@@ -6780,7 +6818,7 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
     let has_existing_backend = shared
         .agent
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .is_some_and(|a| a.studio.is_some());
 
@@ -6878,10 +6916,10 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
     if let Some(dir) = &shared.data_dir {
         cfg.save(dir)?;
     }
-    *shared.config.lock().unwrap() = cfg;
+    *shared.config.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
 
     {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_mut() {
             Some(agent) => {
                 agent.model = new_model;
@@ -6903,7 +6941,7 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
                 *guard = Some(agent);
             }
         }
-        *shared.status_cache.lock().unwrap() = extract_status_from_agent(guard.as_mut());
+        *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(guard.as_mut());
     }
 
     let mut snap = config_snapshot(shared);
@@ -6944,7 +6982,7 @@ pub(crate) fn resolve_project_dir(shared: &Shared, id: &str) -> Option<PathBuf> 
     if !is_valid_project_slug(id) {
         return None;
     }
-    if let Some(found) = shared.projects.lock().unwrap().find(id) {
+    if let Some(found) = shared.projects.lock().unwrap_or_else(|e| e.into_inner()).find(id) {
         if found.dir.is_dir() {
             return Some(found.dir);
         }
@@ -7025,7 +7063,7 @@ fn resolve_playbook_project(
         }
         return Err(("404 Not Found", format!("unknown project '{id}'")));
     }
-    let active_id = shared.projects.lock().unwrap().active.clone();
+    let active_id = shared.projects.lock().unwrap_or_else(|e| e.into_inner()).active.clone();
     let active_dir = active_id
         .as_deref()
         .and_then(|id| resolve_project_dir(shared, id))
@@ -7087,7 +7125,7 @@ fn try_route_context_recovery_playbooks_mcp(
         let projects: Vec<(String, PathBuf)> = shared
             .projects
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .list()
             .into_iter()
             .map(|p| (p.id, p.dir))
@@ -7189,7 +7227,7 @@ fn try_route_context_recovery_playbooks_mcp(
             respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
             return true;
         };
-        let snaps = shared.snapshots.lock().unwrap().list(false);
+        let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).list(false);
         let secret_owned = collect_known_secrets(shared);
         let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
         match crate::project_context::synthesize_project_context(id, &dir, &snaps, &secret_refs) {
@@ -7211,7 +7249,7 @@ fn try_route_context_recovery_playbooks_mcp(
         let store = crate::secrets::SecretStore::for_data_dir(data_dir);
         let has_opencloud = store.has(crate::secrets::OPENCLOUD_KEY);
         let (studio_connected, place_open) = {
-            let st = shared.studio_embed.lock().unwrap().state();
+            let st = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner()).state();
             (st.mcp_connected, st.place_open)
         };
         let blender_detected = crate::library::detect_blender(None).detected;
@@ -7246,7 +7284,7 @@ fn try_route_context_recovery_playbooks_mcp(
         let store = crate::secrets::SecretStore::for_data_dir(data_dir);
         let has_opencloud = store.has(crate::secrets::OPENCLOUD_KEY);
         let (studio_connected, place_open) = {
-            let st = shared.studio_embed.lock().unwrap().state();
+            let st = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner()).state();
             (st.mcp_connected, st.place_open)
         };
         let blender_detected = crate::library::detect_blender(None).detected;
@@ -7363,7 +7401,7 @@ fn try_route_context_recovery_playbooks_mcp(
                 respond_json(stream, "200 OK", &json!({ "ok": true, "project_id": id, "decisions": decisions }));
             }
             "POST" => {
-                let snaps = shared.snapshots.lock().unwrap().list(false);
+                let snaps = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).list(false);
                 let secret_owned = collect_known_secrets(shared);
                 let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
                 match crate::project_context::record_design_precedent(&dir, &body, &snaps, &secret_refs) {
@@ -7438,7 +7476,7 @@ fn try_route_opencloud_assets(
         }
     };
     if path == "/api/art/generate" && body.get("provider").is_none() {
-        if let Some(prov) = shared.config.lock().unwrap().image_provider.clone() {
+        if let Some(prov) = shared.config.lock().unwrap_or_else(|e| e.into_inner()).image_provider.clone() {
             if !prov.is_empty() {
                 body["provider"] = json!(prov);
             }
@@ -7539,7 +7577,7 @@ fn handle_studio_mcp_connect(stream: &mut TcpStream, shared: &Shared, req: &Requ
         crate::mcp::allow_command_from_owner_page(cmd);
     }
 
-    let cfg_cmd = shared.config.lock().unwrap().mcp_command.clone();
+    let cfg_cmd = shared.config.lock().unwrap_or_else(|e| e.into_inner()).mcp_command.clone();
     let env_cmd = std::env::var("OPENRO_MCP_COMMAND")
         .ok()
         .map(|s| s.trim().to_string())
@@ -7604,11 +7642,11 @@ fn handle_studio_mcp_connect(stream: &mut TcpStream, shared: &Shared, req: &Requ
     shared
         .studio_embed
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .sync_from_client(&mcp, Some(cmd.clone()));
 
     let (frame_seq, frame_meta) = {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_mut() {
             Some(agent) => {
                 agent.studio = Some(PlaceBackend::Mcp(mcp));
@@ -7621,7 +7659,7 @@ fn handle_studio_mcp_connect(stream: &mut TcpStream, shared: &Shared, req: &Requ
                 ev.class_name = "Camera".to_string();
                 shared.studio_stream.record_action(ev);
                 let captured = agent.capture_studio_frame().ok();
-                *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+                *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
                 (
                     captured.as_ref().map(|f| f.seq).unwrap_or(0),
                     captured.as_ref().map(|f| f.meta_json()),
@@ -7642,7 +7680,7 @@ fn handle_studio_mcp_connect(stream: &mut TcpStream, shared: &Shared, req: &Requ
                 agent.attach_events(Arc::clone(&shared.events));
                 agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
                 let captured = agent.capture_studio_frame().ok();
-                *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(&mut agent));
+                *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(&mut agent));
                 *guard = Some(agent);
                 (
                     captured.as_ref().map(|f| f.seq).unwrap_or(0),
@@ -7680,7 +7718,7 @@ fn handle_studio_mcp_disconnect(stream: &mut TcpStream, shared: &Shared, req: &R
     }
 
     {
-        let mut mgr = shared.studio_embed.lock().unwrap();
+        let mut mgr = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner());
         let _ = crate::studio_embed::stop_embedded_studio(&mut mgr);
     }
     invalidate_embed_detect_cache(shared);
@@ -7691,11 +7729,11 @@ fn handle_studio_mcp_disconnect(stream: &mut TcpStream, shared: &Shared, req: &R
     };
 
     {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(agent) = guard.as_mut() {
             agent.studio = Some(PlaceBackend::Local(local_place));
             agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
-            *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+            *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
         }
     }
 
@@ -7817,8 +7855,8 @@ fn handle_studio_input_mouse(stream: &mut TcpStream, shared: &Shared, req: &Requ
         return;
     }
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -7978,8 +8016,8 @@ fn handle_studio_input_keyboard(stream: &mut TcpStream, shared: &Shared, req: &R
         return;
     }
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -8079,8 +8117,8 @@ fn handle_studio_tool(stream: &mut TcpStream, shared: &Shared, req: &Request, to
         }
     };
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -8129,7 +8167,7 @@ const HOST_DETECT_CACHE_TTL: std::time::Duration = std::time::Duration::from_sec
 
 fn cached_embed_detection(shared: &Shared) -> crate::studio_embed::HostStudioDetection {
     {
-        let cache = shared.cached_embed_detect.lock().unwrap();
+        let cache = shared.cached_embed_detect.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, ref det)) = *cache {
             if at.elapsed() < HOST_DETECT_CACHE_TTL {
                 return det.clone();
@@ -8137,30 +8175,30 @@ fn cached_embed_detection(shared: &Shared) -> crate::studio_embed::HostStudioDet
         }
     }
     let fresh = crate::studio_embed::detect_studio_environment();
-    *shared.cached_embed_detect.lock().unwrap() = Some((std::time::Instant::now(), fresh.clone()));
+    *shared.cached_embed_detect.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), fresh.clone()));
     fresh
 }
 
 pub(crate) fn invalidate_embed_detect_cache(shared: &Shared) {
-    *shared.cached_embed_detect.lock().unwrap() = None;
+    *shared.cached_embed_detect.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn cached_library_list_json(shared: &Shared) -> Value {
     {
-        let cache = shared.cached_library_list.lock().unwrap();
+        let cache = shared.cached_library_list.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, ref val)) = *cache {
             if at.elapsed() < HOST_DETECT_CACHE_TTL {
                 return val.clone();
             }
         }
     }
-    let fresh = shared.library.lock().unwrap().list_json();
-    *shared.cached_library_list.lock().unwrap() = Some((std::time::Instant::now(), fresh.clone()));
+    let fresh = shared.library.lock().unwrap_or_else(|e| e.into_inner()).list_json();
+    *shared.cached_library_list.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), fresh.clone()));
     fresh
 }
 
 fn invalidate_library_cache(shared: &Shared) {
-    *shared.cached_library_list.lock().unwrap() = None;
+    *shared.cached_library_list.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn build_embed_status_payload(shared: &Shared) -> Value {
@@ -8289,7 +8327,7 @@ fn handle_studio_embed_status(stream: &mut TcpStream, shared: &Shared) {
 
 fn attach_embed_mcp_client(shared: &Shared, mut mcp: McpClient) -> (u64, Option<Value>, Vec<String>) {
     mcp.reset_default_timeout();
-    let mut guard = shared.agent.lock().unwrap();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     match guard.as_mut() {
         Some(agent) => {
             agent.studio = Some(PlaceBackend::Mcp(mcp));
@@ -8303,7 +8341,7 @@ fn attach_embed_mcp_client(shared: &Shared, mut mcp: McpClient) -> (u64, Option<
             shared.studio_stream.record_action(ev);
             let captured = agent.capture_studio_frame().ok();
             let tools = agent.available_studio_tools();
-            *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+            *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
             (
                 captured.as_ref().map(|f| f.seq).unwrap_or(0),
                 captured.as_ref().map(|f| f.meta_json()),
@@ -8324,11 +8362,11 @@ fn attach_embed_mcp_client(shared: &Shared, mut mcp: McpClient) -> (u64, Option<
             agent.attach_redo_sink(Arc::clone(&shared.redoable));
             agent.attach_events(Arc::clone(&shared.events));
             agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
-            let lib_prompt = shared.library.lock().unwrap().active_skill_prompt();
+            let lib_prompt = shared.library.lock().unwrap_or_else(|e| e.into_inner()).active_skill_prompt();
             agent.set_library_prompt(lib_prompt);
             let captured = agent.capture_studio_frame().ok();
             let tools = agent.available_studio_tools();
-            *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(&mut agent));
+            *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(&mut agent));
             *guard = Some(agent);
             (
                 captured.as_ref().map(|f| f.seq).unwrap_or(0),
@@ -8436,7 +8474,7 @@ fn spawn_embed_mcp_auto_attacher(
             // phase="connected" so status readers never observe connected before MCP/frame are live.
             let _ = attach_embed_mcp_client(&shared, client);
             let x11grab_active = {
-                let mut mgr = shared.studio_embed.lock().unwrap();
+                let mut mgr = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner());
                 if stop_flag.load(Ordering::Relaxed) {
                     return;
                 }
@@ -8464,7 +8502,7 @@ fn stage_active_project_studio_content_best_effort(
     project_id_override: Option<&str>,
 ) {
     let proj_dir = {
-        let store = shared.projects.lock().unwrap();
+        let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
         project_id_override
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -8483,7 +8521,7 @@ fn resolve_active_project_latest_rbxlx(
     project_id_override: Option<&str>,
 ) -> Option<PathBuf> {
     let proj_dir = {
-        let store = shared.projects.lock().unwrap();
+        let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
         project_id_override
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -8550,7 +8588,7 @@ fn try_route_project_studio(
             }
         }
     };
-    let Some(proj_ref) = shared.projects.lock().unwrap().find(id) else {
+    let Some(proj_ref) = shared.projects.lock().unwrap_or_else(|e| e.into_inner()).find(id) else {
         respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
         return true;
     };
@@ -8714,7 +8752,7 @@ fn try_route_project_v156_prove_and_kit(
         );
         return true;
     }
-    let Some(proj_ref) = shared.projects.lock().unwrap().find(id) else {
+    let Some(proj_ref) = shared.projects.lock().unwrap_or_else(|e| e.into_inner()).find(id) else {
         respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
         return true;
     };
@@ -9448,7 +9486,7 @@ fn try_route_project_sober(
                         .to_string(),
                 );
             }
-            let mut mgr = shared.sober.lock().unwrap();
+            let mut mgr = shared.sober.lock().unwrap_or_else(|e| e.into_inner());
             if mgr.is_running(id) {
                 respond_err(
                     stream,
@@ -9480,7 +9518,7 @@ fn try_route_project_sober(
             }
         }
         "stop" => {
-            let mut mgr = shared.sober.lock().unwrap();
+            let mut mgr = shared.sober.lock().unwrap_or_else(|e| e.into_inner());
             match mgr.stop(id) {
                 Ok(teardown) => {
                     let gone = teardown.all_gone;
@@ -9497,7 +9535,7 @@ fn try_route_project_sober(
         }
         "screenshot" => {
             let out_path = proj_dir.join(crate::sober_runner::SOBER_ARTIFACT_DIR).join("frame.png");
-            let mut mgr = shared.sober.lock().unwrap();
+            let mut mgr = shared.sober.lock().unwrap_or_else(|e| e.into_inner());
             match mgr.screenshot(id, &out_path) {
                 Ok(shot) => {
                     let rel = crate::sober_runner::SOBER_ARTIFACT_DIR;
@@ -9522,11 +9560,11 @@ fn try_route_project_sober(
             }
         }
         "logs" => {
-            let report = shared.sober.lock().unwrap().logs();
+            let report = shared.sober.lock().unwrap_or_else(|e| e.into_inner()).logs();
             respond_json(stream, "200 OK", &report.to_json());
         }
         "status" => {
-            let status = shared.sober.lock().unwrap().status(id);
+            let status = shared.sober.lock().unwrap_or_else(|e| e.into_inner()).status(id);
             respond_json(stream, "200 OK", &serde_json::to_value(&status).unwrap_or(Value::Null));
         }
         _ => return false,
@@ -9874,7 +9912,7 @@ fn perform_studio_embed_launch(
             cfg.mcp_command = shared
                 .config
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .mcp_command
                 .clone()
                 .or_else(|| {
@@ -9904,7 +9942,7 @@ fn perform_studio_embed_launch(
     }
 
     let (launch_res, stop_flag) = {
-        let mut mgr = shared.studio_embed.lock().unwrap();
+        let mut mgr = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner());
         let res = crate::studio_embed::launch_or_attach_live(
             &mut mgr,
             cfg,
@@ -10046,7 +10084,7 @@ pub(crate) fn perform_studio_embed_transfer(
     let _audio = crate::studio_audio::apply_mode(crate::studio_embed::TRANSFER_AUDIO_MODE, &[]);
     stage_active_project_studio_content_best_effort(shared, None);
     let (res, stop_flag) = {
-        let mut mgr = shared.studio_embed.lock().unwrap();
+        let mut mgr = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner());
         let res = crate::studio_embed::transfer_to_embedded_studio(
             &mut mgr,
             opts,
@@ -10234,7 +10272,7 @@ fn handle_studio_embed_transfer(stream: &mut TcpStream, shared: &Arc<Shared>, re
         place_file = Some(p);
     } else {
         let proj_ref = {
-            let store = shared.projects.lock().unwrap();
+            let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(pid) = body.get("project_id").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
                 store.find(pid)
             } else {
@@ -10306,7 +10344,7 @@ fn handle_studio_embed_transfer(stream: &mut TcpStream, shared: &Arc<Shared>, re
 
 fn stop_studio_embed_runtime(shared: &Shared) -> Value {
     {
-        let mut mgr = shared.studio_embed.lock().unwrap();
+        let mut mgr = shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner());
         let _ = crate::studio_embed::stop_embedded_studio(&mut mgr);
     }
     invalidate_embed_detect_cache(shared);
@@ -10316,11 +10354,11 @@ fn stop_studio_embed_runtime(shared: &Shared) -> Value {
         None => LocalPlace::in_memory(shared.game_name.clone()),
     };
     {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(agent) = guard.as_mut() {
             agent.studio = Some(PlaceBackend::Local(local_place));
             agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
-            *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+            *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
         }
     }
 
@@ -10547,7 +10585,7 @@ fn cua_exec_mouse(shared: &Shared, actor: &str, body: &Value) -> Result<Value, (
             mcp_payload["to_x"] = json!(tx);
             mcp_payload["to_y"] = json!(ty);
         }
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let Some(agent) = guard.as_mut() else {
             return Err((
                 503,
@@ -10562,7 +10600,7 @@ fn cua_exec_mouse(shared: &Shared, actor: &str, body: &Value) -> Result<Value, (
                     .to_string(),
             ));
         }
-        let chat_id = shared.active_chat.lock().unwrap().clone();
+        let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
         agent
             .invoke_studio_tool(&chat_id, "user_mouse_input", mcp_payload)
             .map(|(v, _)| v)
@@ -10644,7 +10682,7 @@ fn cua_exec_keyboard(shared: &Shared, actor: &str, body: &Value) -> Result<Value
         if let Some(ref t) = cmd.text {
             mcp_payload["text"] = json!(t);
         }
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let Some(agent) = guard.as_mut() else {
             return Err((
                 503,
@@ -10659,7 +10697,7 @@ fn cua_exec_keyboard(shared: &Shared, actor: &str, body: &Value) -> Result<Value
                     .to_string(),
             ));
         }
-        let chat_id = shared.active_chat.lock().unwrap().clone();
+        let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
         agent
             .invoke_studio_tool(&chat_id, "user_keyboard_input", mcp_payload)
             .map(|(v, _)| v)
@@ -10731,7 +10769,7 @@ fn prepare_cua_window_body(shared: &Shared, body: &Value, is_transfer: bool) -> 
         }
         if !p.is_absolute() {
             let proj_dir = {
-                let store = shared.projects.lock().unwrap();
+                let store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
                 project_id
                     .as_deref()
                     .and_then(|pid| store.find(pid))
@@ -11042,7 +11080,7 @@ fn try_route_tripo_and_browser(
         .data_dir
         .as_deref()
         .map(crate::secrets::SecretStore::for_data_dir);
-    let cfg = shared.config.lock().unwrap().clone();
+    let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let cfg_provider = cfg
         .model3d_provider
         .unwrap_or_else(|| crate::tripo::DEFAULT_MODEL3D_PROVIDER.to_string());
@@ -11184,8 +11222,8 @@ fn respond_library_error(stream: &mut TcpStream, err: crate::library::LibraryErr
 
 fn sync_agent_library_prompt(shared: &Shared) {
     invalidate_library_cache(shared);
-    let prompt = shared.library.lock().unwrap().active_skill_prompt();
-    let dossier_prompt = shared.last_researched_dossier_prompt.lock().unwrap().clone();
+    let prompt = shared.library.lock().unwrap_or_else(|e| e.into_inner()).active_skill_prompt();
+    let dossier_prompt = shared.last_researched_dossier_prompt.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Ok(mut guard) = shared.agent.lock() {
         if let Some(agent) = guard.as_mut() {
             agent.set_library_prompt(prompt);
@@ -11207,7 +11245,7 @@ fn handle_library_install(stream: &mut TcpStream, shared: &Shared, req: &Request
         }
     };
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    let res = shared.library.lock().unwrap().install(id);
+    let res = shared.library.lock().unwrap_or_else(|e| e.into_inner()).install(id);
     match res {
         Ok(v) => {
             sync_agent_library_prompt(shared);
@@ -11230,7 +11268,7 @@ fn handle_library_uninstall(stream: &mut TcpStream, shared: &Shared, req: &Reque
         }
     };
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    let res = shared.library.lock().unwrap().uninstall(id);
+    let res = shared.library.lock().unwrap_or_else(|e| e.into_inner()).uninstall(id);
     match res {
         Ok(v) => {
             sync_agent_library_prompt(shared);
@@ -11257,7 +11295,7 @@ fn handle_library_configure(stream: &mut TcpStream, shared: &Shared, req: &Reque
         return;
     }
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    let res = shared.library.lock().unwrap().configure(id, &body);
+    let res = shared.library.lock().unwrap_or_else(|e| e.into_inner()).configure(id, &body);
     match res {
         Ok(v) => {
             sync_agent_library_prompt(shared);
@@ -11280,7 +11318,7 @@ fn handle_library_test(stream: &mut TcpStream, shared: &Shared, req: &Request) {
         }
     };
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    let res = shared.library.lock().unwrap().test_pack(id);
+    let res = shared.library.lock().unwrap_or_else(|e| e.into_inner()).test_pack(id);
     invalidate_library_cache(shared);
     match res {
         Ok(v) => respond_json(stream, "200 OK", &v),
@@ -11300,7 +11338,7 @@ fn handle_market_taste_get(stream: &mut TcpStream, shared: &Shared, query: &str)
         },
         _ => None,
     };
-    let snap = shared.market_taste.lock().unwrap().snapshot_json(canonical_niche);
+    let snap = shared.market_taste.lock().unwrap_or_else(|e| e.into_inner()).snapshot_json(canonical_niche);
     respond_json(stream, "200 OK", &snap);
 }
 
@@ -11325,7 +11363,7 @@ fn handle_market_taste_niche(stream: &mut TcpStream, shared: &Shared, req: &Requ
         .or_else(|| body.get("id"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let res = shared.market_taste.lock().unwrap().set_active_niche(niche);
+    let res = shared.market_taste.lock().unwrap_or_else(|e| e.into_inner()).set_active_niche(niche);
     match res {
         Ok(snap) => {
             sync_agent_library_prompt(shared);
@@ -11343,7 +11381,7 @@ fn handle_market_taste_refresh(stream: &mut TcpStream, shared: &Shared, req: &Re
     let res = shared
         .market_taste
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .refresh_live(std::time::Duration::from_secs(12));
     match res {
         Ok(snap) => {
@@ -11351,7 +11389,7 @@ fn handle_market_taste_refresh(stream: &mut TcpStream, shared: &Shared, req: &Re
             respond_json(stream, "200 OK", &snap);
         }
         Err(msg) => {
-            let fallback = shared.market_taste.lock().unwrap().snapshot_json(None);
+            let fallback = shared.market_taste.lock().unwrap_or_else(|e| e.into_inner()).snapshot_json(None);
             respond_json(
                 stream,
                 "502 Bad Gateway",
@@ -11426,7 +11464,7 @@ fn handle_market_taste_research(stream: &mut TcpStream, shared: &Shared, req: &R
                 );
             }
             if !dossier_block.is_empty() {
-                *shared.last_researched_dossier_prompt.lock().unwrap() = dossier_block;
+                *shared.last_researched_dossier_prompt.lock().unwrap_or_else(|e| e.into_inner()) = dossier_block;
                 sync_agent_library_prompt(shared);
             }
             respond_json(stream, "200 OK", &val);
@@ -11451,7 +11489,7 @@ fn handle_market_taste_research(stream: &mut TcpStream, shared: &Shared, req: &R
 fn handle_proposals_list(stream: &mut TcpStream, shared: &Shared, query: &str) {
     let status_filter = query_param(query, "status").filter(|s| !s.is_empty());
     let chat_filter = query_param(query, "chat_id").filter(|s| !s.is_empty());
-    let store = shared.proposals.lock().unwrap();
+    let store = shared.proposals.lock().unwrap_or_else(|e| e.into_inner());
     let proposals = store.list(status_filter, chat_filter);
     let pending_count = store.pending_count();
     respond_json(
@@ -11507,7 +11545,7 @@ fn handle_proposal_apply(stream: &mut TcpStream, shared: &Shared, req: &Request,
     };
 
     let prop = {
-        let store = shared.proposals.lock().unwrap();
+        let store = shared.proposals.lock().unwrap_or_else(|e| e.into_inner());
         match store.get(prop_id) {
             Some(p) => p.clone(),
             None => {
@@ -11530,7 +11568,7 @@ fn handle_proposal_apply(stream: &mut TcpStream, shared: &Shared, req: &Request,
     }
 
     let (applied_paths, applied_diff, applied_file_diffs, snapshot_id, playtest) = {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         let Some(agent) = guard.as_mut() else {
             respond_err(stream, "503 Service Unavailable", "Studio not connected");
             return;
@@ -11574,7 +11612,7 @@ fn handle_proposal_apply(stream: &mut TcpStream, shared: &Shared, req: &Request,
             "Applied: {}",
             prop.message.chars().take(48).collect::<String>()
         );
-        let snap = shared.snapshots.lock().unwrap().record(
+        let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
             label,
             "proposal_apply",
             Some(prop.chat_id.clone()),
@@ -11590,7 +11628,7 @@ fn handle_proposal_apply(stream: &mut TcpStream, shared: &Shared, req: &Request,
                 "console_lines": [e],
             })
         });
-        *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+        *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
         (
             applied_paths,
             applied_diff,
@@ -11603,7 +11641,7 @@ fn handle_proposal_apply(stream: &mut TcpStream, shared: &Shared, req: &Request,
     let updated = shared
         .proposals
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .mark_status(prop_id, "applied")
         .unwrap_or(prop);
     let passed = playtest
@@ -11635,7 +11673,7 @@ fn handle_proposal_apply(stream: &mut TcpStream, shared: &Shared, req: &Request,
 }
 
 fn handle_proposal_reject(stream: &mut TcpStream, shared: &Shared, prop_id: &str) {
-    let mut store = shared.proposals.lock().unwrap();
+    let mut store = shared.proposals.lock().unwrap_or_else(|e| e.into_inner());
     let Some(existing) = store.get(prop_id) else {
         respond_json(
             stream,
@@ -11708,7 +11746,7 @@ fn handle_studio_launch_and_continue(stream: &mut TcpStream, shared: &Arc<Shared
         return;
     }
     {
-        let mut guard = shared.agent.lock().unwrap();
+        let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(agent) = guard.as_mut() {
             if let Some(PlaceBackend::Mcp(mcp)) = agent.studio.as_mut() {
                 if mcp.has_live_studio() {
@@ -11731,7 +11769,7 @@ fn handle_studio_launch_and_continue(stream: &mut TcpStream, shared: &Arc<Shared
     if let Some(cmd) = shared
         .config
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .mcp_command
         .clone()
         .or_else(McpClient::detect_vinegar_studio_mcp)
@@ -11739,12 +11777,12 @@ fn handle_studio_launch_and_continue(stream: &mut TcpStream, shared: &Arc<Shared
         if let Ok(mut mcp) = McpClient::spawn(&cmd) {
             if mcp.has_live_studio() {
                 let sid = mcp.studio_id().map(String::from);
-                shared.studio_embed.lock().unwrap().sync_from_client(&mcp, Some(cmd));
-                let mut guard = shared.agent.lock().unwrap();
+                shared.studio_embed.lock().unwrap_or_else(|e| e.into_inner()).sync_from_client(&mcp, Some(cmd));
+                let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(agent) = guard.as_mut() {
                     agent.studio = Some(PlaceBackend::Mcp(mcp));
                     agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
-                    *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+                    *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
                 }
                 respond_json(
                     stream,
@@ -11884,7 +11922,7 @@ fn handle_studio_plugin_handshake(stream: &mut TcpStream, shared: &Shared, req: 
             if can_attach {
                 agent.studio = Some(PlaceBackend::Plugin(Arc::clone(&shared.studio_plugin)));
                 agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
-                *shared.status_cache.lock().unwrap() = extract_status_from_agent(Some(agent));
+                *shared.status_cache.lock().unwrap_or_else(|e| e.into_inner()) = extract_status_from_agent(Some(agent));
             }
         }
     }
@@ -12540,8 +12578,8 @@ fn handle_monetization_pack(stream: &mut TcpStream, shared: &Shared, raw_body: &
         daily_reward,
     );
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
-    let mut guard = shared.agent.lock().unwrap();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut guard = shared.agent.lock().unwrap_or_else(|e| e.into_inner());
     let Some(agent) = guard.as_mut() else {
         respond_err(stream, "503 Service Unavailable", "Studio not connected");
         return;
@@ -12565,7 +12603,7 @@ fn handle_monetization_pack(stream: &mut TcpStream, shared: &Shared, raw_body: &
     let diff = compute_diff(&before, &after);
     let can_undo = agent.can_undo_chat(&chat_id);
     let can_redo = agent.can_redo_chat(&chat_id);
-    let snap = shared.snapshots.lock().unwrap().record(
+    let snap = shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()).record(
         "Monetization & Retention Pack".to_string(),
         "monetization",
         Some(chat_id.clone()),
@@ -12616,7 +12654,7 @@ fn handle_studio_economy_simulate(stream: &mut TcpStream, shared: &Shared, raw_b
     let tree = shared
         .agent
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .as_mut()
         .and_then(|a| a.place_tree().ok())
         .unwrap_or_else(|| json!({ "instances": {}, "scripts": {} }));
@@ -12678,7 +12716,7 @@ fn all_stored_assets(shared: &Shared) -> Vec<crate::assets::AssetMetadata> {
     if let Some(dir) = &shared.data_dir {
         crate::assets::AssetManager::open(dir).list()
     } else {
-        shared.game_assets.lock().unwrap().mem_assets.clone()
+        shared.game_assets.lock().unwrap_or_else(|e| e.into_inner()).mem_assets.clone()
     }
 }
 
@@ -12696,7 +12734,7 @@ fn all_ship_pack_assets(shared: &Shared) -> Vec<crate::rojo_export::ShipPackAsse
         }
         out
     } else {
-        let idx = shared.game_assets.lock().unwrap();
+        let idx = shared.game_assets.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = Vec::new();
         for meta in &idx.mem_assets {
             if let Some(bytes) = idx.mem_blobs.get(&meta.filename) {
@@ -12856,7 +12894,7 @@ fn handle_asset_file(stream: &mut TcpStream, shared: &Shared, raw_file: &str) {
             }
         }
     }
-    let idx = shared.game_assets.lock().unwrap();
+    let idx = shared.game_assets.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(bytes) = idx.mem_blobs.get(&safe_name) {
         respond_bytes(
             stream,
@@ -12896,7 +12934,7 @@ fn handle_asset_delete(stream: &mut TcpStream, shared: &Shared, raw_file: &str) 
             }
         }
     } else {
-        let mut idx = shared.game_assets.lock().unwrap();
+        let mut idx = shared.game_assets.lock().unwrap_or_else(|e| e.into_inner());
         let before = idx.mem_assets.len();
         idx.mem_assets.retain(|a| a.filename != safe_name);
         idx.mem_blobs.remove(&safe_name).is_some() || idx.mem_assets.len() != before
@@ -12973,7 +13011,7 @@ fn save_asset_and_bind(
             created_at_ms: now_ms,
             roblox_asset_id: input.roblox_asset_id,
         };
-        let mut idx = shared.game_assets.lock().unwrap();
+        let mut idx = shared.game_assets.lock().unwrap_or_else(|e| e.into_inner());
         idx.mem_assets.retain(|a| a.filename != filename);
         idx.mem_assets.push(meta.clone());
         idx.mem_blobs.insert(filename, bytes.to_vec());
@@ -12982,7 +13020,7 @@ fn save_asset_and_bind(
 
     bind_stored_assets_to_agent(shared);
 
-    let chat_id = shared.active_chat.lock().unwrap().clone();
+    let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
     shared.events.publish(
         "asset",
         chat_id,
@@ -13085,7 +13123,7 @@ fn handle_assets_generate(stream: &mut TcpStream, shared: &Shared, raw_body: &[u
         .map(String::from)
         .unwrap_or_else(|| crate::art_knowledge::build_homage_prompt(&title, &element, &rarity, ""));
 
-    let cfg = shared.config.lock().unwrap().clone();
+    let cfg = shared.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let store = shared
         .data_dir
         .as_deref()
@@ -13182,7 +13220,7 @@ fn handle_assets_generate(stream: &mut TcpStream, shared: &Shared, raw_body: &[u
     match mgr.generate_image(&req) {
         Ok(meta) => {
             bind_stored_assets_to_agent(shared);
-            let chat_id = shared.active_chat.lock().unwrap().clone();
+            let chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
             shared.events.publish(
                 "asset",
                 chat_id,
@@ -13351,11 +13389,11 @@ fn cached_index(
         recovered: recovered.to_vec(),
         workspace_mode,
     };
-    if let Some(hit) = cache.lock().unwrap().get(&key).cloned() {
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
         return hit;
     }
-    let _build_guard = BUILD_GATE.get_or_init(|| Mutex::new(())).lock().unwrap();
-    if let Some(hit) = cache.lock().unwrap().get(&key).cloned() {
+    let _build_guard = BUILD_GATE.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
         return hit;
     }
 
@@ -13384,7 +13422,7 @@ fn cached_index(
     };
 
     let entry = Arc::new(CachedIndex { gzip, etag });
-    let mut map = cache.lock().unwrap();
+    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
     if map.len() >= 16 {
         map.clear();
     }
@@ -13496,7 +13534,7 @@ fn serve_chunk_asset(stream: &mut TcpStream, req: &Request, name: &str) -> bool 
     static ETAG_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     let etag_map = ETAG_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let etag = {
-        let guard = etag_map.lock().unwrap();
+        let guard = etag_map.lock().unwrap_or_else(|e| e.into_inner());
         guard.get(name).cloned()
     }
     .unwrap_or_else(|| {
@@ -13507,7 +13545,7 @@ fn serve_chunk_asset(stream: &mut TcpStream, req: &Request, name: &str) -> bool 
             "\"{:016x}\"",
             u64::from_be_bytes(digest[..8].try_into().unwrap_or([0; 8]))
         );
-        let mut map = etag_map.lock().unwrap();
+        let mut map = etag_map.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() < 128 {
             map.insert(name.to_string(), tag.clone());
         }
@@ -14004,10 +14042,10 @@ fn disambiguate_chat_swarm_runs(shared: &Shared) {
         }
     }
 
-    let active_chat_id = shared.active_chat.lock().unwrap().clone();
+    let active_chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut changed = false;
     {
-        let mut chats = shared.chats.lock().unwrap();
+        let mut chats = shared.chats.lock().unwrap_or_else(|e| e.into_inner());
         let mut run_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         for c in chats.iter() {
             if c.title == "New chat" && c.lines.is_empty() {
@@ -14140,7 +14178,7 @@ fn start_swarm_monitor(shared: &Arc<Shared>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(3));
         {
-            let mut guard = swarm_runs().lock().unwrap();
+            let mut guard = swarm_runs().lock().unwrap_or_else(|e| e.into_inner());
             for state in guard.values_mut() {
                 if state.dissolved {
                     continue;
@@ -14278,7 +14316,7 @@ fn try_route_swarm_default(
             // A person who just types an idea gets a project named after their game.
             let auto_project: Option<String> = if shared.active_project_dir().is_none() {
                 crate::swarm_default::game_title_from_prompt(task).and_then(|title| {
-                    let mut store = shared.projects.lock().unwrap();
+                    let mut store = shared.projects.lock().unwrap_or_else(|e| e.into_inner());
                     let made = store.create(&title, None, None, None).ok()?;
                     store.set_active(&made.id);
                     Some(made.id)
@@ -14348,7 +14386,7 @@ fn try_route_swarm_default(
             let team_run_id = state.team_run_id.clone();
             let awaiting_user = state.awaiting_user;
             let clarifying_questions = state.clarifying_questions.clone();
-            if runs.lock().unwrap().insert(id.clone(), state).is_some() {
+            if runs.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), state).is_some() {
                 respond_err(stream, "500 Internal Server Error", "run id collision");
                 return true;
             }
@@ -14379,7 +14417,7 @@ fn try_route_swarm_default(
                 respond_err(stream, "400 Bad Request", "missing non-empty 'id'");
                 return true;
             };
-            let mut guard = runs.lock().unwrap();
+            let mut guard = runs.lock().unwrap_or_else(|e| e.into_inner());
             let Some(state) = guard.get_mut(id) else {
                 if is_stale_swarm_id(id) {
                     swarm_absent_response(stream, "answer", id);
@@ -14430,9 +14468,9 @@ fn try_route_swarm_default(
                 respond_err(stream, "400 Bad Request", "missing ?id=<run>");
                 return true;
             };
-            let mut guard = runs.lock().unwrap();
+            let mut guard = runs.lock().unwrap_or_else(|e| e.into_inner());
             if !guard.contains_key(id) {
-                let active_chat_id = shared.active_chat.lock().unwrap().clone();
+                let active_chat_id = shared.active_chat.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let mut loaded_matches: Vec<crate::swarm_default::SwarmState> = Vec::new();
                 for dir in candidate_project_dirs(shared) {
                     if let Ok(loaded) = crate::swarm_default::load_swarm_run(&dir, id) {
@@ -14496,7 +14534,7 @@ fn try_route_swarm_default(
             let _ = crate::swarm_default::save_swarm_run(&proj_dir, &state);
             let snapshot = board_snapshot(&state);
             let team_run_id = state.team_run_id.clone();
-            runs.lock().unwrap().insert(id.to_string(), state);
+            runs.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), state);
             let resumed = match crate::teamwork::resume_run_now(shared, id) {
                 Ok(v) => v,
                 Err(e) => { respond_err(stream, "500 Internal Server Error", &e); return true; }
@@ -14521,7 +14559,7 @@ fn try_route_swarm_default(
             let persist_dir = body.get("project_id").or_else(|| body.get("projectId"))
                 .and_then(Value::as_str).and_then(|s| resolve_project_dir(shared, s))
                 .or_else(|| shared.active_project_dir());
-            let mut guard = runs.lock().unwrap();
+            let mut guard = runs.lock().unwrap_or_else(|e| e.into_inner());
             let Some(state) = guard.get_mut(id) else {
                 if is_stale_swarm_id(id) {
                     swarm_absent_response(stream, action, id);
@@ -14646,7 +14684,7 @@ fn try_route_swarm_default(
                 respond_err(stream, "400 Bad Request", "missing ?id=<run>");
                 return true;
             };
-            if !runs.lock().unwrap().contains_key(id) {
+            if !runs.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id) {
                 respond_err(stream, "404 Not Found", "unknown swarm run");
                 return true;
             }
@@ -14658,7 +14696,7 @@ fn try_route_swarm_default(
             let mut last_status = String::new();
             for _ in 0..120 {
                 let payload = {
-                    let mut guard = runs.lock().unwrap();
+                    let mut guard = runs.lock().unwrap_or_else(|e| e.into_inner());
                     guard.get_mut(id).map(|s| {
                         mirror_teamwork_posts(shared, s);
                         (board_snapshot(s), s.log.last().map(|p| p.seq).unwrap_or(0))

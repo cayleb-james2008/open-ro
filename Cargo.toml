@@ -20,7 +20,9 @@ opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
+# Unwind so a handler panic is caught and answered with 500 instead of
+# aborting the whole server (see serve_connection in src/server.rs).
+panic = "unwind"
 
 [profile.release.package."*"]
 opt-level = "z"
