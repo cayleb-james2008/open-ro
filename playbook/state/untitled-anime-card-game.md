@@ -61,3 +61,38 @@ updated: 2026-12-17
 - 2026-12-16 version 79 (a933081): used live AUTO with SKIP probe (stalled after one fight before, seven fights after), 68 unit suites, battle screens at phone and desktop; card-screen flow checks still fail on counts and a first-press quirk; added to the playbook: record what the screen says before calling a failing check stale: one of these hid a real stall
 - 2026-12-16 version 80 (1d79038): used 23, 24, 35-release, verifier; added to the playbook: check a cold-review "close the popup then claim" path for every claim button; Studio pass-offer captures must clear the tester's owned passes (VerifySeed "wall"), because the creator account owns them and the offer hides.
 - 2026-12-17 version 81 (03cf227): Winter Solstice + Frost Gauntlet + Visual UI Overhaul live; Creator Hub icon/thumbs & live Tyche Discord updated; added to the playbook: `roblox_listing.py` icon/thumb Open Cloud upload only handles `creatorType == "Group"` right now so user-owned games (`Chrono_H3X`) upload media via Creator Hub background browser tab.
+
+## 2026-12-18 v86 gate-fix + republish loop — minutes per step (release-path speedup)
+
+Measured from log birth/mtime (`~/Work/scratch/uacg-v86/*.log`), `studio-seat.log` waited/held lines, `game-runs.jsonl`, and the repos' git log. No estimates.
+
+### BEFORE (last run: 18:59:56 → 21:06:25 EST, ~126 min wall clock)
+
+| Attempt / step | Start → end | Seen by owner | Evidence |
+| --- | --- | --- | --- |
+| publish_2 `verify.sh` (commit `64cfa13`) | 18:59:56 → 19:03:10 (3m14s) | full gate PASS | `publish_2.log` birth, seat job started 19:03:10 (19:38:56 − held 2146s) |
+| publish_2 Studio Seat 2 full playtest | 19:03:10 → 19:38:56 (35m46s) | failed 5 lines (skills-preview button, patch-fuse flow) | `studio-seat.log`: waited 0s held 2146s |
+| publish_3 `verify.sh` (same commit `64cfa13`, no code change) | 19:39:31 → 19:43:40 (4m09s) | full gate PASS | `publish_3.log` birth, Studio start 19:43:40 |
+| publish_3 Studio Seat 2 full playtest | 19:43:40 → 20:20:30 (36m50s) | failed 1 line (ULT READY pill occluded) | `studio-seat.log`: waited 0s held 2210s |
+| narrow one-shot capture (`narrow.log`) | launched 19:57:01; queued 20:00:04 → 20:20:31 (**20m27s silent wait**); ran 20:20:31 → 20:21:59 (**1m28s**) | wall 24m58s for 88s of work | `studio-seat.log`: waited 1227s held 88s |
+| narrow flows-only (`narrow_flows.log`) | 20:25:08 → 20:29:51 (4m43s; waited 6s, ran 4m37s) | failed 5 battle-auto-4x lines | `studio-seat.log`: waited 6s held 277s |
+| `verify_main.log` `verify.sh` PASS (before publish_5) | 20:26:48 → 20:29:38 (2m50s) | full gate PASS | log birth/mtime |
+| publish_5 `verify.sh` (commit `a25e750`) | 20:27:01 → 20:29:49 (2m48s) | full gate PASS | `publish_5.log` birth; seat requested 20:29:49 |
+| publish_5 seat wait behind `job_audit_fix.py` | 20:29:49 → 20:33:55 (4m06s) | silent queue | seat log 20:33:55 waited 176s held 243s; publish_5 seat started 20:33:55 |
+| publish_5 Studio Seat 2 full playtest | 20:33:55 → 21:06:22 (**32m26s**) | PASS (`failures: []`), published v86 at 21:06:25 | `studio-seat.log`: waited 246s held 1946s; `publish_5.log` mtime 21:06:25 |
+| SFP v11 checks+build (same window) | 18:52:03 → 19:03:18 (11m15s) | offline checks PASS | `sfp-gunshop-publish.log` birth; seat wait begin 19:03:18 |
+| SFP v11 seat-2 queue | 19:03:18 → 19:38:57 (**35m39s silent wait**) | sat behind UACG gate | `studio-seat.log` 19:41:29 waited 2139s held 152s |
+| SFP v11 Studio + publish | 19:38:57 → 19:41:34 (2m37s, seat 2m32s) | published v11 | `game-runs.jsonl` 19:41:34 |
+
+**Where the hour went:** three full Studio gates = 35m46s + 36m50s + 32m26s = **105m02s of 126m29s (~83%)**; four `verify.sh` runs = 3m14s + 4m09s + 2m50s + 2m48s = **13m01s (~10%)**; actual narrow Studio reproductions were only **1m28s + 4m37s = 6m05s (~5%)** but took 24m58s / 4m43s of wall clock because the queue was silent (20m27s for narrow and 35m39s for SFP behind the full gates; publish_5 also waited 4m06s behind `job_audit_fix.py`). publish_3 re-ran the whole 41-minute gate on the unchanged `64cfa13` commit; publish_4.log was 0 bytes (no gate run).
+
+### AFTER (real light-lane release through `game_run.py`)
+
+Pending: the real UI-only fix to ship through the light lane has not been handed over yet; this section gets the measured AFTER table from that run (no estimated numbers). Ready command:
+
+```sh
+python3 ~/Work/projects/open-ro/scripts/game_run.py untitled-anime-card-game --publish --lane auto --light-shots <affected-shot> --light-profiles <profile>
+```
+
+Expected path once the real fix is pointed at: checks = ~4 lightweight gates + touched UI specs, Studio = 1 narrow capture (~1.5 min measured), no full 36-minute gate, no silent seat sleep.
+- 2026-12-18 version 86 (a25e750): used not recorded; added to the playbook: nothing

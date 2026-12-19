@@ -25,11 +25,16 @@ A job that starts its own `Xvfb` gets the same screen drawn by the graphics card
 faster for Studio; STUDIO_SEAT_GPU=0 keeps plain Xvfb.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
 through this file yield to a publish. Exit 75 means the seat never came free.
+
+A busy seat is reported at once: holder PID, its command line, how long it has held the seat and the
+job's queue position. Jobs no longer wait by default: a busy seat exits 75 immediately. Pass
+--wait SEC (or STUDIO_SEAT_WAIT=SEC) only when this job should really queue that long.
 """
 import argparse
 import contextlib
 import datetime
 import fcntl
+import json
 import os
 import re
 import signal
@@ -62,6 +67,131 @@ def publish_waiting(first):
         fcntl.flock(first, fcntl.LOCK_UN)
         return False
     return True
+
+
+def holder_file(root, tag=""):
+    return root / f"studio-seat{tag}.holder"
+
+
+def _proc_cmdline(pid):
+    try:
+        parts = [p for p in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0") if p]
+        return " ".join(p.decode("utf-8", "replace") for p in parts)
+    except OSError:
+        return ""
+
+
+def _proc_age(pid):
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        fields = stat[stat.rfind(")") + 2:].split()
+        ticks = int(fields[19]) / os.sysconf("SC_CLK_TCK")
+        for line in Path("/proc/stat").read_text().splitlines():
+            if line.startswith("btime "):
+                return max(0.0, time.time() - (int(line.split()[1]) + ticks))
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _pid_holds_lock(pid, lock_path):
+    target = lock_path.resolve()
+    try:
+        entries = list(Path(f"/proc/{pid}/fd").iterdir())
+    except OSError:
+        return False
+    for fd in entries:
+        try:
+            if Path(os.readlink(fd)).resolve() == target:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def seat_holder(root, tag, lock_path):
+    """Who holds studio-seat{tag}.lock: our holder file first, then /proc fd scanning for plain flock users."""
+    path = holder_file(root, tag)
+    try:
+        data = json.loads(path.read_text())
+        pid = data.get("pid")
+        if isinstance(pid, int) and pid != os.getpid() and _pid_alive(pid) and _pid_holds_lock(pid, lock_path):
+            started = data.get("started")
+            held = max(0.0, time.time() - float(started)) if isinstance(started, (int, float)) else _proc_age(pid)
+            return {"pid": pid, "cmdline": data.get("cmdline") or _proc_cmdline(pid), "held": held,
+                    "publish": bool(data.get("publish"))}
+        path.unlink(missing_ok=True)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        pass
+    target = lock_path.resolve()
+    found = []
+    try:
+        procs = [p for p in Path("/proc").iterdir() if p.name.isdigit()]
+    except OSError:
+        procs = []
+    for proc in procs:
+        pid = int(proc.name)
+        if pid == os.getpid():
+            continue
+        if _pid_holds_lock(pid, target):
+            found.append(pid)
+    if not found:
+        return None
+    # A child can inherit the lock fd; the oldest process is the job that actually took the seat.
+    pid = max(found, key=lambda p: (_proc_age(p) or 0.0))
+    age = _proc_age(pid)
+    return {"pid": pid, "cmdline": _proc_cmdline(pid), "held": age, "publish": False}
+
+
+def queue_position(place):
+    if place is None:
+        return None
+    try:
+        names = sorted(p.name for p in place.parent.iterdir() if _TICKET_RE.match(p.name))
+    except OSError:
+        return None
+    if place.name not in names:
+        return {"position": 1, "total": max(1, len(names) + 1)}
+    return {"position": names.index(place.name) + 1, "total": len(names)}
+
+
+def busy_report(root, tag, place, publish, seat_path, number):
+    holder = seat_holder(root, tag, seat_path)
+    parts = [f"studio_seat: seat {number} is busy"]
+    if holder:
+        age = f"{holder['held']:.0f}s" if holder.get("held") is not None else "unknown"
+        what = "publish job" if holder.get("publish") else "job"
+        parts.append(f"held by PID {holder['pid']} ({what}) for {age}: {holder.get('cmdline') or '<cmdline unavailable>'}")
+    elif studio_open():
+        parts.append("a Studio not started by a seat job is open on the seat")
+    else:
+        parts.append("holder not visible in /proc")
+    if not publish:
+        try:
+            with open(root / f"studio-publish{tag}.lock", "a") as first:
+                if publish_waiting(first):
+                    parts.append("a publish is waiting for the seat")
+        except OSError:
+            pass
+    if publish:
+        parts.append("queue position: publish lane")
+    else:
+        q = queue_position(place)
+        if q:
+            parts.append(f"queue position {q['position']}/{q['total']}")
+        elif place is None:
+            parts.append("queue position: reuse job")
+    return "; ".join(parts)
 
 
 def studio_logs(seat=1):
@@ -315,9 +445,11 @@ def token_save_wait(logs, now=time.time):
 
 
 @contextlib.contextmanager
-def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signin=False, fast=False):
+def held(publish, wait=0, root=None, reuse=False, label=None, number=1, signin=False, fast=False):
     """Hold a Studio seat, with no other Studio open on it unless `reuse`. A publish goes first.
 
+    A busy seat is described at once (holder PID, command line, how long held, queue position).
+    wait=0 (the default) stops at once instead of queueing; pass wait > 0 to queue that long.
     Raises TimeoutError if the seat never comes free.
     """
     if os.environ.get("STUDIO_SEAT") == "2":  # inside seat 2's box: the outer job holds it; never take seat 1's lock
@@ -329,85 +461,138 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
     root = Path(root or os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
     root.mkdir(parents=True, exist_ok=True)
     asked = time.monotonic()
-    deadline = asked + wait
+    deadline = asked + max(0.0, wait)
     warned = False
+    last_report = None
     empty_since = {}
     empty_sec = float(os.environ.get("STUDIO_SEAT_EMPTY_SEC", EMPTY_SEC))
     # A publish has its own lane, and a --reuse job drives the Studio the head of the line may be waiting out.
     tag = "" if number == 1 else str(number)
     place, ticket = (None, None) if publish or reuse else take_ticket(root, tag, fast=fast)
-    with open(root / f"studio-publish{tag}.lock", "a") as first, open(root / f"studio-seat{tag}.lock", "a") as seat:
-        if publish:
-            fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
-        while True:
+    holder = holder_file(root, tag)
+
+    def timed_out():
+        if ticket is not None:
+            ticket.close()
+        if place is not None:
+            place.unlink(missing_ok=True)
+        raise TimeoutError
+
+    try:
+        with open(root / f"studio-publish{tag}.lock", "a") as first, open(root / f"studio-seat{tag}.lock", "a") as seat:
+            def report_busy():
+                nonlocal last_report
+                text = busy_report(root, tag, place, publish, root / f"studio-seat{tag}.lock", number)
+                if text != last_report:
+                    print(text, file=sys.stderr, flush=True)
+                    last_report = text
+
             if publish:
-                # A publish blocks in the kernel queue, so it competes even with plain `flock` waiters.
-                signal.signal(signal.SIGALRM, give_up)
-                signal.setitimer(signal.ITIMER_REAL, max(deadline - time.monotonic(), 0.1))
+                fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
+            holder_written = False
+            try:
+                while True:
+                    saw_seat_busy = False
+                    if publish:
+                        # A publish competes even with plain flock waiters; try once, then wait only if asked.
+                        got = try_lock(seat, fcntl.LOCK_EX)
+                        if not got:
+                            saw_seat_busy = True
+                            report_busy()
+                            if time.monotonic() >= deadline:
+                                timed_out()
+                            signal.signal(signal.SIGALRM, give_up)
+                            signal.setitimer(signal.ITIMER_REAL, max(deadline - time.monotonic(), 0.1))
+                            try:
+                                fcntl.flock(seat, fcntl.LOCK_EX)
+                                got = True
+                            finally:
+                                signal.setitimer(signal.ITIMER_REAL, 0)
+                    else:
+                        got = (place is None or my_turn(place)) and not publish_waiting(first) and try_lock(seat, fcntl.LOCK_EX)
+                        if got and publish_waiting(first):
+                            fcntl.flock(seat, fcntl.LOCK_UN)
+                            got = False
+                        if not got:
+                            saw_seat_busy = True
+                    if got:
+                        if reuse or number != 1 or not studio_open():  # seat 2's box starts empty
+                            break
+                        # A job that was itself killed leaves its window behind with no one to close it.
+                        now = time.monotonic()
+                        empty_since = {i: empty_since.get(i, now) for i in empty_leftovers()}
+                        stale = [i for i, since in empty_since.items() if now - since >= empty_sec]
+                        if stale:
+                            print(f"studio_seat: closing a job's leftover window with no Studio in it: {' '.join(stale)}",
+                                  file=sys.stderr, flush=True)
+                            close_studio(stale)
+                            empty_since = {}  # should it still be listed, wait the five minutes again
+                        fcntl.flock(seat, fcntl.LOCK_UN)  # never wait for a Studio while holding the seat
+                        got = False
+                        if not warned:
+                            print("studio_seat: waiting, a Studio that did not take the seat is open",
+                                  file=sys.stderr, flush=True)
+                            warned = True
+                    if not got:
+                        if saw_seat_busy:
+                            empty_since = {}  # another job had the seat, so the window was not seen empty all along
+                        report_busy()
+                    if time.monotonic() >= deadline:
+                        if got:
+                            fcntl.flock(seat, fcntl.LOCK_UN)
+                        timed_out()
+                    time.sleep(POLL_SEC)
+                if place:
+                    place.unlink(missing_ok=True)  # the seat is ours; the next in line can start watching it
+                if not (reuse or signin) and signed_out(studio_logs(number)):
+                    print(f"studio_seat: Studio on seat {number} is signed out. Sign it back in yourself (workflow 03 item 33) "
+                          "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
+                    sys.exit(SIGNED_OUT)
+                started = time.monotonic()
                 try:
-                    fcntl.flock(seat, fcntl.LOCK_EX)
+                    holder.write_text(json.dumps({
+                        "pid": os.getpid(), "started": time.time(), "publish": bool(publish),
+                        "cmdline": " ".join(label or sys.argv),
+                    }))
+                    holder_written = True
+                except OSError:
+                    pass
+                outer = {name: os.environ.get(name) for name in ("STUDIO_SEAT_HELD", JOB_MARK, "PATH")}
+                os.environ["PATH"] = f"{SCREEN_SHIM}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+                os.environ["STUDIO_SEAT_HELD"] = "1"  # so this job's own `--close` is not refused
+                os.environ[JOB_MARK] = f"{os.getpid()}-{time.time_ns()}"  # windows this job opens carry it
+                try:
+                    yield seat
                 finally:
-                    signal.setitimer(signal.ITIMER_REAL, 0)
-                got = True
-            else:
-                got = (place is None or my_turn(place)) and not publish_waiting(first) and try_lock(seat, fcntl.LOCK_EX)
-                if got and publish_waiting(first):
-                    fcntl.flock(seat, fcntl.LOCK_UN)
-                    got = False
-            if got:
-                if reuse or number != 1 or not studio_open():  # seat 2's box starts empty
-                    break
-                # A job that was itself killed leaves its window behind with no one to close it.
-                now = time.monotonic()
-                empty_since = {i: empty_since.get(i, now) for i in empty_leftovers()}
-                stale = [i for i, since in empty_since.items() if now - since >= empty_sec]
-                if stale:
-                    print(f"studio_seat: closing a job's leftover window with no Studio in it: {' '.join(stale)}",
-                          file=sys.stderr, flush=True)
-                    close_studio(stale)
-                    empty_since = {}  # should it still be listed, wait the five minutes again
-                fcntl.flock(seat, fcntl.LOCK_UN)  # never wait for a Studio while holding the seat
-                if not warned:
-                    print("studio_seat: waiting, a Studio that did not take the seat is open", file=sys.stderr, flush=True)
-                    warned = True
-            if not got:
-                empty_since = {}  # another job had the seat, so the window was not seen empty all along
-            if time.monotonic() > deadline:
-                if ticket is not None:
-                    ticket.close()
-                if place is not None:
-                    place.unlink(missing_ok=True)
-                raise TimeoutError
-            time.sleep(POLL_SEC)
-        if place:
-            place.unlink(missing_ok=True)  # the seat is ours; the next in line can start watching it
-        if not (reuse or signin) and signed_out(studio_logs(number)):
-            print(f"studio_seat: Studio on seat {number} is signed out. Sign it back in yourself (workflow 03 item 33) "
-                  "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
-            sys.exit(SIGNED_OUT)
-        started = time.monotonic()
-        outer = {name: os.environ.get(name) for name in ("STUDIO_SEAT_HELD", JOB_MARK, "PATH")}
-        os.environ["PATH"] = f"{SCREEN_SHIM}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
-        os.environ["STUDIO_SEAT_HELD"] = "1"  # so this job's own `--close` is not refused
-        os.environ[JOB_MARK] = f"{os.getpid()}-{time.time_ns()}"  # windows this job opens carry it
-        try:
-            yield seat
-        finally:
-            for name, value in outer.items():
-                if value is None:
-                    os.environ.pop(name, None)
-                else:
-                    os.environ[name] = value
-            with open(root / "studio-seat.log", "a") as log:
-                log.write(f"{time.strftime('%F %T')} seat {number} waited {started - asked:.0f}s held {time.monotonic() - started:.0f}s "
-                          f"{' '.join(label or sys.argv)[:200]}\n")
+                    for name, value in outer.items():
+                        if value is None:
+                            os.environ.pop(name, None)
+                        else:
+                            os.environ[name] = value
+                    with open(root / "studio-seat.log", "a") as log:
+                        log.write(f"{time.strftime('%F %T')} seat {number} waited {started - asked:.0f}s "
+                                  f"held {time.monotonic() - started:.0f}s "
+                                  f"{' '.join(label or sys.argv)[:200]}\n")
+            finally:
+                if holder_written:
+                    try:
+                        if json.loads(holder.read_text()).get("pid") == os.getpid():
+                            holder.unlink(missing_ok=True)
+                    except (OSError, json.JSONDecodeError):
+                        holder.unlink(missing_ok=True)
+    finally:
+        if ticket is not None:
+            ticket.close()
+        if place is not None:
+            place.unlink(missing_ok=True)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--publish", action="store_true", help="go ahead of captures, playtests and probes")
     ap.add_argument("--reuse", action="store_true", help="this job drives the Studio that is already open")
-    ap.add_argument("--wait", type=float, default=3600, help="seconds to wait for the seat")
+    ap.add_argument("--wait", type=float, default=None,
+                    help="seconds to queue for a busy seat (default 0: report the holder and exit 75; env STUDIO_SEAT_WAIT)")
     ap.add_argument("--seat", type=int, choices=(1, 2), default=1, help="2 is the walled-off second Studio")
     ap.add_argument("--signin", action="store_true", help="this job signs Studio back in")
     ap.add_argument("--limit", type=float, help="seconds the job may run; use instead of `timeout`")
@@ -442,8 +627,9 @@ def main():
         # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
         ap.error("publish on seat 1: seat 2 has not published anything yet")
     fast = not args.no_fast and (args.fast or (args.limit is not None and args.limit <= 300))
+    wait = args.wait if args.wait is not None else float(os.environ.get("STUDIO_SEAT_WAIT", "0") or 0)
     try:
-        with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
+        with held(args.publish, wait, reuse=args.reuse, label=command, number=args.seat,
                   signin=args.signin, fast=fast) as seat:
             cleanup = args.seat == 1 and not args.reuse
             mark = os.environ.get(JOB_MARK, "")
@@ -469,7 +655,8 @@ def main():
                     close_leftovers(mark, args.signin)
                 return 124
     except TimeoutError:
-        print("studio_seat: the seat never came free", file=sys.stderr)
+        print("studio_seat: the seat never came free (busy; use --wait SEC or STUDIO_SEAT_WAIT=SEC to queue)",
+              file=sys.stderr)
         return 75
 
 

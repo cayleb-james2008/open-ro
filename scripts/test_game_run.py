@@ -398,6 +398,234 @@ class GameRun(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("publish key", r.stderr)
 
+    # --- gate pass reuse, light lane and Studio report validation ---
+
+    def commit_all(self, message="change"):
+        subprocess.run(["git", "-C", str(self.repo), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "commit", "-qm", message], check=True)
+
+    def seed_live(self, version=6, commit=None):
+        row = {"at": "2026-12-18T00:00:00-0500", "game": "g", "version": version,
+               "commit": commit or self.head(), "sha256": "0" * 64}
+        (self.tmp / "game-runs.jsonl").write_text(json.dumps(row) + "\n")
+
+    def pass_rows(self):
+        path = self.tmp / "gate-passes.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.is_file() else []
+
+    def marker(self, name):
+        return f"sh -c 'echo x >> {self.tmp}/{name}'"
+
+    def light_cfg(self, **overrides):
+        light = {
+            "ui": ["src/ui/**"],
+            "always": [self.marker("always.log")],
+            "specs": [{"match": ["src/ui/**"], "run": [self.marker("spec.log")]}],
+            "studio": [f"sh -c 'echo narrow {{shots}} {{profiles}} >> {self.tmp}/narrow.log'"],
+            "shots": "battle-motion",
+            "profiles": "1920x1080",
+        }
+        light.update(overrides)
+        return {"checks": [self.marker("full.log")],
+                "studio": [self.marker("full_studio.log")],
+                "light": light}
+
+    def test_passing_gates_are_reused_on_the_same_commit_and_source_hash(self):
+        self.seed_live()
+        checks = f"sh -c 'echo c >> {self.tmp}/checks.log; grep -q ok src.luau'"
+        studio = f"sh -c 'echo s >> {self.tmp}/studio.log'"
+        r1 = self.run_game(checks=[checks], studio=[studio])
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertEqual((self.tmp / "checks.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "studio.log").read_text().count("\n"), 1)
+        rows = self.pass_rows()
+        src = rows[0]["source_hash"]
+        r2 = self.run_game(checks=[checks], studio=[studio])
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn(f"REUSED checks: passed ", r2.stdout)
+        self.assertIn(f"on {self.head()} ({src})", r2.stdout)
+        self.assertIn("REUSED studio: passed ", r2.stdout)
+        self.assertEqual((self.tmp / "checks.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "studio.log").read_text().count("\n"), 1)
+        # --lane full forces a fresh stack even though a pass exists.
+        r3 = self.run_game("--lane", "full", checks=[checks], studio=[studio])
+        self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+        self.assertNotIn("REUSED", r3.stdout)
+        self.assertEqual((self.tmp / "checks.log").read_text().count("\n"), 2)
+        self.assertEqual((self.tmp / "studio.log").read_text().count("\n"), 2)
+
+    def test_changed_source_never_reuses_a_pass(self):
+        self.seed_live()
+        checks = f"sh -c 'echo c >> {self.tmp}/checks.log; grep -q ok src.luau'"
+        studio = f"sh -c 'echo s >> {self.tmp}/studio.log'"
+        self.assertEqual(self.run_game(checks=[checks], studio=[studio]).returncode, 0)
+        (self.repo / "src.luau").write_text("ok v2\n")
+        self.commit_all("source change")
+        r2 = self.run_game(checks=[checks], studio=[studio])
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertNotIn("REUSED", r2.stdout)
+        self.assertEqual((self.tmp / "checks.log").read_text().count("\n"), 2)
+        self.assertEqual((self.tmp / "studio.log").read_text().count("\n"), 2)
+
+    def test_failed_gate_is_never_recorded_or_reused(self):
+        self.seed_live()
+        fail = self.tmp / "fail"
+        fail.write_text("x")
+        checks = f"sh -c 'echo c >> {self.tmp}/checks.log; grep -q ok src.luau'"
+        studio = f"sh -c 'echo s >> {self.tmp}/studio.log; test ! -e {fail}'"
+        r1 = self.run_game(checks=[checks], studio=[studio])
+        self.assertNotEqual(r1.returncode, 0)
+        rows = self.pass_rows()
+        self.assertEqual([(row["step"], row["coverage"]) for row in rows], [("checks", "full")])
+        self.assertEqual((self.tmp / "studio.log").read_text().count("\n"), 1)
+        fail.unlink()
+        r2 = self.run_game(checks=[checks], studio=[studio])
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("REUSED checks", r2.stdout)
+        self.assertNotIn("REUSED studio", r2.stdout)
+        self.assertEqual((self.tmp / "checks.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "studio.log").read_text().count("\n"), 2)
+        self.assertIn(("studio", "full"), [(row["step"], row["coverage"]) for row in self.pass_rows()])
+
+    def test_report_with_failures_is_not_a_studio_pass_even_on_exit_zero(self):
+        self.seed_live()
+        writer = self.tmp / "studio_report.py"
+        writer.write_text("import json, pathlib, sys\n"
+                          "p = pathlib.Path(sys.argv[1]); p.parent.mkdir(parents=True, exist_ok=True)\n"
+                          "p.write_text(json.dumps({'failures': json.loads(sys.argv[2])}))\n")
+        report = self.repo / "verify" / "report.json"
+        bad = f"python3 {writer} {report} '[\"bad\"]'"
+        ok = f"python3 {writer} {report} '[]'"
+        r1 = self.run_game(checks=["true"], studio=[bad], studio_report="verify/report.json")
+        self.assertNotEqual(r1.returncode, 0)
+        self.assertIn("STOPPED", r1.stderr)
+        self.assertNotIn("studio", [row["step"] for row in self.pass_rows()])
+        r2 = self.run_game(checks=["true"], studio=[ok], studio_report="verify/report.json")
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("studio", [row["step"] for row in self.pass_rows()])
+
+    def test_ui_only_change_takes_the_light_lane_and_publishes(self):
+        (self.repo / "src/ui").mkdir(parents=True)
+        (self.repo / "src/ui/a.luau").write_text("v1\n")
+        (self.repo / "src/core.luau").write_text("core\n")
+        self.commit_all("base")
+        self.seed_live()
+        (self.repo / "src/ui/a.luau").write_text("v2\n")
+        self.commit_all("ui fix")
+        cfg = self.light_cfg()
+        r = self.run_game("--publish", **cfg)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("== lane light: UI-only change in src/ui/a.luau", r.stdout)
+        self.assertFalse((self.tmp / "full.log").exists())
+        self.assertFalse((self.tmp / "full_studio.log").exists())
+        self.assertEqual((self.tmp / "always.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "spec.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "narrow.log").read_text().strip(), "narrow battle-motion 1920x1080")
+        self.assertEqual([(row["step"], row["coverage"]) for row in self.pass_rows()],
+                         [("checks", "light"), ("studio", "light")])
+        self.assertEqual(len(Roblox.posts), 1)
+        # A follow-up UI commit with the explicit lane and an operator-chosen affected screen.
+        (self.repo / "src/ui/a.luau").write_text("v3\n")
+        self.commit_all("ui follow-up")
+        r2 = self.run_game("--publish", "--lane", "light", "--light-shots", "cards", "--light-profiles", "844x390", **cfg)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("== lane light", r2.stdout)
+        self.assertIn("narrow cards 844x390", (self.tmp / "narrow.log").read_text())
+        self.assertFalse((self.tmp / "full.log").exists())
+
+    def test_mixed_diff_takes_full_stack_and_explicit_light_refuses(self):
+        (self.repo / "src/ui").mkdir(parents=True)
+        (self.repo / "src/ui/a.luau").write_text("v1\n")
+        (self.repo / "src/core.luau").write_text("core\n")
+        self.commit_all("base")
+        self.seed_live()
+        (self.repo / "src/ui/a.luau").write_text("v2\n")
+        (self.repo / "src/core.luau").write_text("core v2\n")
+        self.commit_all("mixed")
+        cfg = self.light_cfg()
+        r = self.run_game(**cfg)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("== lane full: touched non-UI source: src/core.luau", r.stdout)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 1)
+        self.assertFalse((self.tmp / "narrow.log").exists())
+        self.assertFalse((self.tmp / "always.log").exists())
+        r2 = self.run_game("--lane", "light", **cfg)
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertIn("--lane light refused", r2.stderr)
+        self.assertIn("touched non-UI source: src/core.luau", r2.stderr)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 1)
+
+    def test_first_release_never_uses_light_lane_or_reuses(self):
+        (self.repo / "src/ui").mkdir(parents=True)
+        (self.repo / "src/ui/a.luau").write_text("v1\n")
+        self.commit_all("ui")
+        cfg = self.light_cfg()
+        r = self.run_game("--lane", "light", **cfg)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("first release", r.stderr)
+        self.assertFalse((self.tmp / "full.log").exists())
+        r2 = self.run_game(**cfg)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("== lane full: first release", r2.stdout)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 1)
+        self.assertFalse((self.tmp / "narrow.log").exists())
+        r3 = self.run_game(**cfg)
+        self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+        self.assertNotIn("REUSED", r3.stdout)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 2)
+        self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 2)
+
+    def test_light_pass_never_satisfies_the_full_stack_gate(self):
+        (self.repo / "src/ui").mkdir(parents=True)
+        (self.repo / "src/ui/a.luau").write_text("v1\n")
+        self.commit_all("base")
+        self.seed_live()
+        (self.repo / "src/ui/a.luau").write_text("v2\n")
+        self.commit_all("ui fix")
+        cfg = self.light_cfg()
+        r = self.run_game("--publish", **cfg)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("== lane light", r.stdout)
+        self.assertFalse((self.tmp / "full.log").exists())
+        # After the light publish, live is HEAD: same source identity, now with no UI-only diff left.
+        r2 = self.run_game(**cfg)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("== lane full:", r2.stdout)
+        self.assertNotIn("REUSED", r2.stdout)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 1)
+        coverage = [(row["step"], row["coverage"]) for row in self.pass_rows()]
+        self.assertIn(("checks", "light"), coverage)
+        self.assertIn(("checks", "full"), coverage)
+        self.assertIn(("studio", "full"), coverage)
+
+    def test_full_stack_pass_covers_the_light_lane_on_the_same_source_hash(self):
+        (self.repo / "src/ui").mkdir(parents=True)
+        (self.repo / "src/ui/a.luau").write_text("v1\n")
+        self.commit_all("base")
+        self.seed_live()
+        (self.repo / "src/ui/a.luau").write_text("v2\n")
+        self.commit_all("ui fix")
+        cfg = self.light_cfg()
+        r1 = self.run_game("--lane", "full", **cfg)
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertNotIn("REUSED", r1.stdout)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 1)
+        r2 = self.run_game(**cfg)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("== lane light", r2.stdout)
+        self.assertIn("REUSED checks", r2.stdout)
+        self.assertIn("REUSED studio", r2.stdout)
+        self.assertIn("full-stack pass covers the light lane", r2.stdout)
+        self.assertEqual((self.tmp / "full.log").read_text().count("\n"), 1)
+        self.assertEqual((self.tmp / "full_studio.log").read_text().count("\n"), 1)
+        self.assertFalse((self.tmp / "narrow.log").exists())
+        self.assertFalse((self.tmp / "always.log").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-18
 ---
 # Update run: a patch a day that also grows the factory
 
@@ -51,6 +51,34 @@ Open `panel.png` and the frames behind the top fixes before trusting them. Put t
    - The key also reaches Anime Pixel X (`--universe 10787424314 --place 92175045901710`); owner(2026-12-14: "yes", to adding it and Seal an Anime, now parked). Download a backup of the place first. Releases still go through step 7. `--live` and `SavePlaceAsync` change what players get at once.
 9. Any Studio job goes through `python3 scripts/studio_seat.py -- <command>`; a publish done another way uses `studio_seat.py --publish -- <command>` and you add the run line by hand.
 10. Small, subtle bug fixes are published without asking. Announcements follow [10 Update cadence](10-update-cadence.md).
+
+### Lanes, pass reuse and the Studio seat (2026-12-18)
+
+The v86 UACG gate-fix loop spent ~109 of ~131 minutes re-running the 36-minute full Studio gate three times, plus ~13 minutes re-running `verify.sh`; SFP v11 also sat 35.6 minutes silently in the seat-2 queue. `game_run.py` now runs the same real checks, but not the same ones twice when nothing changed.
+
+**Lane selection (`--lane auto|full|light`, default `auto`).** `game_run.py` compares the game's source paths against the last published commit from `game-runs.jsonl` (working tree included for non-publish runs). `auto` takes the light lane only when every changed source file matches the game's `light.ui` globs in `playbook/games.json` and a declared touched-spec group matches; anything else — gameplay, economy, server/shared logic, tools/assets/config, a mixed or empty diff, no known live commit, damaged log, or a first release — runs the full stack (`--lane full` also forces a fresh full stack). `--lane light` refuses a non-UI/unknown diff instead of falling back silently. A first release is never light and never reuses a pass.
+
+| Game | Light lane runs (UI-only) | Full lane still runs |
+| --- | --- | --- |
+| `untitled-anime-card-game` | `light.ui` = `src/ui/screens/**`, `src/ui/components/**`, `src/ui/fx/**` (not `src/ui/state/**`). Always: `check_hygiene.py`, `stylua --check`, `selene`, `bash tools/build.sh`. Touched UI specs: UI navigation/polish/UX/instance-props/layout-scale/polish-contract/yen-icons/copy-hygiene, border-alignment, `tools/test_studio_verify.py`; FX specs for `src/ui/fx/**`; skill-tree honeycomb for SkillTree screens. Studio: one narrow `tools/studio_verify.py --place build/UntitledAnimeCardGame.rbxlx --launch --playtest --teardown --fast-release --shots <affected> --profiles <profile> --output verify/light_report.json` (≈88s measured for 9 shots at 1920x1080; default `cards`/`844x390`, pass `--light-shots/--light-profiles`). | All 12 `verify.sh` gates (hygiene, stylua, selene, rojo_sourcemap, luau_lsp, studio_pytest, all Luau tests, character_art, build, release_build, asset_lock_tool, capture_evidence), the full 4-profile Studio suite + all live flows, and the release build. |
+| `snipe-for-packs` | `light.ui` = startup/HUD presentation only: `src/client/Hud.luau`, `src/client/Ui.luau`, `src/client/LoadingScreen.luau`, `src/replicatedfirst/Loading.client.luau`, `src/client/ShootButton.luau`. Always: active set `safe`, `stylua --check`, `selene`, `safe_publish_gate.py`, `pool_health.luau`, `build_safe.py` (compile check + safe build). Touched UI specs: `ui`, `buttons`, `cards`, `loading`, `ui_aspect`, `uimotion`, `overlap`, `binder`. Studio: `build_safe.py && studio_smoke.py` (startup first-screen capture, `PASS smoke:` required). | Full `verify.sh` (format/lint, path hygiene, luau-lsp, all 56 specs under both licensed and safe sets, build), full `safe_publish_gate.py`, pool health, the full Studio smoke command. SFP panels/settings/later screens stay full-lane until a screen-specific capture exists. |
+
+**Pass reuse.** Each passing gate (`checks` and `studio`) is appended to `~/Work/scratch/gate-passes.jsonl` keyed by game + commit + SHA-256 of the `sources` tree (tracked Git blobs plus working-tree/uncommitted edits) + the gate's command/validation config. A later run on the same identity skips that gate and prints exactly:
+
+```
+REUSED <gate>: passed <YYYY-MM-DDTHH:MM:SS±ZZZZ> on <commit> (<source_hash>)
+```
+
+Rules: only a real exit-0 step counts; Studio also needs a fresh report with `"failures": []` (UACG `studio_report`, or `light.studio_report` for the narrow capture) or the declared pass marker (SFP `PASS smoke:`). Failures never record and never reuse. Any changed source file changes the source hash and refuses reuse. A light-lane pass never satisfies the full-stack gate (a later full run reruns everything); a full-stack pass on the same source identity does cover the light lane. `--lane full` ignores the cache and forces every check. First releases never reuse. Because build is fast and produces the artifact, the final `build` always re-runs.
+
+**Studio seat: report the holder, fail fast.** A job that finds the seat busy immediately prints the holder PID, its `/proc/<pid>/cmdline`, how long it has held the seat, and the job's queue position (plus whether a publish is waiting). Jobs no longer sleep for hours by default: a busy seat exits 75 at once. Queue only when intended: `studio_seat.py --wait SEC` or `STUDIO_SEAT_WAIT=SEC` (player_panel already opts in with `--wait 14400`); `game_run.py --seat-wait SEC` / `GAME_RUN_SEAT_WAIT=SEC`. Seat-2 jobs no longer pass `--wait 21600`. A fast UI-fix publish is:
+
+```sh
+# verify + build without publishing (reuses cached gates automatically on rerun)
+python3 scripts/game_run.py <game>
+# ship on the light lane (auto picks light for UI-only; choose the affected screen/profile)
+python3 scripts/game_run.py <game> --publish --light-shots <shot> --light-profiles <profile>
+```
 
 Prove what is live, before and after (14 Dec 2026, Anime Pixel X version 7): `python3 scripts/live_diff.py <build.rbxlx> --universe U --place P` compares every script in the place with a build, read only. Before publishing, give it a build of the commit you believe is live: anything it lists is newer work you would overwrite. After publishing, give it the build you sent: it must list nothing. The games API `updated` time only says something changed.
 

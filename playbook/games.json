@@ -71,7 +71,65 @@
     "asset_map": "asset_map.json",
     "seat": 2,
     "discord": "~/Work/scratch/openro-live/data",
-    "report": "card"
+    "report": "card",
+    "studio_report": "verify/studio_report.json",
+    "light": {
+      "ui": [
+        "src/ui/screens/**",
+        "src/ui/components/**",
+        "src/ui/fx/**"
+      ],
+      "always": [
+        "python3 tools/check_hygiene.py",
+        "stylua --check src/ tests/",
+        "selene src/",
+        "bash tools/build.sh"
+      ],
+      "specs": [
+        {
+          "match": [
+            "src/ui/screens/**",
+            "src/ui/components/**",
+            "src/ui/fx/**"
+          ],
+          "run": [
+            "lune run tests/test_ui_navigation.luau",
+            "lune run tests/test_ui_polish_fixes.luau",
+            "lune run tests/test_ui_ux_bar.luau",
+            "lune run tests/test_ui_instance_props.luau",
+            "lune run tests/test_layout_scale.luau",
+            "lune run tests/test_polish_contract.luau",
+            "lune run tests/test_yen_icons.luau",
+            "lune run tests/test_copy_hygiene.luau",
+            "python3 tests/test_ui_border_alignment.py",
+            "python3 -m pytest -q tools/test_studio_verify.py"
+          ]
+        },
+        {
+          "match": [
+            "src/ui/fx/**"
+          ],
+          "run": [
+            "lune run tests/test_stand_attack_frames.luau",
+            "lune run tests/test_reveal_timing.luau"
+          ]
+        },
+        {
+          "match": [
+            "src/ui/screens/SkillTree*.luau"
+          ],
+          "run": [
+            "lune run tests/test_skill_tree_honeycomb.luau"
+          ]
+        }
+      ],
+      "studio": [
+        "python3 tools/studio_verify.py --place build/UntitledAnimeCardGame.rbxlx --launch --playtest --teardown --fast-release --shots {shots} --profiles {profiles} --output verify/light_report.json"
+      ],
+      "shots": "cards",
+      "profiles": "844x390",
+      "studio_report": "verify/light_report.json"
+    }
   },
   "seal-an-anime": {
     "panel": {
@@ -349,6 +407,49 @@
     "universeId": 10788778102,
     "placeId": 134477062755701,
     "preset": "playbook/presets/snipe-for-packs.md",
-    "discord": "~/Work/scratch/openro-games/snipe-for-packs"
+    "discord": "~/Work/scratch/openro-games/snipe-for-packs",
+    "studio_marker": "PASS smoke:",
+    "light": {
+      "ui": [
+        "src/client/Hud.luau",
+        "src/client/Ui.luau",
+        "src/client/LoadingScreen.luau",
+        "src/replicatedfirst/Loading.client.luau",
+        "src/client/ShootButton.luau"
+      ],
+      "always": [
+        "python3 tools/swap_characters.py --get | grep -qx safe",
+        "stylua --check src tests",
+        "selene src",
+        "python3 tools/safe_publish_gate.py",
+        "lune run tools/pool_health.luau",
+        "python3 tools/build_safe.py"
+      ],
+      "specs": [
+        {
+          "match": [
+            "src/client/Hud.luau",
+            "src/client/Ui.luau",
+            "src/client/LoadingScreen.luau",
+            "src/replicatedfirst/Loading.client.luau",
+            "src/client/ShootButton.luau"
+          ],
+          "run": [
+            "lune run tests/ui.spec.luau",
+            "lune run tests/buttons.spec.luau",
+            "lune run tests/cards.spec.luau",
+            "lune run tests/loading.spec.luau",
+            "lune run tests/ui_aspect.spec.luau",
+            "lune run tests/uimotion.spec.luau",
+            "lune run tests/overlap.spec.luau",
+            "lune run tests/binder.spec.luau"
+          ]
+        }
+      ],
+      "studio": [
+        "python3 tools/build_safe.py && python3 tools/studio_smoke.py build/creature-heist-safe.rbxlx verify/smoke"
+      ],
+      "studio_marker": "PASS smoke:"
+    }
   }
 }

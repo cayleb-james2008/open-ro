@@ -72,6 +72,8 @@ class StudioSeatTest(unittest.TestCase):
 
     def start(self, name, *flags, hold=0.0):
         code = f"import time; open({str(self.log)!r}, 'a').write({name!r} + '\\n'); time.sleep({hold})"
+        if "--wait" not in flags:
+            flags = (*flags, "--wait", "30")  # these tests exercise queueing; fast-fail is tested below
         return subprocess.Popen([sys.executable, str(SEAT), *flags, "--", sys.executable, "-c", code], env=self.env)
 
     def test_publish_runs_before_a_job_that_was_waiting_longer(self):
@@ -429,6 +431,66 @@ class StudioSeatTest(unittest.TestCase):
         for job in jobs:
             self.assertEqual(job.wait(timeout=30), 0)
         self.assertEqual(self.log.read_text().split(), ["first", "aged_panel", "fresh_fast"])
+
+    def hold_seat(self, seconds=10):
+        lock = self.dir / "studio-seat.lock"
+        holder = subprocess.Popen(
+            [sys.executable, "-c",
+             "import fcntl, sys, time\n"
+             "f = open(sys.argv[1], 'a')\n"
+             "fcntl.flock(f, fcntl.LOCK_EX)\n"
+             "print('locked', flush=True)\n"
+             "time.sleep(float(sys.argv[2]))\n",
+             str(lock), str(seconds)],
+            stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        self.assertEqual(holder.stdout.readline().strip(), "locked")
+        return holder
+
+    def test_busy_seat_by_default_reports_holder_and_exits_75_fast(self):
+        holder = self.hold_seat(10)
+        started = time.monotonic()
+        out = self.seat("--", "true")
+        elapsed = time.monotonic() - started
+        self.assertEqual(out.returncode, 75, out.stderr)
+        self.assertLess(elapsed, 5)
+        self.assertFalse(self.log.exists())  # the job never ran
+        self.assertIn(f"seat 1 is busy", out.stderr)
+        self.assertIn(f"held by PID {holder.pid}", out.stderr)
+        self.assertIn("for ", out.stderr)
+        self.assertIn("fcntl", out.stderr)  # the holder's /proc/<pid>/cmdline
+        self.assertIn("queue position 1/1", out.stderr)
+
+    def test_busy_seat_reports_holder_file_pid_command_and_held_time(self):
+        job = self.start("holder", hold=3)
+        time.sleep(0.8)
+        out = self.seat("--", "true")
+        self.assertEqual(out.returncode, 75, out.stderr)
+        self.assertIn(f"held by PID {job.pid}", out.stderr)
+        self.assertIn("time.sleep(3)", out.stderr)
+        self.assertRegex(out.stderr, r"for [01]s")
+        self.assertIn("queue position 1/1", out.stderr)
+        self.assertEqual(job.wait(timeout=30), 0)
+
+    def test_explicit_wait_flag_queues_and_prints_holder_immediately(self):
+        holder = self.hold_seat(1.5)
+        started = time.monotonic()
+        out = self.seat("--wait", "10", "--", "echo", "ran")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertGreaterEqual(time.monotonic() - started, 1.0)
+        self.assertIn("held by PID", out.stderr)
+        self.assertIn("ran", out.stdout)
+        holder.wait(timeout=10)
+
+    def test_wait_env_opts_into_queueing(self):
+        env = dict(self.env, STUDIO_SEAT_WAIT="10")
+        holder = self.hold_seat(1.5)
+        out = subprocess.run([sys.executable, str(SEAT), "--", "echo", "envran"], env=env,
+                             capture_output=True, text=True, timeout=20)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("held by PID", out.stderr)
+        self.assertIn("envran", out.stdout)
+        holder.wait(timeout=10)
 
     def test_my_turn_anti_starvation_no_deadlock_between_normal_and_fast(self):
         sys.path.insert(0, str(SEAT.parent))
