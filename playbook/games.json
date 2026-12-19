@@ -426,7 +426,8 @@
         "src/client/RelicInfo.luau",
         "src/client/RelicIcon.luau",
         "src/client/RelicToast.luau",
-        "src/client/ZoneTitle.luau"
+        "src/client/ZoneTitle.luau",
+        "src/client/GunScope.luau"
       ],
       "always": [
         "python3 tools/swap_characters.py --get | grep -qx safe",
@@ -545,6 +546,16 @@
           "run": [
             "lune run tests/zonetitle.spec.luau",
             "lune run tests/ui_aspect.spec.luau"
+          ]
+        },
+        {
+          "match": [
+            "src/client/GunScope.luau"
+          ],
+          "run": [
+            "lune run tests/snipe.spec.luau",
+            "lune run tests/viewmodel.spec.luau",
+            "lune run tests/playtest_fixes.spec.luau"
           ]
         }
       ],

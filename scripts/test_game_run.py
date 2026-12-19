@@ -671,14 +671,14 @@ class PlaybookLightLanes(unittest.TestCase):
             "src/client/Panels.luau", "src/client/Evolve.luau", "src/client/Signs.luau",
             "src/client/HolidayUi.luau", "src/client/GoalsPanel.luau", "src/client/SettingsPanel.luau",
             "src/client/UiMotion.luau", "src/client/RelicInfo.luau", "src/client/RelicIcon.luau",
-            "src/client/RelicToast.luau", "src/client/ZoneTitle.luau",
+            "src/client/RelicToast.luau", "src/client/ZoneTitle.luau", "src/client/GunScope.luau",
         )
         for path in pure_ui:
             plan, reason = game_run.build_light_plan(sfp, [path], args)
             self.assertTrue(plan, (path, reason))
             self.assertEqual(len(plan["checks"]), len(set(plan["checks"])), path)
         for path in ("src/client/GalleryClient.luau", "src/client/SettingsClient.luau",
-                     "src/client/Verbs/snipe.luau", "src/client/Main.client.luau",
+                     "src/client/Verbs/snipe.luau", "src/client/GunView.luau", "src/client/Main.client.luau",
                      "src/server/Core.luau", "src/shared/Economy.luau", "tools/build_safe.py"):
             plan, reason = game_run.build_light_plan(sfp, [path], args)
             self.assertFalse(plan, (path, plan))
