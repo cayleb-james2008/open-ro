@@ -30,6 +30,11 @@
   "url": "https://devforum.roblox.com/t/weekly-recap-december-7-december-11-2026/5027988"
  },
  {
+  "date": "2027-02-02",
+  "claim": "Kids and Select games without assigned IARC ratings may be removed from Roblox's Kids and Select catalog in Australia by February 2, 2027 until they are rated.",
+  "url": "https://github.com/Roblox/creator-docs/commit/e41b664146e83b096baa73e93625817208c64295"
+ },
+ {
   "date": "2027-03-01",
   "claim": "Roblox requires all Advertising Integrations to use the Viewability Tracking API by March 1, 2027, which Roblox uses to calculate the revenue share.",
   "url": "https://devforum.roblox.com/t/weekly-recap-november-30-december-4-2026/5016804"

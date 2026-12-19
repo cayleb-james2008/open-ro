@@ -1,7 +1,7 @@
 ---
 type: note
 status: active
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 
 # Radar: things to build
@@ -9,6 +9,16 @@ updated: 2026-12-16
 Open items need code. Tick one when it is in the factory or a game, or write why not: [the radar](../workflows/43-radar.md).
 
 <!-- radar -->
+- [ ] 2026-12-18 Roblox's Player:IsVerified method accepts an optional VerifiedLevel parameter, with VerifiedLevel.Low intended for gating standard features such as in-game trading. ([source](https://github.com/Roblox/creator-docs/commit/e41b664146e83b096baa73e93625817208c64295), official)
+- [ ] 2026-12-17 Studio's audio viewport visualizations show where each Sound and AudioEmitter sits in 3D, with its hearing range and output level, in both edit and play mode. ([source](https://github.com/Roblox/creator-docs/commit/f54a821307bbfd88e3fdc561bc32e3d145ea8716), official)
+- [ ] 2026-12-17 Roblox Open Cloud APIs can now be called through the Roblox Studio MCP for game workflow automation. ([source](https://devforum.roblox.com/t/new-open-cloud-apis-for-automating-your-game-workflows/5035761), official)
+- [ ] 2026-12-16 Improved Navigation adds NavigationMeshConfiguration so a single experience can have multiple navmeshes sized for different NPCs, improving navigation reliability. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
+- [ ] 2026-12-16 NavigationPathFollower is the recommended way to move NPCs in Improved Navigation, automatically refreshing paths as an NPC, its target, or the navmesh changes. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
+- [ ] 2026-12-16 SerializeValue enforces limits of 100 nesting levels, 250,000 table entries and 4 MiB of strings, buffers and keys per call. ([source](https://devforum.roblox.com/t/serialize-datatypes-tables-with-serializevalue/5035493), official)
+- [ ] 2026-12-16 The Server Authority Visualizer is now available in the Roblox client, letting you diagnose server-authoritative performance under real-world playing conditions. ([source](https://devforum.roblox.com/t/server-authority-improvements-and-whats-next/5035614), official)
+- [ ] 2026-12-16 Roblox Studio is launching an MCP capability that lets AI agents build, test, and fix plugins in a single session. ([source](https://devforum.roblox.com/t/studio-updates-better-studio-performance-and-new-mcp-capabilities/5035671), official)
+- [ ] 2026-12-16 Roblox Studio now lets MCP agents work from the Start Page, so an agent no longer needs an already-open place to work over MCP. ([source](https://devforum.roblox.com/t/studio-updates-better-studio-performance-and-new-mcp-capabilities/5035671), official)
+- [ ] 2026-12-16 Agents connected through Studio MCP can now start, stop, list, and join Team Tests through the get_studio_state and start_stop_play tools. ([source](https://devforum.roblox.com/t/run-more-than-one-team-test-for-a-place/5035727), official)
 - [ ] 2026-12-15 Atmosphere.StartDistance sets the distance from the camera, in studs, at which atmospheric fog begins to accumulate. ([source](https://github.com/Roblox/creator-docs/commit/922ac3d7c12ab39fddc98867221b3c7ee9c71b8b), official)
 - [ ] 2026-12-15 BadgeService:GetUserBadgesAsync can verify ownership for up to 100 badge IDs at once and returns each owned badge with its AwardedDate. ([source](https://github.com/Roblox/creator-docs/commit/922ac3d7c12ab39fddc98867221b3c7ee9c71b8b), official)
 - [ ] 2026-12-15 Scheduled notifications from the Create User Notification API can be cancelled before delivery using the notification ID returned at creation. ([source](https://devforum.roblox.com/t/game-notifications-scheduled-sends-and-new-analytics/5033731), official)
@@ -56,9 +66,6 @@ Open items need code. Tick one when it is in the factory or a game, or write why
 - [ ] 2026-12-07 Roblox's AnimatedImage, 2D Particles, and Orthographic Camera are Studio Beta only, so they cannot be used in published games yet. ([source](https://devforum.roblox.com/t/be-part-of-what%E2%80%99s-next-for-2d-on-roblox/5022211), official)
 - [ ] 2026-12-07 Humanoid.EvaluateStateMachine should be false while ragdolling so scripted ragdolls keep colliding. ([source](https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403), official)
 - [ ] 2026-12-07 Single Collider games now have a third Hit & Touch Detection option, Use hitbox, for TouchAndQueryDetectionMode. ([source](https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403), official)
-- [ ] 2026-12-04 Roblox's Fitting Maps Studio Beta lets creators mark which parts of layered clothing keep their authored shape on every avatar body, such as hat brims and collars. ([source](https://devforum.roblox.com/t/studio-beta-fitting-maps-keep-your-layered-clothings-shape-on-every-body/5014752), official)
-- [ ] 2026-12-04 Roblox added MarketplaceService:PromptVIPServerPurchase(), which lets a game prompt players to set up and join a private server without leaving the game. ([source](https://devforum.roblox.com/t/weekly-recap-november-30-december-4-2026/5016804), official)
-- [ ] 2026-12-04 Luau 0.749 adds autocomplete support for the types library. ([source](https://github.com/luau-lang/luau/releases/tag/0.749), official)
-- [ ] 2026-12-04 Luau 0.749 introduces a new noinline attribute that prevents both compile-time and runtime function inlining. ([source](https://github.com/luau-lang/luau/releases/tag/0.749), official)
-- [ ] 2026-11-30 Lune roblox Color3 datatype now provides GetLuminance, GetContrastRatio and GetContrastingColor methods. ([source](https://github.com/lune-org/lune/releases/tag/v0.11.2), official)
-- [ ] 2026-11-17 Roblox adds a TeleportOptions.ForcePublicServer property so scripts can always send players to a public server, even when they have private server context (rollout pending). ([source](https://create.roblox.com/docs/release-notes/release-notes-748), official)
+- [ ] 2026-12-05 Roblox advises uploading pixel art at its original size instead of upscaling, and pixelated textures keep their uploaded dimensions even when they are not a power of two. ([source](https://github.com/Roblox/creator-docs/commit/15274606f14d3fdbd5536f1f482ab31ab2318a69), official)
+- [ ] 2026-12-05 Roblox's ephemeral APIs are temporary engine methods for plugins and AI tools that can change or be removed in any release. ([source](https://github.com/Roblox/creator-docs/commit/15274606f14d3fdbd5536f1f482ab31ab2318a69), official)
+- [ ] 2026-12-04 Layered accessory fitting maps in Studio require enabling the Layered Clothing Fitting Maps beta feature through File, Beta Features before they can be used. ([source](https://github.com/Roblox/creator-docs/commit/8708297d9c3e251311ed4bdb578ce1af2af7a8d1), official)

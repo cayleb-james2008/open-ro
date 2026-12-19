@@ -35,6 +35,7 @@ Auditor baseline verdict: pass / fail — signed, date:
 - Hypothesis: if we change ____, then ____ improves, measured by ____ (before: ____)
 - Change made (commit):
 - Verification: Studio devices/viewports, real clicks, captures, save/perf checks as applicable:
+- Fresh-state player check: start a new save and play the real path past the first screen, recording for each tester the turn of first reward, stuck turns, and the exact on-screen text; any prompt clipped mid-sentence, close/action button that does nothing when pressed, or free action that never reacts after repeated tries is a defect, not a pass.
 - Result vs hypothesis (after: ____): kept / reverted / parked, why:
 - Route kill rule: grade early against owner-confirmed anchors in the real target; if one approach grades below the anchor in two slices, drop the route instead of trying a third variant.
 - Owner visual gate (where player-visible): shown date, verdict:
