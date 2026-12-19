@@ -118,6 +118,7 @@ def test_end_to_end_story_luck_ranking_and_silent_preview(tmp_path: Path) -> Non
         (rec / f"{clip_name}.log").write_text("start: 100.000\n", encoding="utf-8")
 
     (job / "events_story_a.txt").write_text("100.100 cue open_hook\n100.500 cue shadow\n", encoding="utf-8")
+    (job / "framecheck_story_a.json").write_text(json.dumps({"code": "story_framecheck_v1", "findings": [], "ticks": 16, "shots": 2}), encoding="utf-8")
     (job / "events_luck.txt").write_text("100.050 press_open\n100.400 snipe_shot\n", encoding="utf-8")
     (job / "events_chase.txt").write_text("100.200 reveal\n", encoding="utf-8")
     (job / "events_village.txt").write_text("100.500 v_open\n100.600 v_scope\n100.700 snipe_gift\n", encoding="utf-8")
@@ -281,3 +282,63 @@ def test_story_defaults_to_studio_r6_and_blocks_blender_cube_rigs(tmp_path: Path
     no_decals["stories"][0]["textured_decals"] = False
     probs = vas.validate_ads_config(no_decals, check_files=False)
     assert any("textured_decals" in p for p in probs)
+
+
+def test_phonk_glide_and_hide_end_title() -> None:
+    glide = vas._synth_sub808("Bb1", 0.3, glide_from="G1", drive=5.0)
+    assert len(glide) > 1000 and float(np.max(np.abs(glide))) > 0.1
+    bed = vas.phonk_bed(2.4, bpm=103.0, drop=0.0)
+    assert bed.ndim == 2 and bed.shape[1] == 2 and float(np.sqrt(np.mean(bed ** 2))) > 0.05
+
+    overlays = vas.build_story_overlays(
+        [{"word": "Hi", "start": 0.0, "end": 0.3}],
+        {"total": 1.0},
+        title="Demo Game",
+        update_tag="CODE: X",
+        update_emoji="",
+        fonts_cfg={},
+        hide_end_title=True,
+    )
+    assert len(overlays) == 1  # No plain-text end title added when OpenMotion logo outro handles endcard
+
+
+def test_story_per_shot_captions_and_framecheck_gate(tmp_path: Path) -> None:
+    words = [{"word": "Hi", "start": 0.0, "end": 0.4}, {"word": "there", "start": 0.4, "end": 0.8}]
+    story = {
+        "total": 0.8,
+        "shots": [
+            {"cue": "a", "at": 0.0, "dur": 0.4, "caption": {"y": 300, "size": 84}},
+            {"cue": "b", "at": 0.4, "dur": 0.4, "caption": {"y": 1722, "size": 102}},
+        ],
+    }
+    overlays = vas.build_story_overlays(words, story, title="Demo", update_tag="", update_emoji="", fonts_cfg={}, hide_end_title=True)
+    assert len(overlays) == 2
+    assert overlays[0].y < overlays[1].y  # cue 1 caption at the top, cue 2 at the bottom
+    assert overlays[0].img.height < overlays[1].img.height  # 84px vs 102px caption sizes
+
+    story_cfg = {"id": "story_a"}
+    cfg = {"_base_dir": str(tmp_path)}
+    job = tmp_path / "job"
+    job.mkdir()
+    with pytest.raises(ValueError, match="missing in-Studio frame check"):
+        vas.check_story_framecheck(cfg, story_cfg, job)
+    fc = job / "framecheck_story_a.json"
+    fc.write_text(json.dumps({"findings": ["t=0.25 a [overlap] actor x card"], "ticks": 4}), encoding="utf-8")
+    with pytest.raises(ValueError, match="in-Studio frame check failed"):
+        vas.check_story_framecheck(cfg, story_cfg, job)
+    fc.write_text(json.dumps({"findings": [], "ticks": 0}), encoding="utf-8")
+    with pytest.raises(ValueError, match="audited 0 ticks"):
+        vas.check_story_framecheck(cfg, story_cfg, job)
+    fc.write_text(json.dumps({"findings": [], "ticks": 4, "shots": 2}), encoding="utf-8")
+    assert vas.check_story_framecheck(cfg, story_cfg, job)["ticks"] == 4
+
+
+def test_write_contact_sheets_every_quarter_second(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    _make_synthetic_clip(clip, seconds=2.0, width=180, height=320, fps=10)
+    man = vas.write_contact_sheets(clip, tmp_path / "sheets", width=90)
+    assert man["step"] == 0.25
+    assert (tmp_path / "sheets" / "manifest.json").is_file()
+    assert len(man["sheets"]) == 1  # 8 frames fit one 6x4 sheet
+    assert man["sheets"][0]["frames"] == 8
+    assert Path(man["sheets"][0]["sheet"]).is_file()

@@ -15,7 +15,14 @@ Commands:
   python3 scripts/video_ad_studio.py init-config --game SLUG --title "Title" --out ads.json
   python3 scripts/video_ad_studio.py validate --config ads.json [--json]
   python3 scripts/video_ad_studio.py render --config ads.json [--only all|story|luck|ranking|preview] [--no-wide] [--json]
+  python3 scripts/video_ad_studio.py framecheck --config ads.json [--json]       # story gate + 0.25s contact sheets
   python3 scripts/video_ad_studio.py qc VIDEO... [--json]
+
+Story gate (automatic in render --only story): the Studio director audits every 0.25 s
+(framecheck_<id>.json: overlaps, edge crops except marked closeups, parts inside scenery,
+floating actors > 0.5 studs, untextured cards, empty/tiny subjects, captions over subjects).
+Render fails closed on a missing or non-empty audit, then writes 0.25 s contact sheets to
+<work_dir>/framecheck/<id>/ for the mandatory image-model review.
 """
 
 from __future__ import annotations
@@ -319,6 +326,7 @@ class Seg:
     punch: float = 0.0
     fx: tuple[Any, ...] = ()
     hold: bool = False
+    layout: str | None = None
 
 
 class Plan:
@@ -792,7 +800,8 @@ def render_timeline(
     start = 0.0
     try:
         for seg in segs:
-            tw, th = (width, height) if layout == "full" else (width, band_h)
+            seg_layout = seg.layout or layout
+            tw, th = (width, height) if seg_layout == "full" else (width, band_h)
             reader = _ClipReader(seg, fps, tw, th)
             end = start + seg.dur
             try:
@@ -811,7 +820,7 @@ def render_timeline(
                     if scale != 1.0 or dx or dy:
                         img = affine_frame(img, max(scale, 1.0 + (abs(dx) + abs(dy)) / 500.0), seg.focus[0], seg.focus[1], dx, dy)
                     img = apply_fx(img, seg.fx, local, seg.dur, rng)
-                    if layout == "band":
+                    if seg_layout == "band":
                         canvas = band_background(img, width, height)
                         canvas[band_y:band_y + band_h] = img
                     else:
@@ -937,31 +946,44 @@ def _synth_kick(length: float = 0.35, drive: float = 2.4) -> np.ndarray:
 
 
 def _synth_clap(rng: np.random.Generator) -> np.ndarray:
-    t = _t_of(0.25)
-    n = _filt(rng.uniform(-1.0, 1.0, len(t)).astype(np.float32), "bandpass", [900.0, 3200.0])
-    return (n * np.exp(-t * 18.0) * 0.7).astype(np.float32)
+    t = _t_of(0.26)
+    snap = _filt(rng.uniform(-1.0, 1.0, len(t)).astype(np.float32), "bandpass", [850.0, 3800.0]) * np.exp(-t * 17.0)
+    body = np.sin(2.0 * np.pi * np.cumsum(165.0 + 70.0 * np.exp(-t * 25.0)) / SR) * np.exp(-t * 18.0)
+    return (np.tanh((snap * 0.8 + body * 0.55) * 1.8) * 0.72).astype(np.float32)
 
 
-def _synth_hat(rng: np.random.Generator, open_: bool = False) -> np.ndarray:
-    d = 0.20 if open_ else 0.05
+def _synth_hat(rng: np.random.Generator, open_: bool = False, level: float = 0.45) -> np.ndarray:
+    d = 0.20 if open_ else 0.045
     t = _t_of(d)
-    x = _filt(rng.uniform(-1.0, 1.0, len(t)).astype(np.float32), "highpass", 7500.0)
-    return (x * np.exp(-t * (14.0 if open_ else 70.0)) * 0.45).astype(np.float32)
+    x = _filt(rng.uniform(-1.0, 1.0, len(t)).astype(np.float32), "highpass", 7200.0)
+    return (x * np.exp(-t * (14.0 if open_ else 72.0)) * level).astype(np.float32)
 
 
-def _synth_sub808(note: str, length: float, drive: float = 3.0) -> np.ndarray:
+def _synth_sub808(note: str, length: float, drive: float = 3.0, glide_from: str | None = None) -> np.ndarray:
     t = _t_of(length)
-    f = note_freq(note)
-    x = np.tanh(np.sin(2.0 * np.pi * f * t) * drive) * np.exp(-t * 1.8)
-    return (x * _env(len(t), 0.004, 0.08) * 0.75).astype(np.float32)
+    f_end = note_freq(note)
+    if glide_from:
+        f_start = note_freq(glide_from)
+        k = np.clip(t / min(0.11, max(0.03, length * 0.35)), 0.0, 1.0)
+        f = f_start + (f_end - f_start) * (1.0 - (1.0 - k) ** 2)
+    else:
+        f = np.full(len(t), f_end, dtype=np.float32)
+    phase = 2.0 * np.pi * np.cumsum(f) / SR
+    core = np.sin(phase) + 0.28 * np.sin(2.0 * phase)
+    x = np.tanh(core * drive) * np.exp(-t * 1.65)
+    return (x * _env(len(t), 0.003, 0.07) * 0.82).astype(np.float32)
 
 
 def _synth_cowbell(note: str, length: float = 0.22) -> np.ndarray:
     t = _t_of(length)
     f = note_freq(note)
-    x = np.sign(np.sin(2.0 * np.pi * f * t)) * 0.5 + np.sign(np.sin(2.0 * np.pi * f * 1.48 * t)) * 0.35
-    x = _filt(x.astype(np.float32), "bandpass", [max(60.0, f * 0.8), min(SR / 2 - 100.0, f * 5.0)])
-    return (np.tanh(x * np.exp(-t * 13.0) * 2.4) * 0.55 * _env(len(t), 0.001, 0.02)).astype(np.float32)
+    x = (
+        np.sign(np.sin(2.0 * np.pi * f * t)) * 0.52
+        + np.sign(np.sin(2.0 * np.pi * f * 1.485 * t)) * 0.38
+        + np.sin(2.0 * np.pi * f * 2.01 * t) * 0.22
+    )
+    x = _filt(x.astype(np.float32), "bandpass", [max(60.0, f * 0.75), min(SR / 2 - 100.0, f * 5.4)])
+    return (np.tanh((x * np.exp(-t * 11.5) * 3.1) + 0.08) * 0.62 * _env(len(t), 0.001, 0.025)).astype(np.float32)
 
 
 def _synth_sleigh(rng: np.random.Generator, length: float = 0.16) -> np.ndarray:
@@ -1050,28 +1072,34 @@ def phonk_bed(seconds: float, bpm: float = 103.0, drop: float = 0.0, calm: tuple
     for bar in range(bars):
         start = bar * 4.0 * spb
         root = roots[bar % 4]
-        for i, k in enumerate(kicks):
+        bar_kicks = kicks + ([2.75] if bar % 2 == 1 else [])
+        for i, k in enumerate(bar_kicks):
             t = start + k * spb
             if t >= seconds:
                 break
             if calm and calm[0] <= t < calm[1]:
                 continue
-            gap = ((kicks[i + 1] if i + 1 < len(kicks) else 4.0) - k) * spb
+            nxt = sorted(bar_kicks)
+            idx = nxt.index(k)
+            gap = ((nxt[idx + 1] if idx + 1 < len(nxt) else 4.0) - k) * spb
             if t >= drop:
-                m.add(_synth_kick(0.32, 3.2), t, 1.0)
+                m.add(_synth_kick(0.32, 3.5), t, 1.0 if k != 2.75 else 0.72)
                 note = transpose_note(root, 3) if i == 3 else root
-                m.add(_synth_sub808(note, gap + 0.06, drive=4.5), t, 0.8)
+                m.add(_synth_sub808(note, gap + 0.06, drive=5.4, glide_from=root if i == 3 else None), t, 0.88)
             elif i in (0, 2):
-                m.add(_synth_sub808(root, gap * 1.5, drive=2.0), t, 0.45)
+                m.add(_synth_sub808(root, gap * 1.5, drive=2.2), t, 0.48)
         for off, beats, name in tune:
             t = start + off * spb
             if t >= seconds:
                 break
             note = f"{name}5"
             if calm and calm[0] <= t < calm[1]:
-                m.add(_synth_bell(note, 1.0, 0.5), t, 0.4)
+                m.add(_synth_bell(note, 1.0, 0.5), t, 0.42)
             else:
-                m.add(_synth_cowbell(note, max(0.16, beats * spb * 0.8)), t, 0.6 if t >= drop else 0.34)
+                dur_c = max(0.16, beats * spb * 0.82)
+                m.add(_synth_cowbell(note, dur_c), t, 0.68 if t >= drop else 0.38, pan=-0.12)
+                if t >= drop:
+                    m.add(_synth_cowbell(transpose_note(note, -12), max(0.14, dur_c * 0.72)), t, 0.34, pan=0.14)
         for beat in range(4):
             t = start + beat * spb
             if t >= seconds:
@@ -1081,42 +1109,125 @@ def phonk_bed(seconds: float, bpm: float = 103.0, drop: float = 0.0, calm: tuple
                 continue
             if t >= drop:
                 if beat in (1, 3):
-                    m.add(_synth_clap(rng), t, 0.75)
-                m.add(_synth_hat(rng, beat == 3), t + spb * 0.5, 0.3)
+                    m.add(_synth_clap(rng), t, 0.84)
+                m.add(_synth_hat(rng, beat == 3, 0.36), t, 1.0, pan=-0.25)
+                m.add(_synth_hat(rng, False, 0.30), t + spb * 0.5, 1.0, pan=0.25)
+                if beat == 3 and bar % 2 == 1:
+                    for sub in range(1, 4):
+                        m.add(_synth_hat(rng, False, 0.22 + 0.08 * sub), t + spb * (sub * 0.25), 1.0, pan=-0.2 + 0.15 * sub)
+            m.add(_synth_sleigh(rng, 0.15), t + spb * 0.5, 0.26)
     return m.a
+
+
+DEFAULT_SOUNDFONT = Path("/home/cayleb/Work/scratch/iter-1216/ads/soundfont/GeneralUser-GS.sf2")
+
+
+def _encode_vlq(value: int) -> bytes:
+    buf = [value & 0x7F]
+    value >>= 7
+    while value:
+        buf.append((value & 0x7F) | 0x80)
+        value >>= 7
+    return bytes(reversed(buf))
+
+
+def _render_sf2_midi(
+    events: list[tuple[float, float, str, int, int]],
+    seconds: float,
+    programs: dict[int, int],
+    *,
+    gain: float = 0.6,
+    sf2_path: Path = DEFAULT_SOUNDFONT,
+) -> np.ndarray | None:
+    """Render (t_s, dur_s, note, vel, chan) using FluidSynth + GeneralUser GS when installed."""
+    fs = shutil.which("fluidsynth")
+    if not fs or not sf2_path.is_file() or not events or seconds <= 0.0:
+        return None
+    tpq = 480
+    us_per_beat = 500_000  # 120 BPM -> 960 ticks/sec
+    msgs: list[tuple[int, int, bytes]] = []
+    for chan, prog in programs.items():
+        msgs.append((0, 0, bytes([0xC0 | (chan & 0x0F), prog & 0x7F])))
+    for t_s, dur_s, note, vel, chan in events:
+        t0 = max(0, int(round(t_s * 960)))
+        t1 = max(t0 + 1, int(round((t_s + dur_s) * 960)))
+        pitch = max(0, min(127, note_midi(note)))
+        v = max(1, min(127, int(vel)))
+        ch = chan & 0x0F
+        msgs.append((t0, 2, bytes([0x90 | ch, pitch, v])))
+        msgs.append((t1, 1, bytes([0x80 | ch, pitch, 0])))
+    msgs.sort(key=lambda item: (item[0], item[1]))
+    track = bytearray(b"\x00\xff\x51\x03" + us_per_beat.to_bytes(3, "big"))
+    last_t = 0
+    for tick, _ord, payload in msgs:
+        track += _encode_vlq(max(0, tick - last_t)) + payload
+        last_t = tick
+    track += b"\x00\xff\x2f\x00"
+    mid_bytes = (
+        b"MThd" + (6).to_bytes(4, "big") + (0).to_bytes(2, "big")
+        + (1).to_bytes(2, "big") + tpq.to_bytes(2, "big")
+        + b"MTrk" + len(track).to_bytes(4, "big") + bytes(track)
+    )
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            mid = Path(tmp) / "score.mid"
+            wav = Path(tmp) / "score.wav"
+            mid.write_bytes(mid_bytes)
+            subprocess.run(
+                [fs, "-ni", "-q", "-g", str(gain), "-r", str(SR), "-F", str(wav), str(sf2_path), str(mid)],
+                capture_output=True, check=True, timeout=30,
+            )
+            arr = load_wav_stereo(wav)
+            return _pad_stereo(arr, max(1, int(seconds * SR) + SR))
+    except Exception:
+        return None
 
 
 def town_bed(seconds: float, bpm: float = 123.0) -> np.ndarray:
     spb = 60.0 / bpm
+    midi_events: list[tuple[float, float, str, int, int]] = []
     m = AudioMix(seconds)
     t = 0.0
     bar = 0
+    pads = [["E3", "G3", "B3"], ["E3", "G3", "B3"], ["C3", "E3", "G3"], ["D3", "F#3", "A3"]]
     while t < seconds:
         seq = [("Bb", 1.0), ("A", 0.5), ("Bb", 0.5), ("G", 1.0)] if bar % 8 < 6 else [("D", 1.0), ("C", 0.5), ("D", 0.5), ("Bb", 1.0)]
         off = 0.0
         for name, beats in seq:
             note = transpose_note(f"{name}5", -3)
-            m.add(_synth_bell(note, beats * spb * 1.3, 0.55), t + off * spb, 0.65)
+            dur_s = beats * spb * 1.3
+            midi_events.append((t + off * spb, dur_s, note, 64, 0))
+            m.add(_synth_bell(note, dur_s, 0.55), t + off * spb, 0.65)
             off += beats
         if bar % 2 == 0:
-            for pad_n in (["E3", "G3", "B3"] if (bar // 2) % 2 == 0 else ["C3", "E3", "G3"]):
+            for pad_n in pads[(bar // 2) % 4]:
+                midi_events.append((t, spb * 6.1, pad_n, 40, 1))
                 m.add(_synth_bell(pad_n, spb * 5.0, 0.25), t, 0.25)
+        midi_events.append((t, spb, "E2" if bar % 4 < 2 else "C2", 48, 2))
         t += 3.0 * spb
         bar += 1
-    return m.a
+    rendered = _render_sf2_midi(midi_events, seconds, {0: 10, 1: 89, 2: 32}, gain=0.6)
+    return rendered if rendered is not None else m.a
 
 
 def rank_bed(seconds: float, bpm: float = 129.0) -> np.ndarray:
     rng = np.random.default_rng(1225)
     spb = 60.0 / bpm
+    midi_events: list[tuple[float, float, str, int, int]] = []
     m = AudioMix(seconds)
     t = 0.0
     while t < seconds:
         for name, beats in JINGLE:
             if t >= seconds:
                 break
-            m.add(_synth_bell(f"{name}5", beats * spb * 0.9, 0.65), t, 0.6)
+            dur_s = beats * spb * 0.9
+            midi_events.append((t, dur_s, f"{name}5", 86, 0))
+            midi_events.append((t, dur_s, f"{name}6", 50, 1))
+            m.add(_synth_bell(f"{name}5", dur_s, 0.65), t, 0.6)
             t += beats * spb
+    rendered = _render_sf2_midi(midi_events, seconds, {0: 8, 1: 9}, gain=0.65)
+    if rendered is not None:
+        m.a[:len(rendered)] = rendered[:len(m.a)] * 0.9
     bt = 0.0
     beat = 0
     bass = ["C2", "C2", "C2", "C2", "F2", "F2", "C2", "G1"]
@@ -1124,7 +1235,7 @@ def rank_bed(seconds: float, bpm: float = 129.0) -> np.ndarray:
         m.add(_synth_kick(0.32, 2.0), bt, 0.55)
         if beat % 2:
             m.add(_synth_clap(rng), bt, 0.5)
-        m.add(_synth_sleigh(rng, 0.14), bt + spb / 2, 0.5)
+        m.add(_synth_sleigh(rng, 0.14), bt + spb / 2, 0.55)
         m.add(_synth_sub808(bass[(beat // 2) % len(bass)], spb * 0.85, drive=2.0), bt, 0.45)
         bt += spb
         beat += 1
@@ -1150,6 +1261,29 @@ def load_wav_stereo(path: Path) -> np.ndarray:
         capture_output=True, check=True, timeout=60,
     ).stdout
     return np.frombuffer(out, np.float32).reshape(-1, 2).copy()
+
+
+def load_bed_wav(path: Path, seconds: float) -> np.ndarray:
+    """Load an instrumental bed WAV into 44.1 kHz stereo, looping with a 0.5s crossfade if short."""
+    src = load_wav_stereo(path)
+    n = max(1, int(round(float(seconds) * SR)))
+    if len(src) == 0:
+        return np.zeros((n, 2), np.float32)
+    out = src.astype(np.float32, copy=True)
+    xf_len = min(int(0.5 * SR), max(1, len(src) // 4))
+    while len(out) < n:
+        xf = min(xf_len, len(out), len(src))
+        if xf > 0:
+            ramp = np.linspace(0.0, 1.0, xf, endpoint=False, dtype=np.float32)[:, None]
+            blend = out[-xf:] * (1.0 - ramp) + src[:xf] * ramp
+            out = np.concatenate([out[:-xf], blend, src[xf:]], axis=0)
+        else:
+            out = np.concatenate([out, src], axis=0)
+    out = out[:n].copy()
+    fade = min(int(0.8 * SR), n)
+    if fade > 0:
+        out[-fade:] *= np.linspace(1.0, 0.0, fade, endpoint=True, dtype=np.float32)[:, None]
+    return out
 
 
 def write_wav_pcm16(path: Path, arr: np.ndarray, sr: int = SR) -> Path:
@@ -1263,6 +1397,7 @@ def build_story_overlays(
     update_tag: str,
     update_emoji: str,
     fonts_cfg: dict[str, str],
+    hide_end_title: bool = False,
 ) -> list[Overlay]:
     colors = [WHITE] * len(words)
     for key, col in (("red", STORY_RED), ("yellow", STORY_YELLOW)):
@@ -1275,32 +1410,158 @@ def build_story_overlays(
                     for k in range(len(want)):
                         colors[i + k] = col
     overlays: list[Overlay] = []
-    cap_font = load_font(fonts_cfg.get("arial"), 102)
+    # Per-shot caption placement + size (story_data["shots"][i]["caption"]) so captions move/resize
+    # to stay clear of faces, cards and the main subject. Falls back to the classic slot.
+    default_slot = (1366, 102)
+    shot_slots: list[tuple[float, float, int, int]] = []
+    for sh in story_data.get("shots", []) or []:
+        if not isinstance(sh, dict):
+            continue
+        cap = sh.get("caption") if isinstance(sh.get("caption"), dict) else None
+        try:
+            at = float(sh.get("at", 0.0))
+            dur = max(1e-3, float(sh.get("dur", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if cap and cap.get("y") is not None:
+            cy, cs = int(round(float(cap["y"]))), int(round(float(cap.get("size", 102))))
+        else:
+            cy, cs = default_slot
+        shot_slots.append((at, at + dur, cy, cs))
+
+    def caption_slot_at(t: float) -> tuple[int, int]:
+        for a, b, cy, cs in shot_slots:
+            if a - 1e-6 <= t < b - 1e-6:
+                return cy, cs
+        return default_slot
+
+    cap_fonts: dict[int, Any] = {}
     for i, w in enumerate(words):
         txt = str(w["word"]).strip().rstrip(".,").replace('"', "")
         if txt.endswith("..."):
             txt = txt[:-3]
         start = 0.0 if i == 0 else float(w["start"])
         end = float(words[i + 1]["start"]) if i + 1 < len(words) else float(w["end"]) + 0.05
-        overlays.append(centered_overlay([(txt, colors[i])], cap_font, 540, 1366, start, end))
+        cy, cs = caption_slot_at(start)
+        fnt = cap_fonts.get(cs)
+        if fnt is None:
+            fnt = cap_fonts[cs] = load_font(fonts_cfg.get("arial"), cs)
+        overlays.append(centered_overlay([(txt, colors[i])], fnt, 540, cy, start, end))
     speech_end = float(words[-1]["end"]) if words else 0.0
     total = float(story_data.get("total", speech_end + 1.5))
-    overlays.append(centered_overlay([(title, WHITE)], load_font(fonts_cfg.get("arial"), 104), 540, 1366, speech_end + 0.08, total + 1.0, pop=0.18))
-    if update_tag:
-        overlays.append(
-            centered_overlay(
-                [(update_tag, STORY_YELLOW)],
-                load_font(fonts_cfg.get("arial"), 78),
-                540,
-                1478,
-                speech_end + 0.22,
-                total + 1.0,
-                pop=0.18,
-                emoji=update_emoji or None,
-                emoji_font_path=fonts_cfg.get("emoji"),
+    if not hide_end_title:
+        overlays.append(centered_overlay([(title, WHITE)], load_font(fonts_cfg.get("arial"), 104), 540, 1366, speech_end + 0.08, total + 1.0, pop=0.18))
+        if update_tag:
+            overlays.append(
+                centered_overlay(
+                    [(update_tag, STORY_YELLOW)],
+                    load_font(fonts_cfg.get("arial"), 78),
+                    540,
+                    1478,
+                    speech_end + 0.22,
+                    total + 1.0,
+                    pop=0.18,
+                    emoji=update_emoji or None,
+                    emoji_font_path=fonts_cfg.get("emoji"),
+                )
             )
-        )
     return overlays
+
+
+FRAME_SHEET_STEP = 0.25
+FRAME_SHEET_COLS = 6
+FRAME_SHEET_ROWS = 4
+FRAME_SHEET_W = 270
+
+
+def check_story_framecheck(cfg: dict[str, Any], story_cfg: dict[str, Any], job_dir: Path) -> dict[str, Any]:
+    """Fail closed unless the in-Studio frame audit exists and has zero findings.
+
+    The Studio director audits every 0.25 s: projects actor + card boxes to screen and records
+    overlaps, edge crops (except marked closeups), parts inside scenery, actors floating > 0.5 studs,
+    untextured cards, empty/tiny subjects and captions over subjects in framecheck_<id>.json.
+    """
+    sid = story_cfg["id"]
+    path = Path(job_dir) / f"framecheck_{sid}.json"
+    if not path.is_file():
+        raise ValueError(f"story {sid}: missing in-Studio frame check {path}; capture must run the director frame audit first")
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise ValueError(f"story {sid}: unreadable in-Studio frame check {path}: {exc}")
+    if not isinstance(doc, dict):
+        raise ValueError(f"story {sid}: frame check {path} must be a JSON object")
+    findings = doc.get("findings")
+    if not isinstance(findings, list):
+        raise ValueError(f"story {sid}: frame check {path} has no findings list")
+    if int(doc.get("ticks") or 0) <= 0:
+        raise ValueError(f"story {sid}: frame check {path} audited 0 ticks")
+    if doc.get("truncated"):
+        raise ValueError(f"story {sid}: frame check failed: findings list truncated (too many failures)")
+    if findings:
+        head = "; ".join(str(x) for x in findings[:8])
+        raise ValueError(f"story {sid}: in-Studio frame check failed with {len(findings)} finding(s): {head}")
+    return doc
+
+
+def write_contact_sheets(
+    video: str | Path,
+    out_dir: str | Path,
+    *,
+    step: float = FRAME_SHEET_STEP,
+    cols: int = FRAME_SHEET_COLS,
+    rows: int = FRAME_SHEET_ROWS,
+    width: int = FRAME_SHEET_W,
+) -> dict[str, Any]:
+    """Extract one frame every step seconds from the final master and tile labelled 6x4 contact sheets."""
+    ffmpeg = _require_tool("ffmpeg")
+    video = Path(video)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("sheet_*.jpg"):
+        old.unlink()
+    fps = 1.0 / float(step)
+    with tempfile.TemporaryDirectory(prefix="story_sheets_") as td:
+        td_path = Path(td)
+        subprocess.run(
+            [ffmpeg, "-v", "error", "-y", "-i", str(video), "-vf", f"fps={fps},scale={width}:-2", "-q:v", "3", str(td_path / "f_%05d.jpg")],
+            check=True, timeout=300,
+        )
+        files = sorted(td_path.glob("f_*.jpg"))
+        if not files:
+            raise ValueError(f"no frames extracted from {video}")
+        per = cols * rows
+        sheets: list[dict[str, Any]] = []
+        for si in range(0, len(files), per):
+            chunk = files[si:si + per]
+            with Image.open(chunk[0]) as first:
+                w, h = first.size
+            sheet = Image.new("RGB", (cols * w, rows * h), (10, 10, 10))
+            dr = ImageDraw.Draw(sheet)
+            times: list[float] = []
+            for fi, f in enumerate(chunk):
+                t = round((si + fi) * step, 3)
+                times.append(t)
+                with Image.open(f) as im:
+                    im = im.convert("RGB").resize((w, h), Image.LANCZOS)
+                    x, y = (fi % cols) * w, (fi // cols) * h
+                    sheet.paste(im, (x, y))
+                dr.rectangle([x, y, x + 66, y + 18], fill=(0, 0, 0))
+                dr.text((x + 3, y + 3), f"{t:.2f}s", fill=(255, 255, 0))
+            sp = out_dir / f"sheet_{si // per:02d}.jpg"
+            sheet.save(sp, quality=88)
+            sheets.append({"sheet": str(sp), "times": [times[0], times[-1]], "frames": len(chunk)})
+    manifest = {
+        "video": str(video),
+        "step": step,
+        "cols": cols,
+        "rows": rows,
+        "sheet_width": width,
+        "sheets": sheets,
+        "review": {"required": True, "reviewer": None, "verdict": None, "findings": []},
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + chr(10), encoding="utf-8")
+    return manifest
 
 
 def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) -> dict[str, Any]:
@@ -1314,13 +1575,27 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
         raise ValueError("; ".join(stage_probs))
     story_data = json.loads((_resolve_path(base_dir, story_cfg["story_json"])).read_text(encoding="utf-8"))
     words = json.loads((_resolve_path(base_dir, story_cfg["words_json"])).read_text(encoding="utf-8"))
+    frame_doc = check_story_framecheck(cfg, story_cfg, job_dir)
     voice_wav = _resolve_path(base_dir, story_cfg["voice_wav"])
     out = _resolve_path(base_dir, story_cfg["out"])
     assert voice_wav is not None and out is not None
 
     start = rec_start(job_dir / "rec" / f"{sid}.log")
-    marked = {name.split()[1]: t - start for t, name in read_marks(job_dir / f"events_{sid}.txt") if name.startswith("cue ")}
+    cue_marks = [(t - start, name.split()[1]) for t, name in read_marks(job_dir / f"events_{sid}.txt") if name.startswith("cue ")]
+    marked = {cue: ts for ts, cue in cue_marks}
     src = job_dir / "rec" / f"{sid}.mp4"
+    ffprobe = _require_tool("ffprobe")
+    video_dur = float(
+        subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)],
+            capture_output=True, text=True, check=True, timeout=30,
+        ).stdout.strip()
+        or 0.0
+    )
+    cue_windows: dict[str, float] = {}
+    for idx, (ts, cname) in enumerate(cue_marks):
+        nxt = cue_marks[idx + 1][0] if idx + 1 < len(cue_marks) else video_dur
+        cue_windows[cname] = max(0.1, nxt - ts - 0.06)
     crop = tuple(story_cfg["crop"]) if story_cfg.get("crop") else None
     dim_cues = set(story_cfg.get("dim_cues") or [])
     segs: list[Seg] = []
@@ -1328,35 +1603,121 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
         cue = shot["cue"]
         if cue not in marked:
             raise ValueError(f"story {sid}: missing cue mark {cue!r} in {job_dir / f'events_{sid}.txt'}")
+        shot_dur = float(shot["dur"])
+        rec_dur = cue_windows.get(cue, shot_dur)
+        speed = 1.0 if shot_dur <= rec_dur else max(0.45, (rec_dur - 0.04) / shot_dur)
         fx = (("dim", 0.82),) if cue in dim_cues else ()
-        segs.append(Seg(str(src), marked[cue] + 0.03, float(shot["dur"]), crop=crop, zoom=(1.0, 1.035), focus=(0.5, 0.45), fx=fx))
+        segs.append(Seg(str(src), marked[cue] + 0.03, shot_dur, speed=speed, crop=crop, zoom=(1.0, 1.035), focus=(0.5, 0.45), fx=fx))
 
     fonts_cfg = cfg.get("fonts", {})
     overlays = build_story_overlays(
         words, story_data,
         title=cfg["title"], update_tag=cfg.get("update_tag", ""), update_emoji=cfg.get("update_emoji", ""),
         fonts_cfg=fonts_cfg,
+        hide_end_title=bool(cfg.get("hide_end_title", False)),
     )
     by_cue = {s["cue"]: s for s in story_data["shots"]}
     events = []
     for cue, off, kind in story_data.get("sfx", []):
         s = by_cue[cue]
         events.append((float(s["at"]) + float(off) if off >= 0 else float(s["at"]) + float(s["dur"]) + float(off), str(kind)))
+
+    story_end = sum(s.dur for s in segs)
+    band_y_out = BAND_Y
+    band_h_out = BAND_H
+    outro_cfg = story_cfg.get("outro_gameplay")
+    if isinstance(outro_cfg, dict) and outro_cfg.get("cuts"):
+        band_y_out = int(outro_cfg.get("band_y", 360))
+        band_h_out = int(outro_cfg.get("band_h", 1180))
+        osrc, oanc = _clip_sources_and_anchors(cfg, outro_cfg["clips"])
+        oplan = build_plan_from_cuts(outro_cfg["cuts"], osrc, oanc)
+        for oseg in oplan.segs():
+            oseg.layout = "band"
+            segs.append(oseg)
+        events.append((story_end, "slam"))
+        for oc_name, oc_off, oc_kind in (
+            ("outro_banner", 0.0, "whoosh"),
+            ("outro_pull", 0.0, "boom"),
+            ("outro_battle", 0.0, "whoosh"),
+            ("outro_secret", 0.0, "slam"),
+            ("outro_secret", 0.12, "magic"),
+        ):
+            if oc_name in oplan.start:
+                events.append((story_end + oplan.at(oc_name, oc_off), oc_kind))
+        total_out = story_end + oplan.total
+        t_ov0 = story_end + 0.10
+        t_ov1 = total_out + 0.5
+        logo_p = _resolve_path(base_dir, outro_cfg.get("logo_png"))
+        if logo_p and logo_p.is_file():
+            lg = Image.open(logo_p).convert("RGBA").resize((920, 262), Image.LANCZOS)
+            pad = 24
+            can = Image.new("RGBA", (lg.width + pad * 2, lg.height + pad * 2), (0, 0, 0, 0))
+            alpha_m = lg.getchannel("A")
+            sh = Image.new("RGBA", can.size, (0, 0, 0, 0))
+            sh_solid = Image.new("RGBA", lg.size, (0, 0, 0, 170))
+            sh.paste(sh_solid, (pad + 4, pad + 8), alpha_m)
+            sh = sh.filter(ImageFilter.GaussianBlur(10))
+            sh.alpha_composite(lg, (pad, pad))
+            overlays.append(Overlay(t_ov0, t_ov1, sh, int(540 - sh.width / 2), int(200 - sh.height / 2), pop=0.20))
+        badge_sub = str(outro_cfg.get("badge_sub") or "")
+        if badge_sub:
+            overlays.append(
+                centered_overlay(
+                    [(badge_sub, WHITE)],
+                    load_font(fonts_cfg.get("montserrat"), 44, 800),
+                    540, 1625, t_ov0, t_ov1, max_w=960, stroke=6, pop=0.18,
+                )
+            )
+        code_text = str(outro_cfg.get("code_text") or "")
+        if code_text:
+            code_fnt = load_font(fonts_cfg.get("anton"), 82)
+            t_img, t_base, t_w = text_layer([(code_text, (255, 216, 77))], code_fnt, stroke=8, stroke_fill=(0, 0, 0))
+            pw = max(620, min(980, t_img.width + 88))
+            ph = 128
+            pad = 20
+            pill = Image.new("RGBA", (pw + pad * 2, ph + pad * 2), (0, 0, 0, 0))
+            sh = Image.new("RGBA", pill.size, (0, 0, 0, 0))
+            ImageDraw.Draw(sh).rounded_rectangle([pad + 3, pad + 8, pad + pw + 3, pad + ph + 8], radius=32, fill=(0, 0, 0, 165))
+            sh = sh.filter(ImageFilter.GaussianBlur(9))
+            pill.alpha_composite(sh)
+            ImageDraw.Draw(pill).rounded_rectangle(
+                [pad, pad, pad + pw, pad + ph],
+                radius=32,
+                fill=(15, 23, 42, 244),
+                outline=(255, 216, 77, 255),
+                width=4,
+            )
+            pill.alpha_composite(t_img, (int(pill.width / 2 - t_img.width / 2), int(pill.height / 2 - t_img.height / 2) - 2))
+            overlays.append(Overlay(t_ov0, t_ov1, pill, int(540 - pill.width / 2), int(1745 - pill.height / 2), pop=0.20))
+
     total = sum(s.dur for s in segs)
     work_dir = _resolve_path(base_dir, cfg.get("work_dir", "build"))
     assert work_dir is not None
     mix_wav = work_dir / "audio" / f"{sid}_mix.wav"
+    bed = (
+        load_bed_wav(_resolve_path(base_dir, story_cfg["bed_wav"]), total + 1.0)
+        if story_cfg.get("bed_wav")
+        else town_bed(total + 1.0, float(story_cfg.get("bpm", 123.0)))
+    )
     story_mix(
         voice_wav,
-        town_bed(total + 1.0, float(story_cfg.get("bpm", 123.0))),
+        bed,
         events,
         total,
         mix_wav,
         target=float(story_cfg.get("target_lufs", -14.0)),
+        bed_lufs=float(story_cfg.get("bed_lufs", -24.0)),
         fx_gain=float(story_cfg.get("fx_gain", 0.4)),
     )
-    render_timeline(segs, overlays, out, fps=fps, layout="full", audio=mix_wav)
-    return {"id": sid, "format": "story", "out": str(out), "seconds": round(total, 2)}
+    render_timeline(segs, overlays, out, fps=fps, layout="full", audio=mix_wav, band_y=band_y_out, band_h=band_h_out)
+    sheets = write_contact_sheets(out, work_dir / "framecheck" / sid)
+    return {
+        "id": sid,
+        "format": "story",
+        "out": str(out),
+        "seconds": round(total, 2),
+        "framecheck": {"studio_findings": 0, "ticks": frame_doc.get("ticks"), "sheets": str(work_dir / "framecheck" / sid), "sheet_count": len(sheets["sheets"])},
+    }
 
 
 def _clip_sources_and_anchors(cfg: dict[str, Any], clips_cfg: dict[str, Any]) -> tuple[dict[str, Path], dict[str, dict[str, float]]]:
@@ -1429,14 +1790,22 @@ def run_luck(cfg: dict[str, Any], *, include_wide: bool = True, fps: int = 60) -
     update_tag = cfg.get("update_tag", "")
     update_emoji = cfg.get("update_emoji", "") or None
     end_t = plan.at("end", 0.1) if "end" in plan.start else max(0.0, total - 1.8)
-    overlays = [centered_overlay([(cfg["title"], WHITE)], load_font(fonts_cfg.get("arial"), 104), 540, 1740, end_t + 0.05, total + 1.0, pop=0.18)]
+    overlays: list[Overlay] = []
+    if not cfg.get("hide_end_title", False):
+        overlays.append(centered_overlay([(cfg["title"], WHITE)], load_font(fonts_cfg.get("arial"), 104), 540, 1740, end_t + 0.05, total + 1.0, pop=0.18))
     if update_tag:
-        overlays.insert(0, centered_overlay([(lcfg.get("pre_tag", update_tag), STORY_YELLOW)], load_font(fonts_cfg.get("arial"), 66), 540, 1790, 0.4, end_t, pop=0.2, emoji=update_emoji, emoji_font_path=fonts_cfg.get("emoji")))
-        overlays.append(centered_overlay([(update_tag, STORY_YELLOW)], load_font(fonts_cfg.get("arial"), 78), 540, 1852, end_t + 0.25, total + 1.0, pop=0.18, emoji=update_emoji, emoji_font_path=fonts_cfg.get("emoji")))
+        tag_font = load_font(fonts_cfg.get("montserrat") or fonts_cfg.get("anton") or fonts_cfg.get("arial"), 54, 800)
+        overlays.insert(0, centered_overlay([(lcfg.get("pre_tag", update_tag), STORY_YELLOW)], tag_font, 540, 1790, 0.4, end_t, max_w=980, stroke=7, pop=0.2, emoji=update_emoji, emoji_font_path=fonts_cfg.get("emoji")))
+        if not cfg.get("hide_end_title", False):
+            overlays.append(centered_overlay([(update_tag, STORY_YELLOW)], load_font(fonts_cfg.get("anton") or fonts_cfg.get("arial"), 72), 540, 1852, end_t + 0.25, total + 1.0, max_w=980, stroke=7, pop=0.18, emoji=update_emoji, emoji_font_path=fonts_cfg.get("emoji")))
 
     drop_t = plan.at("fire") if "fire" in plan.start else 0.0
     calm = (plan.at("rip_idle") - 0.1, plan.at("rip_slash", 0.1)) if "rip_idle" in plan.start and "rip_slash" in plan.start else None
-    bed = phonk_bed(total + 1.0, float(lcfg.get("bpm", 103.0)), drop=drop_t, calm=calm)
+    bed = (
+        load_bed_wav(_resolve_path(base_dir, lcfg["bed_wav"]), total + 1.0)
+        if lcfg.get("bed_wav")
+        else phonk_bed(total + 1.0, float(lcfg.get("bpm", 103.0)), drop=drop_t, calm=calm)
+    )
     mix_wav = work_dir / "audio" / "luck_mix.wav"
     bed_mix(bed, events, total, mix_wav, target=float(lcfg.get("target_lufs", -8.0)))
 
@@ -1560,13 +1929,16 @@ def run_ranking(cfg: dict[str, Any], *, fps: int = 60) -> dict[str, Any]:
     palette = [RANK_CYAN, RANK_YELLOW, RANK_GREEN, WHITE]
     for i, w in enumerate(words):
         txt = str(w["word"]).strip().rstrip(".,").upper()
-        t0 = float(w["start"])
+        t0 = max(0.0, float(w["start"]))
         t1 = float(words[i + 1]["start"]) if i + 1 < len(words) and float(words[i + 1]["start"]) - float(w["end"]) < 0.5 else float(w["end"]) + 0.12
-        overlays.append(centered_overlay([(txt, palette[i % 4])], cap_font, 540, 1538, max(0.0, t0 - 0.02), t1, pop=0.1, stroke=9))
+        if i + 1 < len(words):
+            t1 = min(t1, float(words[i + 1]["start"]))
+        overlays.append(centered_overlay([(txt, palette[i % 4])], cap_font, 540, 1538, t0, t1, pop=0.1, stroke=9))
     end_t = max(0.0, total - 1.7)
-    overlays.append(centered_overlay([(cfg["title"], WHITE)], load_font(fonts_cfg.get("arial"), 96), 540, 1740, end_t, total + 1.0, pop=0.18))
-    if cfg.get("update_tag"):
-        overlays.append(centered_overlay([(cfg["update_tag"], RANK_YELLOW)], load_font(fonts_cfg.get("arial"), 72), 540, 1846, end_t + 0.2, total + 1.0, pop=0.18, emoji=cfg.get("update_emoji") or None, emoji_font_path=fonts_cfg.get("emoji")))
+    if not cfg.get("hide_end_title", False):
+        overlays.append(centered_overlay([(cfg["title"], WHITE)], load_font(fonts_cfg.get("arial"), 96), 540, 1740, end_t, total + 1.0, pop=0.18))
+        if cfg.get("update_tag"):
+            overlays.append(centered_overlay([(cfg["update_tag"], RANK_YELLOW)], load_font(fonts_cfg.get("arial"), 72), 540, 1846, end_t + 0.2, total + 1.0, pop=0.18, emoji=cfg.get("update_emoji") or None, emoji_font_path=fonts_cfg.get("emoji")))
 
     events: list[tuple[float, str]] = []
     for t in starts:
@@ -1583,9 +1955,14 @@ def run_ranking(cfg: dict[str, Any], *, fps: int = 60) -> dict[str, Any]:
     mix_wav = work_dir / "audio" / "ranking_mix.wav"
     voice_wav = _resolve_path(base_dir, rcfg["voice_wav"])
     assert voice_wav is not None
+    bed = (
+        load_bed_wav(_resolve_path(base_dir, rcfg["bed_wav"]), total + 1.0)
+        if rcfg.get("bed_wav")
+        else rank_bed(total + 1.0, float(rcfg.get("bpm", 129.0)))
+    )
     story_mix(
         voice_wav,
-        rank_bed(total + 1.0, float(rcfg.get("bpm", 129.0))),
+        bed,
         events,
         total,
         mix_wav,
@@ -1663,6 +2040,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ren.add_argument("--fps", type=int, default=60)
     p_ren.add_argument("--json", action="store_true")
 
+    p_fc = sub.add_parser("framecheck", help="verify in-Studio story frame audits and write 0.25s contact sheets")
+    p_fc.add_argument("--config", type=Path, required=True)
+    p_fc.add_argument("--only", choices=("story",), default="story")
+    p_fc.add_argument("--json", action="store_true")
+
     p_qc = sub.add_parser("qc", help="measure resolution, fps, duration, LUFS, and size")
     p_qc.add_argument("videos", nargs="+", type=Path)
     p_qc.add_argument("--json", action="store_true")
@@ -1706,6 +2088,43 @@ def main(argv: list[str] | None = None) -> int:
         payload = {"ok": True, "game": cfg["game"], "rendered": results}
         print(json.dumps(payload, indent=2) if args.json else f"rendered {len(results)} ad job(s)")
         return 0
+
+    if args.cmd == "framecheck":
+        cfg = load_ads_config(args.config)
+        base_dir = Path(cfg["_base_dir"])
+        jobs = cfg.get("jobs", {})
+        work_dir = _resolve_path(base_dir, cfg.get("work_dir", "build"))
+        rows: list[dict[str, Any]] = []
+        problems: list[str] = []
+        for st in cfg.get("stories", []):
+            sid = st["id"]
+            job_dir = _resolve_path(base_dir, st.get("job_dir") or jobs.get("story"))
+            try:
+                doc = check_story_framecheck(cfg, st, job_dir)
+            except ValueError as exc:
+                problems.append(str(exc))
+                rows.append({"id": sid, "studio_findings": None, "error": str(exc)})
+                continue
+            row: dict[str, Any] = {"id": sid, "studio_findings": 0, "ticks": doc.get("ticks"), "shots": doc.get("shots")}
+            outp = _resolve_path(base_dir, st["out"])
+            if outp and outp.is_file() and work_dir:
+                man = write_contact_sheets(outp, work_dir / "framecheck" / sid)
+                row["sheets"] = str(work_dir / "framecheck" / sid)
+                row["sheet_count"] = len(man["sheets"])
+            else:
+                row["sheets"] = None
+                row["sheets_missing"] = True
+            rows.append(row)
+        payload = {"ok": not problems, "stories": rows, "problems": problems}
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            for r in rows:
+                if r.get("error"):
+                    print(f"FAIL {r['id']}: {r['error']}")
+                else:
+                    print(f"PASS {r['id']}: studio_findings=0 ticks={r.get('ticks')} sheets={r.get('sheet_count', 0)} -> {r.get('sheets')}")
+        return 0 if not problems else 1
 
     if args.cmd == "qc":
         rows = qc_videos(args.videos)
