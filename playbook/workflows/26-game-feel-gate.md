@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-19
 ---
 # Game feel gate: could a stranger follow the game?
 
@@ -63,3 +63,12 @@ owner(2026-12-14): "Also the ui for the minigame is very primitive feeling compa
 2. Step through it frame by frame and write down: beats and their length, easing and overshoot, camera, particles, screen effects, sound, what the UI does and when.
 3. Build to that, then twist it. Minigames: two skill steps, payoff scaled by both.
 4. Compare as video, side by side. A still cannot show feel. Run the full 6-dimension [comparable bar loop](33-comparable-bar-loop.md) (`python3 scripts/bar_check.py <reference> <ours> -o bar_compare_sheet.png --grade`) and require `>= 8.0` on every rubric score with zero player-noticeable gaps before shipping.
+
+## 3D pack reveal & finger-rip checklist (2026-12-19)
+Lessons graduated from Snipe For Packs (`ef7ce44`) and Untitled Anime Card Game (`ff9a5a8`):
+- **World `Highlight.DepthMode`:** Set `DepthMode = Enum.HighlightDepthMode.Occluded` on world highlights so default `AlwaysOnTop` outlines never bleed through 3D reveal stages, cards, veils, or depth blur.
+- **Hide competing world lane packs & gate billboards during 3D reveals:** Alongside `WorldLabelGuard`, suppress `SnipePacks` parts/GUIs/`Highlight`s and gate billboards for the full reveal (defer cleanly if another verb owns visibility).
+- **Zero-blink `SurfaceGui` split halves (`split_blank_frames == 0`):** Pre-warm split-half pack textures in a live GUI `ImageLabel` (even when cached), warm occluded halves inside the waiting pouch, and overlap hiding the intact pouch by 1 `RenderStepped` frame after split halves are enabled.
+- **Projected viewport-bounds math in specs:** Account for `zMagnification` at the card Z plane in unit tests and assert worst projected card top `< 0.48 U` across every rarity/show tier on desktop and phone.
+- **Finger-driven pack rips:** Allow mid-open pointer tap skip during `tearing` (guarded so swipe-release never double-triggers), set `TIP_MAX_WPS` >= fast phone swipe speed (~`8.0 w/s`, `TIP_K = 55`), and match reduced-motion `telegraphRect` directly to final scale (`1.0`).
+- **Audio volume calibration matches live asset LUFS:** Never commit `+6 dB` remastered playback volumes ahead of uploading the remastered asset IDs; revert to live-asset volumes whenever upload is deferred or returns `403`.

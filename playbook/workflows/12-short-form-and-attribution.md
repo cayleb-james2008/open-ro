@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-19
 ---
 
 # Short-form organic distribution and attribution codes
@@ -37,5 +37,5 @@ Do not judge videos by vanity views. `scripts/tiktok_machine.py plan` emits `att
 
 ## Operational rules
 1. **Script-first & credit-capped:** review `batch.json` before spending credits; always pass `--max-credits` to `render-clips`.
-2. **Account hygiene & lock:** post from an established/dedicated Roblox game account (never an unrelated personal or brand account); `upload` hard-refuses mismatched handles via `--expected-handle`.
+2. **Account hygiene & lock:** post from an established/dedicated Roblox game account (never an unrelated personal or brand account); `tiktok_machine.py plan` records `--expected-handle` in `batch.json`, and `upload` reads `expected_handle` from `--batch` (no `--expected-handle` flag on `upload`) and hard-refuses mismatched handles.
 3. **Rapid phone-bug loop:** watch live funnel drop-offs and comments in the first 48 hours after a clip spikes; fix any mobile UI overlap (`844x390`) or first-5-minute stall immediately before scaling the next batch.

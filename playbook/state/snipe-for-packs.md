@@ -1,7 +1,7 @@
 ---
 type: state
 status: active
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # Snipe For Packs
@@ -13,6 +13,13 @@ updated: 2026-12-18
 - Code: `~/Desktop/Open-Ro/games/creature-heist` (commit `cdf435d` on `main`, published Private version `4`). Checks: `bash tools/verify.sh` + `tools/build_safe.py` (`swap == safe`).
 
 ## Status
+- **2026-12-19 `takeover-1219` (`ef7ce44`) — Cold-verified PASS, landing to `main` (NO place publish; Place `134477062755701` / Universe `10788778102` stays strictly Private):**
+  - Merged `run-1219b` polish (`dea7f4f`) + one-swipe TCG Pocket pack opening (`2d0b48c`), keeping `BuilderSansExtraBold`, XMAS chrome/snowman/glint clear of `!`, phone goal strip, `WorldLabelGuard`, `RarityPlaque`, live `RevealPreload`, `Audio` SoundGroups/ducking, and `UiConfig.Rip.slashes = 1`.
+  - **Defect A (hollow outlines + right-edge lane pack):** Proved live on Seat 2 that `SnipePacks.*.Glow` (`src/server/Verbs/snipe.luau:252`) and `RarePackGlow` (`src/client/VfxWorld.client.luau:304`) omitted `DepthMode` (default `AlwaysOnTop`). Set `Enum.HighlightDepthMode.Occluded`, hid `gateLabels()` in `WorldLabelGuard` when quiet, and hid `SnipePacks` parts/GUIs/Highlights during reveal in `PackStreamView`.
+  - **Defect B (`split_blank_frames == 0`):** Pre-warmed `PackArtPreload` + `PackStage:warmHalves` + 1-frame split overlap; `SUMMARY.json` measured `split_blank_frames_total = 0` across all 8/8 pulls (phone + desktop).
+  - **Defect C (card top clip):** `PackShow.rip.out = 0.22`, `bodyShift = 0.14`, deterministic `tests/packshow.spec.luau` proves worst projected card top `< 0.48 U` across all 5 show levels.
+  - **Defect D (BGM upload / mix safety):** Remastered `-19.9/-20.0 LUFS` uploads returned `403 PERMISSION_DENIED` on Group `346985076` (missing asset write scope for `G346985076`). Reverted `VillageConfig.luau` to `volume = 0.28` / `hubVolume = 0.22` (live `-14.4/-13.8 LUFS` IDs -> `-35.3/-38.0 LUFS` effective, never +6 dB hot); updated `tests/audio.spec.luau` + `docs/AUDIO.md`.
+  - **Verification (`@verifier` PASS):** `bash tools/verify.sh` `VERIFY_RC=0`, `safe_publish_gate.py` `GATE_RC=0` (198 scripts, 0 failed), `pool_health` 0/0, `swap_characters.py --get == safe`, `.rbxlx sha256 df40f4d267e447c5153ab5b11ff5711c1f663ed4266aba27c2a73ea7b23c8879`; fresh Seat 2 captures in `review/takeover-1219/` (8 contact sheets, 3 Rare-vs-Legendary pairs, 56 stills, HUD + single `JINGLE PEAKS` scope stills).
 - **2026-12-18 Private Playtest Build Published (`cdf435d`, Version `4`, SHA-256 `c69c22cef8a1d1280381c453e69378439857d37ae88acfe1566f71484321a2a7`):**
   - `game_run.py snipe-for-packs --publish` ran full `bash tools/verify.sh` (stylua, selene `0/0`, path hygiene, `luau-lsp clean`, all 56 specs x2 `licensed` + `safe` incl. `playtest_fixes` 51 checks), `swap_characters.py --get == safe`, `safe_publish_gate.py`, `pool_health.luau` (`0` failures, `0` warnings), Studio Seat 2 `studio_smoke.py` (`PASS`), rebuilt `build/creature-heist-safe.rbxlx` (191 compiled scripts, `0` failed, `0` IP card IDs), and published Version `4` to Place `134477062755701`.
   - `roblox_listing.py status 10788778102`: `[ ] open to players (now Private)`, 8/8 pre-public requirements `[x]`. Ads & public blast remain **PAUSED** awaiting owner live playtest.
@@ -22,7 +29,8 @@ updated: 2026-12-18
   - **Cold Verification (`opencode-go/muse-ember-1.1`):** Read-only audit across `Hud`, `GunScope`, `Verbs/snipe`, `Carry`, `Panels`, `Ui`, `Shrine`, `Plots`, `CastBuilder`, `CharacterSet`, and `panel_pass2/*/result.json` passed (`ocrun_6b2506b3_f47e2368`, `ocrun_6b25071e_ee807c87`; `opencode run` headless mode restricts shell/`external_directory`, so all runnable suites were executed directly in workspace shell). Note: `live_diff.py` returns 403 (`Scope not authorized`) on this universe.
 
 ## Next
-- Owner live playtest on Private Place `https://www.roblox.com/games/134477062755701/Snipe-For-Packs` (Version `4`, commit `cdf435d`). Hold `roblox_listing.py public`, TikTok clips, Discord launch blast, and Roblox ad unpause until Cayleb plays and signs off.
+- Wait for `sfp-lead` to finish landing `takeover-1219` (`ef7ce44`) onto `main`, then owner live playtest on Private Place `https://www.roblox.com/games/134477062755701/Snipe-For-Packs` (keep strictly Private — NO public switch until Cayleb approves). Hold `roblox_listing.py public`, TikTok clips, Discord launch blast, and Roblox ads (leftover credits saved for SFP launch targeting **All Players**, never Kids/Select).
+- Grant asset write scope for `G346985076` if uploading the remastered `-20 LUFS` BGM masters (`bgm_hub_lofi.ogg`, `bgm_xmas_lofi.ogg`); only raise volumes back to `0.57/0.42` after swapping live IDs.
 - Post-playtest queued work: address any playtest feedback, generate card art first -> `Motor6D` voxel rigs for new theme packs (Planet / Element / AI packs) once Cayleb shares fan-art style references.
 
 ## Run log
@@ -37,3 +45,4 @@ updated: 2026-12-18
 - 2026-12-18 version 10 (375978d): used not recorded; added to the playbook: nothing
 - 2026-12-18 version 11 (36c3910): used not recorded; added to the playbook: nothing
 - 2026-12-18 version 12 (56e52db): used not recorded; added to the playbook: nothing
+- 2026-12-19 takeover-1219 (`ef7ce44`, verified PASS, landing to `main`, no publish): used 03,26,51; added to the playbook: `Highlight.DepthMode.Occluded`, hide `SnipePacks`+gate labels during reveal, live `PackArtPreload`+`warmHalves`+1-frame overlap (`split_blank_frames == 0`), projected `< 0.48 U` bounds spec, revert BGM volumes on upload `403` (`G346985076`)
