@@ -29,7 +29,7 @@ use std::time::Duration;
 fn scratch(name: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base
         .join("m2-ui-kit-tests")
         .join(format!("{name}-{}", std::process::id()));

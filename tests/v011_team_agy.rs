@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 fn scratch_dir(name: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base
         .join("team-agy-tests")
         .join(format!("{name}-{}", std::process::id()));

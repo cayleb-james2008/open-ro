@@ -27,7 +27,7 @@ fn scratch_dir(label: &str) -> PathBuf {
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base
         .join("v150-swarm-tests")
         .join(format!("{label}-{}-{n}", std::process::id()));

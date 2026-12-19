@@ -21,7 +21,7 @@ const TARGET: [u32; 2] = [844, 390];
 fn scratch_dir() -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base.join("v152-readiness-tests").join(format!("{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch fixture dir");
     dir
