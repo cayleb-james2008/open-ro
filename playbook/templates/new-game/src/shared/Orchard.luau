@@ -1,8 +1,8 @@
 -- Pure game rules. No Roblox services, so Lune specs and the economy sim run this exact code.
 local Orchard = {}
 
-local function addTree(profile, kind)
-	table.insert(profile.trees, { kind = kind, growth = 0 })
+local function addTree(profile, kind, growth)
+	table.insert(profile.trees, { kind = kind, growth = growth or 0 })
 end
 
 function Orchard.newProfile(config)
@@ -127,6 +127,11 @@ local function wholeNumber(value, max)
 	return type(value) == "number" and value >= 0 and value <= max and value % 1 == 0
 end
 
+-- Growth runs from 0 to the tree's full grow time, like Orchard.grow caps it.
+local function validGrowth(value, spec)
+	return type(value) == "number" and value >= 0 and value <= spec.growSeconds
+end
+
 -- Returns a clean copy of saved data, or nil when it cannot be trusted.
 function Orchard.restore(saved, config)
 	if
@@ -156,10 +161,18 @@ function Orchard.restore(saved, config)
 		step = saved.step or 0,
 	}
 	for _, tree in saved.trees do
-		if type(tree) ~= "table" or not config.trees[tree.kind] then
+		local spec = type(tree) == "table" and config.trees[tree.kind]
+		if not spec then
 			return nil
 		end
-		addTree(profile, tree.kind)
+		-- Saves made before growth was kept do not have it.
+		local growth = tree.growth
+		if growth == nil then
+			growth = 0
+		elseif not validGrowth(growth, spec) then
+			return nil
+		end
+		addTree(profile, tree.kind, growth)
 	end
 	return profile
 end
