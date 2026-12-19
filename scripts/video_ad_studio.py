@@ -44,6 +44,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy.signal import butter, sosfilt
+from ad_safe_zones import overlay_safe_report, write_zone_sheets
 
 W, H = 1080, 1920
 BAND_Y, BAND_H = 340, 1240
@@ -484,11 +485,20 @@ def build_plan_from_cuts(
         else:
             dur = float(item["dur"])
         kw: dict[str, Any] = {}
-        for opt in ("shake", "punch", "hold"):
+        for opt in ("shake", "punch", "hold", "layout"):
             if opt in item:
                 kw[opt] = item[opt]
         if "fx" in item:
             kw["fx"] = tuple(tuple(tuple(x) if isinstance(x, list) else x for x in fx) for fx in item["fx"])
+        if "crop" in item:
+            c = item["crop"]
+            kw["crop"] = (int(c[0]), int(c[1]), int(c[2]), int(c[3]))
+        if "zoom" in item:
+            z = item["zoom"]
+            kw["zoom"] = (float(z[0]), float(z[1]))
+        if "focus" in item:
+            f = item["focus"]
+            kw["focus"] = (float(f[0]), float(f[1]))
         plan.add(item["name"], src, t0, dur, speed=float(item.get("speed", 1.0)), **kw)
     return plan
 
@@ -596,6 +606,7 @@ class Overlay:
     pop: float = 0.0
     fade: float = 0.0
     arr: np.ndarray | None = field(default=None, repr=False)
+    name: str = ""
 
     def prep(self) -> None:
         self.arr = np.asarray(self.img.convert("RGBA"), dtype=np.float32)
@@ -1446,25 +1457,32 @@ def build_story_overlays(
         fnt = cap_fonts.get(cs)
         if fnt is None:
             fnt = cap_fonts[cs] = load_font(fonts_cfg.get("arial"), cs)
-        overlays.append(centered_overlay([(txt, colors[i])], fnt, 540, cy, start, end))
+        cap_ov = centered_overlay([(txt, colors[i])], fnt, 540, cy, start, end, max_w=780)
+        cap_ov.name = f"caption:{txt}"
+        overlays.append(cap_ov)
     speech_end = float(words[-1]["end"]) if words else 0.0
     total = float(story_data.get("total", speech_end + 1.5))
     if not hide_end_title:
-        overlays.append(centered_overlay([(title, WHITE)], load_font(fonts_cfg.get("arial"), 104), 540, 1366, speech_end + 0.08, total + 1.0, pop=0.18))
+        title_ov = centered_overlay(
+            [(title, WHITE)], load_font(fonts_cfg.get("arial"), 104), 540, 1100,
+            speech_end + 0.08, total + 1.0, max_w=740,
+        )
+        title_ov.name = "end_title"
+        overlays.append(title_ov)
         if update_tag:
-            overlays.append(
-                centered_overlay(
-                    [(update_tag, STORY_YELLOW)],
-                    load_font(fonts_cfg.get("arial"), 78),
-                    540,
-                    1478,
-                    speech_end + 0.22,
-                    total + 1.0,
-                    pop=0.18,
-                    emoji=update_emoji or None,
-                    emoji_font_path=fonts_cfg.get("emoji"),
-                )
+            tag_ov = centered_overlay(
+                [(update_tag, STORY_YELLOW)],
+                load_font(fonts_cfg.get("arial"), 78),
+                540,
+                1310,
+                speech_end + 0.22,
+                total + 1.0,
+                max_w=740,
+                emoji=update_emoji or None,
+                emoji_font_path=fonts_cfg.get("emoji"),
             )
+            tag_ov.name = "update_tag"
+            overlays.append(tag_ov)
     return overlays
 
 
@@ -1564,6 +1582,69 @@ def write_contact_sheets(
     return manifest
 
 
+def build_outro_overlays(
+    outro_cfg: dict[str, Any],
+    story_end: float,
+    total_out: float,
+    base_dir: Path,
+    fonts_cfg: dict[str, str],
+) -> list[Overlay]:
+    """End-card overlays placed inside TikTok's safe region (y 160..1450, x<940 below y=620)."""
+    overlays: list[Overlay] = []
+    t_ov0 = story_end + 0.10
+    t_ov1 = total_out + 0.5
+    logo_p = _resolve_path(base_dir, outro_cfg.get("logo_png"))
+    if logo_p and logo_p.is_file():
+        lg = Image.open(logo_p).convert("RGBA").resize((744, 212), Image.LANCZOS)
+        pad = 24
+        can = Image.new("RGBA", (lg.width + pad * 2, lg.height + pad * 2), (0, 0, 0, 0))
+        alpha_m = lg.getchannel("A")
+        sh = Image.new("RGBA", can.size, (0, 0, 0, 0))
+        sh_solid = Image.new("RGBA", lg.size, (0, 0, 0, 170))
+        sh.paste(sh_solid, (pad + 4, pad + 8), alpha_m)
+        sh = sh.filter(ImageFilter.GaussianBlur(10))
+        sh.alpha_composite(lg, (pad, pad))
+        overlays.append(Overlay(t_ov0, t_ov1, sh, int(540 - sh.width / 2), int(332 - sh.height / 2), pop=0.0, name="outro:logo"))
+    badge_sub = str(outro_cfg.get("badge_sub") or "")
+    if badge_sub:
+        badge_ov = centered_overlay(
+            [(badge_sub, WHITE)],
+            load_font(fonts_cfg.get("montserrat"), 44, 800),
+            540, 1205, t_ov0, t_ov1, max_w=780, stroke=6, pop=0.0,
+        )
+        badge_ov.name = "outro:badge_sub"
+        overlays.append(badge_ov)
+    code_text = str(outro_cfg.get("code_text") or "")
+    if code_text:
+        code_size = 72
+        t_img = t_base = t_w = None
+        while code_size > 40:
+            code_fnt = load_font(fonts_cfg.get("anton"), code_size)
+            t_img, t_base, t_w = text_layer([(code_text, (255, 216, 77))], code_fnt, stroke=8, stroke_fill=(0, 0, 0))
+            if t_img.width + 88 <= 720:
+                break
+            code_size -= 4
+        assert t_img is not None
+        pw = max(600, min(720, t_img.width + 88))
+        ph = 128
+        pad = 20
+        pill = Image.new("RGBA", (pw + pad * 2, ph + pad * 2), (0, 0, 0, 0))
+        sh = Image.new("RGBA", pill.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([pad + 3, pad + 8, pad + pw + 3, pad + ph + 8], radius=32, fill=(0, 0, 0, 165))
+        sh = sh.filter(ImageFilter.GaussianBlur(9))
+        pill.alpha_composite(sh)
+        ImageDraw.Draw(pill).rounded_rectangle(
+            [pad, pad, pad + pw, pad + ph],
+            radius=32,
+            fill=(15, 23, 42, 244),
+            outline=(255, 216, 77, 255),
+            width=4,
+        )
+        pill.alpha_composite(t_img, (int(pill.width / 2 - t_img.width / 2), int(pill.height / 2 - t_img.height / 2) - 2))
+        overlays.append(Overlay(t_ov0, t_ov1, pill, int(540 - pill.width / 2), int(1345 - pill.height / 2), pop=0.0, name="outro:code_pill"))
+    return overlays
+
+
 def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) -> dict[str, Any]:
     base_dir = Path(cfg["_base_dir"])
     jobs = cfg.get("jobs", {})
@@ -1598,7 +1679,8 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
         cue_windows[cname] = max(0.1, nxt - ts - 0.06)
     crop = tuple(story_cfg["crop"]) if story_cfg.get("crop") else None
     dim_cues = set(story_cfg.get("dim_cues") or [])
-    segs: list[Seg] = []
+    shot_cues = [str(sh["cue"]) for sh in story_data["shots"]]
+    shot_segs: list[Seg] = []
     for shot in story_data["shots"]:
         cue = shot["cue"]
         if cue not in marked:
@@ -1607,7 +1689,42 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
         rec_dur = cue_windows.get(cue, shot_dur)
         speed = 1.0 if shot_dur <= rec_dur else max(0.45, (rec_dur - 0.04) / shot_dur)
         fx = (("dim", 0.82),) if cue in dim_cues else ()
-        segs.append(Seg(str(src), marked[cue] + 0.03, shot_dur, speed=speed, crop=crop, zoom=(1.0, 1.035), focus=(0.5, 0.45), fx=fx))
+        shot_segs.append(Seg(str(src), marked[cue] + 0.03, shot_dur, speed=speed, crop=crop, zoom=(1.0, 1.035), focus=(0.5, 0.45), fx=fx))
+
+    outro_cfg = story_cfg.get("outro_gameplay")
+    osrc: dict[str, Path] | None = None
+    oanc: dict[str, dict[str, float]] | None = None
+    if isinstance(outro_cfg, dict) and outro_cfg.get("clips"):
+        osrc, oanc = _clip_sources_and_anchors(cfg, outro_cfg["clips"])
+
+    # Full-screen real in-game pull reveal inserted at the story's card-flip climax.
+    repl_start: dict[int, tuple[int, dict[str, Any], float, float]] = {}
+    covered: set[int] = set()
+    for ins in story_cfg.get("gameplay_inserts") or []:
+        cues = set(ins.get("cues") or [])
+        idxs = [i for i, c in enumerate(shot_cues) if c in cues]
+        if not idxs or idxs != list(range(idxs[0], idxs[-1] + 1)):
+            raise ValueError(f"story {sid}: gameplay insert cues {sorted(cues)} must map to contiguous shots")
+        if osrc is None or ins.get("clip") not in osrc:
+            raise ValueError(f"story {sid}: gameplay insert clip {ins.get('clip')!r} not in outro clips")
+        total_dur = sum(shot_segs[i].dur for i in idxs)
+        start_at = sum(s.dur for s in shot_segs[: idxs[0]])
+        repl_start[idxs[0]] = (idxs[-1], dict(ins), total_dur, start_at)
+        covered.update(range(idxs[0], idxs[-1] + 1))
+    segs: list[Seg] = []
+    for i, sseg in enumerate(shot_segs):
+        if i in repl_start:
+            _last, ins, total_dur, _start_at = repl_start[i]
+            icrop = tuple(int(x) for x in ins["crop"]) if ins.get("crop") else None
+            izoom = tuple(float(x) for x in ins.get("zoom", (1.0, 1.0)))
+            ifocus = tuple(float(x) for x in ins.get("focus", (0.5, 0.5)))
+            ifx = tuple(tuple(tuple(x) if isinstance(x, list) else x for x in fx) for fx in (ins.get("fx") or []))
+            segs.append(Seg(
+                str(osrc[ins["clip"]]), float(ins.get("t0", 0.0)), total_dur,
+                speed=float(ins.get("speed", 1.0)), crop=icrop, zoom=izoom, focus=ifocus, fx=ifx, layout="full",
+            ))
+        elif i not in covered:
+            segs.append(sseg)
 
     fonts_cfg = cfg.get("fonts", {})
     overlays = build_story_overlays(
@@ -1619,20 +1736,25 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
     by_cue = {s["cue"]: s for s in story_data["shots"]}
     events = []
     for cue, off, kind in story_data.get("sfx", []):
-        s = by_cue[cue]
+        s = by_cue.get(cue)
+        if not s:
+            continue
         events.append((float(s["at"]) + float(off) if off >= 0 else float(s["at"]) + float(s["dur"]) + float(off), str(kind)))
+    for _first, (_last, ins, _total_dur, start_at) in sorted(repl_start.items()):
+        for off, kind in ins.get("sfx") or []:
+            events.append((start_at + float(off), str(kind)))
 
     story_end = sum(s.dur for s in segs)
     band_y_out = BAND_Y
     band_h_out = BAND_H
-    outro_cfg = story_cfg.get("outro_gameplay")
     if isinstance(outro_cfg, dict) and outro_cfg.get("cuts"):
         band_y_out = int(outro_cfg.get("band_y", 360))
         band_h_out = int(outro_cfg.get("band_h", 1180))
-        osrc, oanc = _clip_sources_and_anchors(cfg, outro_cfg["clips"])
+        assert osrc is not None and oanc is not None
         oplan = build_plan_from_cuts(outro_cfg["cuts"], osrc, oanc)
+        outro_layout = str(outro_cfg.get("layout") or "band")
         for oseg in oplan.segs():
-            oseg.layout = "band"
+            oseg.layout = oseg.layout or outro_layout
             segs.append(oseg)
         events.append((story_end, "slam"))
         for oc_name, oc_off, oc_kind in (
@@ -1645,54 +1767,20 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
             if oc_name in oplan.start:
                 events.append((story_end + oplan.at(oc_name, oc_off), oc_kind))
         total_out = story_end + oplan.total
-        t_ov0 = story_end + 0.10
-        t_ov1 = total_out + 0.5
-        logo_p = _resolve_path(base_dir, outro_cfg.get("logo_png"))
-        if logo_p and logo_p.is_file():
-            lg = Image.open(logo_p).convert("RGBA").resize((920, 262), Image.LANCZOS)
-            pad = 24
-            can = Image.new("RGBA", (lg.width + pad * 2, lg.height + pad * 2), (0, 0, 0, 0))
-            alpha_m = lg.getchannel("A")
-            sh = Image.new("RGBA", can.size, (0, 0, 0, 0))
-            sh_solid = Image.new("RGBA", lg.size, (0, 0, 0, 170))
-            sh.paste(sh_solid, (pad + 4, pad + 8), alpha_m)
-            sh = sh.filter(ImageFilter.GaussianBlur(10))
-            sh.alpha_composite(lg, (pad, pad))
-            overlays.append(Overlay(t_ov0, t_ov1, sh, int(540 - sh.width / 2), int(200 - sh.height / 2), pop=0.20))
-        badge_sub = str(outro_cfg.get("badge_sub") or "")
-        if badge_sub:
-            overlays.append(
-                centered_overlay(
-                    [(badge_sub, WHITE)],
-                    load_font(fonts_cfg.get("montserrat"), 44, 800),
-                    540, 1625, t_ov0, t_ov1, max_w=960, stroke=6, pop=0.18,
-                )
-            )
-        code_text = str(outro_cfg.get("code_text") or "")
-        if code_text:
-            code_fnt = load_font(fonts_cfg.get("anton"), 82)
-            t_img, t_base, t_w = text_layer([(code_text, (255, 216, 77))], code_fnt, stroke=8, stroke_fill=(0, 0, 0))
-            pw = max(620, min(980, t_img.width + 88))
-            ph = 128
-            pad = 20
-            pill = Image.new("RGBA", (pw + pad * 2, ph + pad * 2), (0, 0, 0, 0))
-            sh = Image.new("RGBA", pill.size, (0, 0, 0, 0))
-            ImageDraw.Draw(sh).rounded_rectangle([pad + 3, pad + 8, pad + pw + 3, pad + ph + 8], radius=32, fill=(0, 0, 0, 165))
-            sh = sh.filter(ImageFilter.GaussianBlur(9))
-            pill.alpha_composite(sh)
-            ImageDraw.Draw(pill).rounded_rectangle(
-                [pad, pad, pad + pw, pad + ph],
-                radius=32,
-                fill=(15, 23, 42, 244),
-                outline=(255, 216, 77, 255),
-                width=4,
-            )
-            pill.alpha_composite(t_img, (int(pill.width / 2 - t_img.width / 2), int(pill.height / 2 - t_img.height / 2) - 2))
-            overlays.append(Overlay(t_ov0, t_ov1, pill, int(540 - pill.width / 2), int(1745 - pill.height / 2), pop=0.20))
+        overlays.extend(build_outro_overlays(outro_cfg, story_end, total_out, base_dir, fonts_cfg))
 
+    overlay_report = overlay_safe_report(overlays, video=str(out))
+    if overlay_report["violations"]:
+        raise ValueError(
+            f"story {sid}: {len(overlay_report['violations'])} overlay(s) violate TikTok UI zones: "
+            + "; ".join(f"{v['name']} {v['rect']} {[z['zone'] for z in v['zones']]}" for v in overlay_report["violations"][:6])
+        )
     total = sum(s.dur for s in segs)
     work_dir = _resolve_path(base_dir, cfg.get("work_dir", "build"))
     assert work_dir is not None
+    zones_root = work_dir / "zones"
+    zones_root.mkdir(parents=True, exist_ok=True)
+    (zones_root / f"{sid}_overlays.json").write_text(json.dumps(overlay_report, indent=2) + chr(10), encoding="utf-8")
     mix_wav = work_dir / "audio" / f"{sid}_mix.wav"
     bed = (
         load_bed_wav(_resolve_path(base_dir, story_cfg["bed_wav"]), total + 1.0)
@@ -1711,12 +1799,20 @@ def run_story(cfg: dict[str, Any], story_cfg: dict[str, Any], *, fps: int = 60) 
     )
     render_timeline(segs, overlays, out, fps=fps, layout="full", audio=mix_wav, band_y=band_y_out, band_h=band_h_out)
     sheets = write_contact_sheets(out, work_dir / "framecheck" / sid)
+    zone_manifest = write_zone_sheets(out, zones_root / sid, step=0.5, overlay_report=overlay_report)
     return {
         "id": sid,
         "format": "story",
         "out": str(out),
         "seconds": round(total, 2),
         "framecheck": {"studio_findings": 0, "ticks": frame_doc.get("ticks"), "sheets": str(work_dir / "framecheck" / sid), "sheet_count": len(sheets["sheets"])},
+        "zones": {
+            "overlay_proof": str(zones_root / f"{sid}_overlays.json"),
+            "dir": str(zones_root / sid),
+            "sheets": len(zone_manifest["sheets"]),
+            "overlays": overlay_report["overlay_count"],
+            "violations": 0,
+        },
     }
 
 
