@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # UI taste and layout presets
@@ -66,6 +66,15 @@ Every Open-Ro game inherits **Anime Reborn's UI principles** (`../references/ui-
      3. **Leading-Edge Progress Flare (`Kit.progressEdgeFlare`):** bright right-tip flare anchored inside bar fill that pulses when progress climbs.
      4. **Arrival Pop Arc (`Kit.arrivalPop`):** pooled/capped (`<= 12`) flying icon/spark arcing from source into its stat icon, firing `Kit.valuePop` on exact arrival.
      5. **Card Hover Tilt & Rarity Foil Glint (`Kit.cardHoverFoil`):** subtle `1.04x` lift + `2°` tilt + rarity-scaled diagonal sheen sweep (`Rare` silver, `Epic` violet, `Mythic`/`Legendary` gold, `Secret`/`Celestial` prismatic).
+
+## 50-Item AI UI/UX Slop Anti-Patterns Gate
+
+owner(2026-12-20): "AI UI/UX slop — anti-patterns & solutions" — standing pass/fail visual and UX gate across every Open-Ro game. Full verbatim canon: `~/Work/vault/references/2026-12-20-ai-ui-ux-slop-50-antipatterns.md`. Any screen violating items below fails cold review (`44-taste-gate.md`, `roblox-art-director/references/rubric.md`).
+
+- **#1–10 Visual design (`owner(2026-12-20)`):** Ban purple-neon-everything, excessive glassmorphism, gradient addiction, nested rounded-rectangle cards, glowing-outline overload, fake futuristic microtext, icon soup/emojis, competing everything-loud hierarchy, typography chaos, and cookie-cutter three-column dashboard layouts. Use a restrained neutral + primary accent, solid intentional layering, varied silhouettes, state-only glows, purposeful UI copy, one icon language, clear hierarchy, deliberate type scale, and task-shaped layouts.
+- **#11–25 Game-specific (`owner(2026-12-20)`):** Ban generic mobile-app UI, identical or random rarity cards/colors, fake 3D previews, generic inventory grids, overcomplicated currency stacks, every-button-says-CLAIM labels, giant popups, endless quest checklists, fake progress bars, static feedback, random particles, inconsistent transitions, unclear selected states, and view-obscuring rarity effects. Anchor UI in the game world, keep consistent rarity language, use real 3D/rendered previews, action-specific labels, accurate progress, and unmistakable selection.
+- **#26–40 Interaction & UX (`owner(2026-12-20)`):** Require hover/pressed/disabled states, consequential-only confirmations, predictable navigation, progressive disclosure, comfortable PC/mobile tap targets, unobstructed gameplay/camera safe zones, loading/empty states, clear reward previews, responsive restrained motion, touch-first mobile layouts, coherent sound language, and actionable error messages.
+- **#41–50 AI asset mistakes (`owner(2026-12-20)`):** Ban AI-looking gradients/textures, mixed illustration styles, random symbols, baked unreadable text (render all text via UI components), inconsistent character proportions, tiny-size over-detail, fake shadows, stretched assets, silhouette-killing noise, and cross-menu art-direction drift.
 
 ## Hard rules (numbers first)
 1. **Top bar: read it at runtime, never hard-code 36 or 58.** The reserved strip grew from 36 px to about 58 px and varies by device. Interactive UI gets a ScreenGui with `ScreenInsets = CoreUISafeInsets`; background art gets its own `ScreenInsets = None` ScreenGui; buttons that sit beside the top bar go in a `TopbarSafeInsets` ScreenGui and flex with it. `GuiService.TopbarInset` / `GetGuiInset()` is the live value. A hard-coded 36/58 is a bug even when it looks fine in Studio.

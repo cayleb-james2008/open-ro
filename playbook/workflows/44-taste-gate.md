@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 # Taste check: art bible and second reviewer
 
@@ -33,10 +33,11 @@ cp docs/ART_BIBLE.md docs/art/yes/* docs/art/no/* $d/
 cp <your capture> $d/cand-1.png
 cp docs/art/no/<one picture> $d/cand-2.png      # decoy: vary which number it gets
 cd $d && timeout 600 opencode run --standalone --archived --agent taste -m claude-agent/sonnet \
-  $(ls *.md *.png *.jpg *.jpeg 2>/dev/null | sed 's/^/-f /') -- "You did not make these. yes-* show what the owner wants, no-* what he rejects, ART_BIBLE.md says why. For each cand-* file answer one line: PASS or FAIL, the nearest yes or no picture, the bible rule it breaks, and the one change that helps most. FAIL anything a player would rank below the yes pictures. Do not praise." </dev/null
+  $(ls *.md *.png *.jpg *.jpeg 2>/dev/null | sed 's/^/-f /') -- "You did not make these. yes-* show what the owner wants, no-* what he rejects, ART_BIBLE.md says why. Also check every cand-* screen against the owner's 50-item AI UI/UX slop gate (~/Work/vault/references/2026-12-20-ai-ui-ux-slop-50-antipatterns.md and playbook/workflows/13-ui-taste-and-presets.md): reject any violation of #1-10 Visual design, #11-25 Game-specific, #26-40 Interaction & UX, or #41-50 AI asset mistakes. For each cand-* file answer one line: PASS or FAIL, the nearest yes or no picture, the bible rule or slop-50 item # it breaks, and the one change that helps most. FAIL anything a player would rank below the yes pictures or that hits a slop-50 anti-pattern. Do not praise." </dev/null
 ```
 In a harness without `opencode`, give the same files and prompt to a fresh session that has not seen your work.
 
+- **50-item AI UI/UX slop rejection (`owner(2026-12-20): "AI UI/UX slop — anti-patterns & solutions"`):** The cold second reviewer must explicitly reject any screen violating the 50-item checklist in `~/Work/vault/references/2026-12-20-ai-ui-ux-slop-50-antipatterns.md` (summarized in [13-ui-taste-and-presets.md](13-ui-taste-and-presets.md)), naming the exact failing item number(s) from `#1–10`, `#11–25`, `#26–40`, or `#41–50`.
 - **The decoy must FAIL.** If it passes, the review is void: improve the bible's no pictures and run again.
 - A FAIL is not shown to him as done. Fix the named thing and re-run; after 3 tries change the method.
 - Save the reply to the game's `verify/taste/<date>-<thing>.md` and put your capture beside the yes picture when you show him.
