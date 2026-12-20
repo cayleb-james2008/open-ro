@@ -215,7 +215,8 @@ fn forge_cli_enforces_real_ip_references_and_no_baked_ui_in_code() {
 /// generated project had one ScreenGui, no kits, and asset_count 0.
 #[test]
 fn generated_lesson_sample_project_carries_ui_and_animation_lessons() {
-    let dir = PathBuf::from("/home/cayleb/Work/scratch/cardgame-handoff/openro-v241-test")
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("openro-v241-test")
         .join(format!("sample-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let summary = openro_rs::lesson_sample::build(&dir)

@@ -1323,3 +1323,28 @@ fn craft_anything_playwright_cdp_and_rea_presets_install_test_and_invoke() {
         assert_eq!(pw_custom["adapter"]["capability"], "custom");
     }
 }
+
+#[test]
+fn rejects_higgsfield_via_adapter_id_before_style_lock() {
+    let dir = scratch("reject-adapter-id");
+    let (port, _data, proj, _shared) = boot_server(&dir);
+    std::fs::create_dir_all(proj.join("art/references")).unwrap();
+    std::fs::write(proj.join("art/references/knight.png"), minimal_png()).unwrap();
+    let (st, res) = http_req(
+        port,
+        "POST",
+        "/api/art/generate",
+        None,
+        Some(&json!({
+            "adapter_id": "higgsfield",
+            "prompt": "card art",
+            "reference_images": ["art/references/knight.png"]
+        })),
+    );
+    assert_eq!(st, 400, "{res}");
+    assert!(res.to_string().contains("prohibited"), "{res}");
+    assert!(
+        !proj.join(".openro/style_lock.json").exists(),
+        "prohibited adapter_id must fail before writing style_lock.json"
+    );
+}
