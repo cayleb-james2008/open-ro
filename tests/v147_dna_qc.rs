@@ -19,7 +19,7 @@ const PARITY_SHA256: &str = "2306b3d06c587c865e2e38a54b518b30b938026e58c9501d3ab
 fn scratch(label: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base.join("v147-dna-qc-tests").join(label);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

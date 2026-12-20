@@ -21,7 +21,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 fn scratch(label: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base
         .join("v139-tests")
         .join(format!("{label}-{}", std::process::id()));

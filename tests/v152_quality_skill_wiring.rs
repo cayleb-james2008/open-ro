@@ -69,7 +69,7 @@ fn teamwork_wires_forge_autoproduce_sheet_from_art_and_sheet_validate() {
         );
     }
 
-    let proj = PathBuf::from(env!("CARGO_TARGET_DIR"))
+    let proj = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("v153-forge-tool-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&proj);
     std::fs::create_dir_all(&proj).unwrap();

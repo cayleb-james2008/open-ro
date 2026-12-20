@@ -32,7 +32,7 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 fn scratch(label: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base.join("v138-tests").join(format!(
         "openro_v138_{label}_{}_{}",
         std::process::id(),

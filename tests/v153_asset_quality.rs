@@ -10,7 +10,7 @@ fn polish_script_cleans_bowtie_fin_debris_and_repairs_small_holes() {
     if !blender.is_file() {
         return;
     }
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_DIR"))
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("v153-polish-bowtie-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

@@ -19,7 +19,7 @@ fn scratch(label: &str) -> PathBuf {
     let n = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base
         .join("fullbleed-card-packer-tests")
         .join(format!("{label}-{}-{n}", std::process::id()));

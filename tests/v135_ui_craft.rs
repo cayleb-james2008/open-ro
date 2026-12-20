@@ -44,7 +44,7 @@ const RESULT_KEYS: [&str; 10] = [
 fn scratch(name: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("target"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
     let dir = base
         .join("v135-ui-craft-tests")
         .join(format!("{name}-{}", std::process::id()));

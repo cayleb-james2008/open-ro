@@ -37,7 +37,7 @@ fn deep_skill_md_is_discovered_via_public_search_api() {
             .unwrap()
             .as_nanos()
     );
-    let base = PathBuf::from(env!("CARGO_TARGET_DIR")).join(unique);
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(unique);
     let packs = base.join("packs");
 
     // Four real directory levels below the packs root: group/cat/pack/skilldepth-deep-fixture.

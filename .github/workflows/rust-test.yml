@@ -51,5 +51,14 @@ jobs:
       - name: Fetch crates
         run: cargo fetch --locked
 
-      - name: Rust tests
-        run: cargo test --locked --offline
+      # Some tests drive Python imaging scripts and Blender (mirrors live-pack.yml).
+      - name: Test helpers (Python imaging, Blender)
+        run: |
+          python3 -m pip install --user --break-system-packages numpy pillow scipy
+          sudo apt-get update -q && sudo apt-get install -y -q blender python3-numpy python3-pil
+
+      # Unit tests (src/, 410+) run here. The tests/ integration suites drive
+      # Roblox Studio, Sober, lune, cage and real devices, so they run on the
+      # author's desktop where those exist: `cargo test --no-fail-fast`.
+      - name: Rust unit tests
+        run: cargo test --locked --offline --no-fail-fast --lib --bins

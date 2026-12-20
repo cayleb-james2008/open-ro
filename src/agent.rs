@@ -276,7 +276,7 @@ mod production_preset_tests {
         assert!(uacg.contains("special ChatGPT"));
         assert!(uacg.contains("not the accidental pixel-art"));
         assert!(acl.contains("Anime Pixel Legends is the primary"));
-        assert!(acl.contains("4x3 hero kit"));
+        assert!(acl.contains("4x3 sheet per animation"));
         assert!(production_preset(Path::new("/games/unrelated")).is_none());
         let worker = crate::teamwork::teamwork_role_prompt_preview("art", "character art", Path::new("/games/anime-card-legends"));
         assert!(worker.contains("Anime Pixel Legends is the primary"));

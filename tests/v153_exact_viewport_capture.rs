@@ -285,7 +285,7 @@ while True:
     }
 
     fn scratch(tag: &str) -> PathBuf {
-        let base = std::env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("target"));
+        let base = std::env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
         let dir = base.join("v153-viewport-tests").join(format!("{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("scratch dir");
         dir
