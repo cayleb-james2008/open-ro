@@ -170,7 +170,11 @@ def wait_for_resource_headroom(
 
 
 def clone_seat_from_seat2(seat_num: int, vinegar_data: Path, root: Path) -> Path:
-    """Clone seat2/vinegar into seat{seat_num}/vinegar using Btrfs CoW reflinks while seat2 is idle."""
+    """Clone seat2/vinegar into seat{seat_num}/vinegar using Btrfs CoW reflinks while seat2 is idle.
+
+    WARNING: the cloned prefix initially shares seat2's OAuth2 refresh token. Sign the new seat into a
+    separate Roblox account before launching both seats (reusing a rotated refresh token revokes the family).
+    """
     if isinstance(seat_num, bool) or not isinstance(seat_num, int) or seat_num < 3:
         raise ValueError(f"seat_num must be an integer >= 3 (got {seat_num!r})")
     src = vinegar_data / "seat2" / "vinegar"

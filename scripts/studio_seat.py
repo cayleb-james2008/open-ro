@@ -620,6 +620,8 @@ def main():
         except (ValueError, FileNotFoundError, FileExistsError, RuntimeError, subprocess.CalledProcessError) as exc:
             sys.exit(f"studio_seat: --init-seat {args.init_seat} failed: {exc}")
         print(f"studio_seat: initialized seat {args.init_seat} at {dst}")
+        print(f"studio_seat: WARNING — sign seat {args.init_seat} into a distinct Roblox account before launching "
+              "(cloned OAuth2 refresh tokens revoke the shared token family).", file=sys.stderr)
         return 0
     if args.seat < 1:
         ap.error("--seat must be >= 1")
