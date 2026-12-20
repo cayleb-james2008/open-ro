@@ -87,7 +87,7 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
     for (slug, marker) in [
         ("roblox-craft-bar", "card grids"),
         ("polished-hud", "844x390"),
-        ("hero-forge-quality", "eyes with iris/pupil/catchlight"),
+        ("hero-forge-quality", "eyes with pupils and highlights"),
         ("trending-simulator-systems", "DataStoreService:UpdateAsync"),
         ("aaa-roblox-workflows", "CrowdNavService"),
     ] {

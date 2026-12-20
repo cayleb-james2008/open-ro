@@ -5581,6 +5581,9 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                         return bad("art_generate cannot write into gitignored art/references/.");
                     }
                 }
+                if crate::assets::is_prohibited_art_provider(body) {
+                    return bad("Higgsfield / Soul Cinema is prohibited. Use ChatGPT (shared browser), Gemini, or OpenAI.");
+                }
                 let mut guarded = body.clone();
                 let resolved_out = crate::assets::default_out_path_for_test(&guarded);
                 let resolved_kind = guarded

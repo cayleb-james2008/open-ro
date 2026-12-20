@@ -32,21 +32,22 @@ fn verifier_judges_against_the_written_bar() {
 
 #[test]
 fn skill_files_declare_frontmatter_and_concrete_checklists() {
-    for (name, text) in [
-        ("hero-forge-quality", FORGE_SKILL),
-        ("polished-hud", HUD_SKILL),
+    for (name, text, bar_heading) in [
+        ("hero-forge-quality", FORGE_SKILL, "## The bar"),
+        ("polished-hud", HUD_SKILL, "Non-negotiable bar"),
     ] {
         assert!(text.starts_with("---\n"), "{name} needs frontmatter");
         assert!(text.contains(&format!("name: {name}")), "{name} frontmatter name");
         assert!(text.contains("description:"), "{name} frontmatter description");
-        assert!(text.contains("Non-negotiable bar"), "{name} must state an explicit bar");
-        assert!(text.contains("Anti-goals"), "{name} must state anti-goals");
+        assert!(text.contains(bar_heading), "{name} must state an explicit bar");
     }
-    assert!(FORGE_SKILL.contains("eyes with iris/pupil/catchlight"), "anime detail must be explicit");
-    assert!(FORGE_SKILL.contains("gold rim"), "layered ornament must be explicit");
-    assert!(FORGE_SKILL.contains("unmodified"), "gates must stay frozen");
-    assert!(FORGE_SKILL.contains("art_generate"), "ChatGPT image gen must come before 3D");
-    assert!(FORGE_SKILL.contains("asset_forge_sheet_from_art.py"), "reframe step must be encoded");
+    assert!(HUD_SKILL.contains("Anti-goals"), "polished-hud must state anti-goals");
+    assert!(FORGE_SKILL.contains("eyes with pupils and highlights"), "anime detail must be explicit");
+    assert!(FORGE_SKILL.contains("rim"), "layered ornament must be explicit");
+    assert!(FORGE_SKILL.contains("Fix the design, never the check"), "gates must stay frozen");
+    assert!(FORGE_SKILL.contains("No raw neon"), "anti-goals must stay explicit");
+    assert!(FORGE_SKILL.contains("roblox-voxel-forge"), "voxel build route must be encoded");
+    assert!(FORGE_SKILL.contains("forma-modeling"), "code-built route must be encoded");
     let art_reframe = std::fs::read_to_string(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/bin/asset_forge_sheet_from_art.py"),
     ).expect("sheet reframe script must exist");

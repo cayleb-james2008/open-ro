@@ -143,8 +143,16 @@ fn real_provider_bases_model_and_effort_are_wired() {
     for provider in [ZEN_PROVIDER_ID, GO_PROVIDER_ID] {
         let client = client_from_auth_text(provider, Effort::High, &fake_auth(provider)).unwrap();
         assert_eq!(client.base_url(), base_url_for_provider(provider).unwrap());
-        assert_eq!(client.model_id(), TARGET_MODEL_ID);
-        assert_eq!(client.model_id(), "hy4-flash-free");
+        // OpenCode Go uses `hy4-flash` (Zen serves `hy4-flash-free`; see PR #202).
+        let expected_model = if provider == GO_PROVIDER_ID {
+            "hy4-flash"
+        } else {
+            TARGET_MODEL_ID
+        };
+        assert_eq!(client.model_id(), expected_model);
+        if provider == ZEN_PROVIDER_ID {
+            assert_eq!(client.model_id(), "hy4-flash-free");
+        }
         assert_eq!(client.effort(), Some("high"));
         assert!(client.has_api_key());
         let dbg = format!("{client:?}");

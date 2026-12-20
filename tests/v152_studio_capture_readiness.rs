@@ -330,7 +330,12 @@ fn bounded_readiness_poll_is_deterministic() {
     });
     let path = scratch_dir().join("readiness-evidence.json");
     std::fs::write(&path, evidence.to_string()).expect("write in-memory verdict summary");
-    assert!(!path.to_string_lossy().contains("/tmp"));
+    // CARGO_TARGET_TMPDIR lives under `<repo>/target/tmp`, so check the path prefix, not substring.
+    assert!(
+        !path.starts_with("/tmp") && !path.to_string_lossy().starts_with("/private/tmp"),
+        "scratch dir must not live in system /tmp: {}",
+        path.display()
+    );
 }
 
 #[test]

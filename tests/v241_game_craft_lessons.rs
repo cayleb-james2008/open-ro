@@ -21,11 +21,11 @@ fn four_quality_skills_encode_the_game_lessons() {
             vec![
                 "--ref-image",
                 "--camera-angle",
-                "new in-game name and title",
+                "Follow the target game's naming decisions",
                 "12-frame",
                 "24 FPS",
                 "--keep-tab",
-                "Real Anime IP by Default",
+                "Reference likeness and project naming",
             ],
         ),
         (
@@ -185,13 +185,13 @@ fn forge_cli_enforces_real_ip_references_and_no_baked_ui_in_code() {
     for marker in [
         "REAL_IP_ANCHORS",
         "validate_real_ip",
-        "REAL_IP_RENAME_CLAUSE",
+        "REFERENCE_FIDELITY_CLAUSE",
         "validate_generated_prompt",
         "zero baked text",
         "12 frames total at 24 FPS",
         "Camera-angle diversity",
         "never reuse the default framing",
-        "new in-game name and title",
+        "follow the target project's naming decisions",
     ] {
         assert!(src.contains(marker), "anime_art_forge.py lost {marker:?}");
     }
@@ -215,7 +215,8 @@ fn forge_cli_enforces_real_ip_references_and_no_baked_ui_in_code() {
 /// generated project had one ScreenGui, no kits, and asset_count 0.
 #[test]
 fn generated_lesson_sample_project_carries_ui_and_animation_lessons() {
-    let dir = PathBuf::from("/home/cayleb/Work/scratch/cardgame-handoff/openro-v241-test")
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("openro-v241-test")
         .join(format!("sample-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let summary = openro_rs::lesson_sample::build(&dir)
@@ -398,11 +399,11 @@ fn session_audio_and_systems_defaults_stay_encoded() {
 
     let ads = read("skills/openro-quality/ads-optimizer/SKILL.md");
     for marker in [
-        "Gameplay trailer & game icon craft defaults",
-        "bottom-centered title art",
-        "DOVA-SYNDROME",
-        "/videos",
-        "renderD128",
+        "Gameplay trailer and icon defaults",
+        "centred at the bottom",
+        "human-made music",
+        "Videos page",
+        "20 or more unique frames",
     ] {
         assert!(
             ads.contains(marker),

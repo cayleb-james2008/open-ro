@@ -1763,12 +1763,31 @@ pub(crate) fn run_chatgpt_turnaround_image(
     Ok(TurnaroundOutcome::Ready)
 }
 
+pub(crate) fn is_prohibited_art_provider(body: &Value) -> bool {
+    ["provider", "adapter_id"].iter().any(|field| {
+        body.get(*field)
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .is_some_and(|s| s.contains("higgsfield") || s.contains("soul"))
+    })
+}
+
 /// Reference-image art generation (`POST /api/art/generate`).
 ///
 /// Default provider: `"chatgpt"` (`ChatGPT (shared browser)` via `chatgpt-camoufox-imagegen`).
 /// Optional API providers: `"gemini"` (Nano Banana, 1-N inline reference images) and `"openai"`.
 /// Never uses Higgsfield / Soul Cinema.
 pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Value> {
+    if is_prohibited_art_provider(body) {
+        return art_bad("Higgsfield / Soul Cinema is prohibited. Use ChatGPT (shared browser), Gemini, or OpenAI.");
+    }
+    let raw_provider = body
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "chatgpt".to_string());
+
     let mut locked = body.clone();
     let resolved_out_rel = default_out_path(&locked);
     let resolved_kind = locked
@@ -1786,16 +1805,6 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
         return art_bad(msg);
     }
     let body = &locked;
-    let raw_provider = body
-        .get("provider")
-        .and_then(Value::as_str)
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "chatgpt".to_string());
-
-    if raw_provider.contains("higgsfield") || raw_provider.contains("soul") {
-        return art_bad("Higgsfield / Soul Cinema is prohibited. Use ChatGPT (shared browser), Gemini, or OpenAI.");
-    }
 
     let raw_prompt = body.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
     if raw_prompt.is_empty() {

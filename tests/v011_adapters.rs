@@ -1035,6 +1035,9 @@ fn ordered_priority_fallback_capability_routing_and_agent_tools() {
     assert!(proj.join("art/cards/fallback.png").is_file());
 
     // 2. Standard `POST /api/art/generate` automatically routes through the active priority chain!
+    // PR #211 requires a readable on-disk character reference for card generations.
+    std::fs::create_dir_all(proj.join("art/references")).unwrap();
+    std::fs::write(proj.join("art/references/knight.png"), minimal_png()).unwrap();
     let (st, art) = http_req(
         port,
         "POST",
@@ -1042,7 +1045,8 @@ fn ordered_priority_fallback_capability_routing_and_agent_tools() {
         None,
         Some(&json!({
             "prompt": "eye-level neutral three-quarter anime knight",
-            "out_path": "art/cards/routed.png"
+            "out_path": "art/cards/routed.png",
+            "character_ref": "art/references/knight.png"
         })),
     );
     assert_eq!(st, 200, "{art}");
@@ -1318,4 +1322,29 @@ fn craft_anything_playwright_cdp_and_rea_presets_install_test_and_invoke() {
         assert_eq!(st, 200, "{pw_custom}");
         assert_eq!(pw_custom["adapter"]["capability"], "custom");
     }
+}
+
+#[test]
+fn rejects_higgsfield_via_adapter_id_before_style_lock() {
+    let dir = scratch("reject-adapter-id");
+    let (port, _data, proj, _shared) = boot_server(&dir);
+    std::fs::create_dir_all(proj.join("art/references")).unwrap();
+    std::fs::write(proj.join("art/references/knight.png"), minimal_png()).unwrap();
+    let (st, res) = http_req(
+        port,
+        "POST",
+        "/api/art/generate",
+        None,
+        Some(&json!({
+            "adapter_id": "higgsfield",
+            "prompt": "card art",
+            "reference_images": ["art/references/knight.png"]
+        })),
+    );
+    assert_eq!(st, 400, "{res}");
+    assert!(res.to_string().contains("prohibited"), "{res}");
+    assert!(
+        !proj.join(".openro/style_lock.json").exists(),
+        "prohibited adapter_id must fail before writing style_lock.json"
+    );
 }
