@@ -291,7 +291,7 @@ mod tests {
     fn every_part_of_a_video_is_looked_at() {
         let d = dir("video");
         let clip = d.join("clip.mp4");
-        let made = std::process::Command::new("ffmpeg")
+        let made = crate::spawn::host("ffmpeg")
             .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=64x64:d=2", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1"])
             .args(["-filter_complex", "concat=n=2", "-pix_fmt", "yuv420p"])
             .arg(&clip)

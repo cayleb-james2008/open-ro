@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use crate::library::find_on_path;
@@ -44,7 +44,7 @@ fn run(runner: &(PathBuf, Vec<&'static str>), dir: &Path, args: &[&str]) -> Resu
     let log = dir.join("forma.log");
     let out = std::fs::File::create(&log).map_err(|e| format!("create forma log: {e}"))?;
     let err = out.try_clone().map_err(|e| format!("clone forma log: {e}"))?;
-    let mut child = Command::new(&runner.0)
+    let mut child = crate::spawn::host(&runner.0)
         .args(&runner.1)
         .args(args)
         .current_dir(dir)

@@ -3291,7 +3291,7 @@ mod relaunch_tests {
 
     #[test]
     fn stops_a_sandbox_left_behind_by_its_launcher() {
-        let mut launcher = std::process::Command::new("sh")
+        let mut launcher = crate::spawn::host("sh")
             .args(["-c", "sleep 30 >/dev/null 2>&1 & echo $!"])
             .process_group(0)
             .stdout(std::process::Stdio::piped())

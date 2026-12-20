@@ -114,7 +114,7 @@ pub fn windows_task_xml(exe: &Path, port: u16, data_dir: &Path) -> String {
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<(), String> {
-    match std::process::Command::new(cmd).args(args).status() {
+    match crate::spawn::host(cmd).args(args).status() {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => Err(format!("`{cmd} {}` failed ({s})", args.join(" "))),
         Err(e) => Err(format!("cannot run {cmd}: {e}")),
