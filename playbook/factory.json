@@ -313,6 +313,7 @@
         "persona_playtest.py",
         "studio_drive.py",
         "studio_seat.py",
+        "seat_resources.py",
         "studio_quick_signin.py",
         "rbx_studio_mcp.py",
         "bar_check.py",

@@ -52,7 +52,10 @@
       "bash tools/verify.sh"
     ],
     "studio": [
-      "python3 tools/studio_verify.py --launch --playtest --teardown"
+      "python3 tools/studio_verify.py --launch --playtest --teardown --fast-release --profiles 1920x1080,844x390 --with-flows --retry-failed"
+    ],
+    "studio_all_profiles": [
+      "python3 tools/studio_verify.py --launch --playtest --teardown --fast-release --with-flows --retry-failed"
     ],
     "build": "python3 tools/build_release.py asset_map.json",
     "out": "build/UntitledAnimeCardGame.Release.rbxlx",

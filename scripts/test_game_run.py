@@ -690,5 +690,43 @@ class PlaybookLightLanes(unittest.TestCase):
             self.assertIn("non-UI", reason)
 
 
+class MultiSeatAndAllProfiles(GameRun):
+    def test_all_profiles_flag_runs_studio_all_profiles_command(self):
+        default_log = self.tmp / "default.log"
+        all_log = self.tmp / "all.log"
+        cfg = {
+            "studio": [f"echo default >> {default_log}"],
+            "studio_all_profiles": [f"echo all >> {all_log}"],
+        }
+        r1 = self.run_game(**cfg)
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertTrue(default_log.is_file())
+        self.assertFalse(all_log.exists())
+        r2 = self.run_game("--all-profiles", **cfg)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertTrue(all_log.is_file())
+
+    def test_seat3_wraps_command_with_studio_seat_3(self):
+        seen = self.tmp / "seat_args.json"
+        fake_seat = self.tmp / "fake_seat.py"
+        fake_seat.write_text(
+            f"import json, sys\nfrom pathlib import Path\nPath({str(seen)!r}).write_text(json.dumps(sys.argv[1:]))\n"
+        )
+        wrapper = self.tmp / "wrap.py"
+        wrapper.write_text(
+            "import runpy, sys\n"
+            "script = sys.argv.pop(1)\n"
+            "sys.path.insert(0, script.rsplit('/', 1)[0])\n"
+            "import game_run\n"
+            f"game_run.SEAT = game_run.Path({str(fake_seat)!r})\n"
+            "sys.argv[0] = script\n"
+            "game_run.main()\n"
+        )
+        r = self.run_game(wrapper=wrapper, seat=3)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        argv = json.loads(seen.read_text())
+        self.assertEqual(argv[:2], ["--seat", "3"])
+
+
 if __name__ == "__main__":
     unittest.main()

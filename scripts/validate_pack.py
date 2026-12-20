@@ -220,8 +220,9 @@ def validate_games(root: Path = ROOT) -> list[str]:
             rel = entry.get(field)
             if rel and not (root / rel).is_file():
                 problems.append(f"games.json {key}: {field} note {rel} does not exist")
-        if entry.get("seat", 1) not in (1, 2):
-            problems.append(f"games.json {key}: seat must be 1 or 2 (the Studio sign-in the game is played on)")
+        seat = entry.get("seat", 1)
+        if not (isinstance(seat, int) and not isinstance(seat, bool) and seat >= 1):
+            problems.append(f"games.json {key}: seat must be an integer >= 1 (the Studio sign-in the game is played on)")
         for field in ("universeId", "placeId", "groupId"):
             if field in entry and not (isinstance(entry[field], int) and not isinstance(entry[field], bool)):
                 problems.append(f"games.json {key}: {field} must be an integer")

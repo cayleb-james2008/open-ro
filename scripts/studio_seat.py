@@ -43,6 +43,8 @@ import sys
 import time
 from pathlib import Path
 
+import seat_resources
+
 POLL_SEC = 0.5
 VINEGAR_DATA = Path.home() / ".var/app/org.vinegarhq.Vinegar/data"
 TOKEN_SAVE_SEC = 35  # Studio's refreshed sign-in reaches disk only when wineserver next saves (every 30s)
@@ -195,7 +197,7 @@ def busy_report(root, tag, place, publish, seat_path, number):
 
 
 def studio_logs(seat=1):
-    data = "vinegar" if seat == 1 else "seat2/vinegar"  # inside seat 2's box its data is at seat 1's path
+    data = "vinegar" if seat == 1 else f"seat{seat}/vinegar"  # inside a boxed seat its data is at seat 1's path
     return Path(os.environ.get("STUDIO_SEAT_LOGS") or VINEGAR_DATA / data / "appdata/Roblox/logs")
 
 
@@ -408,12 +410,19 @@ def studio_open():
     return subprocess.run(check, shell=True, capture_output=True).returncode == 0
 
 
-def boxed(command):
-    """The command that runs `command` as seat 2."""
-    seat2 = VINEGAR_DATA / "seat2" / "vinegar"
-    if not seat2.is_dir():
-        sys.exit("studio_seat: seat 2 is not set up on this machine")
-    runtime = Path.home() / "Work" / "scratch" / "studio-seat2-runtime"
+def _is_boxed_env():
+    val = os.environ.get("STUDIO_SEAT", "")
+    return val.isdigit() and int(val) >= 2
+
+
+def boxed(command, seat_num=2):
+    """The command that runs `command` as isolated boxed seat N (>= 2)."""
+    if seat_num < 2:
+        sys.exit(f"studio_seat: boxed seat must be >= 2 (got {seat_num})")
+    seat_dir = VINEGAR_DATA / f"seat{seat_num}" / "vinegar"
+    if not seat_dir.is_dir():
+        sys.exit(f"studio_seat: seat {seat_num} is not set up on this machine")
+    runtime = Path.home() / "Work" / "scratch" / f"studio-seat{seat_num}-runtime"
     runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     mine = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     tmp = f"/tmp/claude-{os.getuid()}"  # agents' scratch folders stay shared, so job paths keep working
@@ -423,8 +432,8 @@ def boxed(command):
             "--unshare-pid", "--die-with-parent", "--dev-bind", "/", "/", "--proc", "/proc",
             "--perms", "1777", "--tmpfs", "/tmp", "--perms", "1777", "--dir", "/tmp/.X11-unix",
             "--bind-try", tmp, tmp,
-            "--bind", str(seat2), str(VINEGAR_DATA / "vinegar"), "--bind", str(runtime), mine,
-            "--setenv", "STUDIO_SEAT", "2", "--setenv", "DISPLAY", ":99", "--unsetenv", "WAYLAND_DISPLAY",
+            "--bind", str(seat_dir), str(VINEGAR_DATA / "vinegar"), "--bind", str(runtime), mine,
+            "--setenv", "STUDIO_SEAT", str(seat_num), "--setenv", "DISPLAY", ":99", "--unsetenv", "WAYLAND_DISPLAY",
             "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), "--inside", "--", *command]
 
 
@@ -452,7 +461,7 @@ def held(publish, wait=0, root=None, reuse=False, label=None, number=1, signin=F
     wait=0 (the default) stops at once instead of queueing; pass wait > 0 to queue that long.
     Raises TimeoutError if the seat never comes free.
     """
-    if os.environ.get("STUDIO_SEAT") == "2":  # inside seat 2's box: the outer job holds it; never take seat 1's lock
+    if _is_boxed_env():  # inside a boxed seat: the outer job holds it; never take seat 1's lock
         if publish:
             sys.exit("studio_seat: publish on seat 1")
         with open(os.devnull) as outer:
@@ -593,7 +602,9 @@ def main():
     ap.add_argument("--reuse", action="store_true", help="this job drives the Studio that is already open")
     ap.add_argument("--wait", type=float, default=None,
                     help="seconds to queue for a busy seat (default 0: report the holder and exit 75; env STUDIO_SEAT_WAIT)")
-    ap.add_argument("--seat", type=int, choices=(1, 2), default=1, help="2 is the walled-off second Studio")
+    ap.add_argument("--seat", type=int, default=1, help="2+ runs in a walled-off isolated Studio box")
+    ap.add_argument("--init-seat", type=int, metavar="N", default=None,
+                    help="clone seat 2 Vinegar prefix into seat N (>= 3) while seat 2 is idle")
     ap.add_argument("--signin", action="store_true", help="this job signs Studio back in")
     ap.add_argument("--limit", type=float, help="seconds the job may run; use instead of `timeout`")
     ap.add_argument("--fast", action="store_true", help="priority fast lane (auto-enabled when --limit <= 300)")
@@ -602,6 +613,16 @@ def main():
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)  # already in seat 2's box
     ap.add_argument("command", nargs=argparse.REMAINDER)
     args = ap.parse_args()
+    if args.init_seat is not None:
+        root = Path(os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
+        try:
+            dst = seat_resources.clone_seat_from_seat2(args.init_seat, VINEGAR_DATA, root)
+        except (ValueError, FileNotFoundError, FileExistsError, RuntimeError, subprocess.CalledProcessError) as exc:
+            sys.exit(f"studio_seat: --init-seat {args.init_seat} failed: {exc}")
+        print(f"studio_seat: initialized seat {args.init_seat} at {dst}")
+        return 0
+    if args.seat < 1:
+        ap.error("--seat must be >= 1")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if args.close is not None:
         if not args.close and os.environ.get(JOB_MARK):
@@ -623,17 +644,22 @@ def main():
         code = subprocess.run(command).returncode
         time.sleep(token_save_wait(studio_logs()))
         return code
-    if args.publish and args.seat == 2:
+    if args.publish and args.seat >= 2:
         # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
-        ap.error("publish on seat 1: seat 2 has not published anything yet")
+        ap.error(f"publish on seat 1: seat {args.seat} has not published anything yet")
     fast = not args.no_fast and (args.fast or (args.limit is not None and args.limit <= 300))
     wait = args.wait if args.wait is not None else float(os.environ.get("STUDIO_SEAT_WAIT", "0") or 0)
+    root = Path(os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
+    deadline = time.monotonic() + max(0.0, wait)
     try:
-        with held(args.publish, wait, reuse=args.reuse, label=command, number=args.seat,
+        with held(args.publish, wait, root=root, reuse=args.reuse, label=command, number=args.seat,
                   signin=args.signin, fast=fast) as seat:
             cleanup = args.seat == 1 and not args.reuse
             mark = os.environ.get(JOB_MARK, "")
-            run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
+            need_box = args.seat >= 2 and not _is_boxed_env()
+            if need_box:
+                seat_resources.wait_for_resource_headroom(root, args.seat, deadline)
+            run = boxed(command, args.seat) if need_box else command
             job = subprocess.Popen(run, pass_fds=(seat.fileno(),), env=dict(os.environ, STUDIO_SEAT_HELD="1"))
             try:
                 code = job.wait(args.limit)

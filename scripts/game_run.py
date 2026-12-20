@@ -327,7 +327,9 @@ def interrupted(*_) -> None:
 # half-built or unconfirmed release.
 def run(args: argparse.Namespace, game: dict) -> None:
     repo = Path(game["dir"]).expanduser()
-    studio_full = game.get("studio", [])
+    # owner(2026-12-19): "Yes + Go ahead with all those weight cuts"
+    all_profiles = bool(getattr(args, "all_profiles", False))
+    studio_full = game.get("studio_all_profiles", game.get("studio", [])) if all_profiles else game.get("studio", [])
     sources = game.get("sources", DEFAULT_SOURCES)
     commit = git(repo, "rev-parse", "HEAD").stdout.strip()
     rows, damaged = factory.publish_rows(args.game)
@@ -421,13 +423,14 @@ def run(args: argparse.Namespace, game: dict) -> None:
             print("checks passed but not recorded: the game's sources changed during the run",
                   file=sys.stderr, flush=True)
 
-    # A game is tested on the Roblox account it belongs to. Seat 2 is the second one, walled off in its own box,
-    # so it neither waits for nor blocks the first; the release itself goes through Open Cloud.
-    second = game.get("seat") == 2
+    # A game is tested on the Roblox account it belongs to. Seats >= 2 are walled off in isolated boxes,
+    # so they neither wait for nor block seat 1; the release itself goes through Open Cloud.
+    seat_num = int(game.get("seat") or 1)
+    boxed_seat = seat_num >= 2
     wait_seat = getattr(args, "wait_seat", 0.0)
     wait_arg = ["--wait", str(wait_seat)] if wait_seat and wait_seat > 0 else []
-    if second:
-        studio_wrapped = [shlex.join([sys.executable, str(SEAT), "--seat", "2", *wait_arg,
+    if boxed_seat:
+        studio_wrapped = [shlex.join([sys.executable, str(SEAT), "--seat", str(seat_num), *wait_arg,
                                       "--limit", "7200", "--", "sh", "-c", c]) for c in studio_cmds]
     else:
         studio_wrapped = studio_cmds
@@ -441,7 +444,7 @@ def run(args: argparse.Namespace, game: dict) -> None:
                 print(f"   (full-stack pass covers the {lane} lane)", flush=True)
             reused_studio = True
 
-    context = contextlib.nullcontext() if second else studio_seat.held(args.publish, wait=wait_seat, root=HOME)
+    context = contextlib.nullcontext() if boxed_seat else studio_seat.held(args.publish, wait=wait_seat, root=HOME)
     try:
         with context:
             if not reused_studio:
@@ -455,7 +458,7 @@ def run(args: argparse.Namespace, game: dict) -> None:
                 finally:
                     # A capture that fails can leave its Studio open, which blocks the next job. Seat 2's box
                     # closes with its job; on seat 1, close only the windows this job opened.
-                    if not second and (mark := os.environ.get(studio_seat.JOB_MARK)):  # no mark would match any job
+                    if not boxed_seat and (mark := os.environ.get(studio_seat.JOB_MARK)):  # no mark would match any job
                         studio_seat.close_leftovers(mark, any_place=True)
                 problem = validate_studio(game, lane, light_plan, repo, started_wall, log_start)
                 if problem:
@@ -543,6 +546,8 @@ def main() -> None:
     parser.add_argument("--wait-seat", type=float,
                         default=float(os.environ.get("GAME_RUN_SEAT_WAIT", "0") or 0),
                         help="seconds to queue for a busy Studio seat (default 0: report the holder and stop)")
+    parser.add_argument("--all-profiles", action="store_true",
+                        help="run game['studio_all_profiles'] (e.g. all 4 viewports) instead of default studio command")
     parser.add_argument("--light-shots", default="", help="affected-screen shot(s) for the light-lane Studio capture")
     parser.add_argument("--light-profiles", default="", help="profile(s) for the light-lane Studio capture")
     parser.add_argument("--used", default="not recorded", help="workflows and skills this run followed")
