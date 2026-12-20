@@ -636,8 +636,11 @@ print(json.dumps({{"ok": True, "path": out}}))
     assert!(captured_argv.iter().any(|a| a == "--ref-image"), "expected --ref-image: {captured_argv:?}");
     assert!(!captured_argv.iter().any(|a| a == "--character-art"), "character_art must be false: {captured_argv:?}");
 
-    // Verify use_teardown_reference=false disables auto-attaching teardown screenshots
-    let ui_clean = generate_ui_kit(
+    // Verify use_teardown_reference=false disables auto-attaching teardown screenshots.
+    // Since #119 requires a style reference on every UI sheet, clear the lock written by
+    // the call above so we prove teardown screenshots are not pulled back in and fail closed.
+    let _ = std::fs::remove_file(pdir.join(".openro/style_lock.json"));
+    let ui_clean_err = generate_ui_kit(
         &pdir,
         &store,
         Some(&pid),
@@ -649,9 +652,12 @@ print(json.dumps({{"ok": True, "path": out}}))
             "use_teardown_reference": false
         }),
     )
-    .expect("generate_ui_kit clean");
-    assert_eq!(ui_clean["reference_guided"], false);
-    assert_eq!(ui_clean["variant_mode"], "clean_sheet");
+    .expect_err("use_teardown_reference=false without a style lock must fail closed");
+    assert!(
+        ui_clean_err.msg.contains("no style reference"),
+        "expected missing style reference error, got: {}",
+        ui_clean_err.msg
+    );
 
     // Verify direct teardown helpers work too
     let td_got = get_teardown(&pdir, None).unwrap();

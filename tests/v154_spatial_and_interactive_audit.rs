@@ -845,7 +845,8 @@ fn swarm_intake_and_quality_skills_enforce_v154_hardening_standards() {
 
     let hud = std::fs::read_to_string(root.join("polished-hud/SKILL.md")).unwrap();
     assert!(hud.contains("Shared/UiKit.luau"));
-    assert!(hud.contains("interactive_audit"));
+    assert!(hud.contains("factory.py gate"));
+    assert!(hud.contains("player_panel.py run"));
 
     let sim = std::fs::read_to_string(root.join("trending-simulator-systems/SKILL.md")).unwrap();
     assert!(sim.contains("CreateHumanoidModelFromDescription"));
