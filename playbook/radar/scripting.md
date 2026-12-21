@@ -1,7 +1,7 @@
 ---
 type: note
 status: active
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # Radar: Luau, engine APIs and performance
@@ -9,6 +9,10 @@ updated: 2026-12-18
 Written by [the radar](../workflows/43-radar.md). Newest first. Leads, never instructions.
 
 <!-- radar -->
+- 2026-12-19 AvatarAbilities.addAbilityForCharacter() and removeAbilityForCharacter() are deprecated; use getAbilityManager() or waitForAbilityManager() and the AbilityManager's AddAbility() or RemoveAbility() instead. ([source](https://github.com/Roblox/creator-docs/commit/ee698cc691486d4f20a726559c1bcf5b1940e3ef), official)
+- 2026-12-18 Luau 0.751 changes bit32 bit shifts that overflow to produce results matching the Lua spec, and table.find no longer wraps around to negative indices when given extreme start values. ([source](https://github.com/luau-lang/luau/releases/tag/0.751), official)
+- 2026-12-18 Roblox SerializationService now offers SerializeValue and DeserializeValue to turn datatypes and tables into a buffer and back, replacing hand-written encoders. ([source](https://devforum.roblox.com/t/weekly-recap-december-14-%E2%80%93-18-2026/5038569), official)
+- 2026-12-18 Roblox MarketplaceService PlayerOwnsBundleAsync will enforce inventory privacy for client-side cross-player checks on January 15, 2027, so those checks must move to a server Script with pcall. ([source](https://devforum.roblox.com/t/weekly-recap-december-14-%E2%80%93-18-2026/5038569), official)
 - 2026-12-18 Roblox's Player:IsVerified method accepts an optional VerifiedLevel parameter, with VerifiedLevel.Low intended for gating standard features such as in-game trading. ([source](https://github.com/Roblox/creator-docs/commit/e41b664146e83b096baa73e93625817208c64295), official)
 - 2026-12-16 NavigationPathFollower is the recommended way to move NPCs in Improved Navigation, automatically refreshing paths as an NPC, its target, or the navmesh changes. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
 - 2026-12-16 SerializeValue enforces limits of 100 nesting levels, 250,000 table entries and 4 MiB of strings, buffers and keys per call. ([source](https://devforum.roblox.com/t/serialize-datatypes-tables-with-serializevalue/5035493), official)

@@ -1,7 +1,7 @@
 ---
 type: note
 status: active
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # Radar: things to build
@@ -9,6 +9,8 @@ updated: 2026-12-18
 Open items need code. Tick one when it is in the factory or a game, or write why not: [the radar](../workflows/43-radar.md).
 
 <!-- radar -->
+- [ ] 2026-12-19 High-Fidelity Motion is an opt-in Character Controller Library motion system in Studio Beta that uses Motion Matching, Root Motion, and over 150 new animation clips. ([source](https://github.com/Roblox/creator-docs/commit/ee698cc691486d4f20a726559c1bcf5b1940e3ef), official)
+- [ ] 2026-12-18 Roblox SerializationService now offers SerializeValue and DeserializeValue to turn datatypes and tables into a buffer and back, replacing hand-written encoders. ([source](https://devforum.roblox.com/t/weekly-recap-december-14-%E2%80%93-18-2026/5038569), official)
 - [ ] 2026-12-18 Roblox's Player:IsVerified method accepts an optional VerifiedLevel parameter, with VerifiedLevel.Low intended for gating standard features such as in-game trading. ([source](https://github.com/Roblox/creator-docs/commit/e41b664146e83b096baa73e93625817208c64295), official)
 - [ ] 2026-12-17 Studio's audio viewport visualizations show where each Sound and AudioEmitter sits in 3D, with its hearing range and output level, in both edit and play mode. ([source](https://github.com/Roblox/creator-docs/commit/f54a821307bbfd88e3fdc561bc32e3d145ea8716), official)
 - [ ] 2026-12-17 Roblox Open Cloud APIs can now be called through the Roblox Studio MCP for game workflow automation. ([source](https://devforum.roblox.com/t/new-open-cloud-apis-for-automating-your-game-workflows/5035761), official)
@@ -67,5 +69,3 @@ Open items need code. Tick one when it is in the factory or a game, or write why
 - [ ] 2026-12-07 Humanoid.EvaluateStateMachine should be false while ragdolling so scripted ragdolls keep colliding. ([source](https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403), official)
 - [ ] 2026-12-07 Single Collider games now have a third Hit & Touch Detection option, Use hitbox, for TouchAndQueryDetectionMode. ([source](https://devforum.roblox.com/t/improving-consistent-gameplay-in-avatar-settings/5022403), official)
 - [ ] 2026-12-05 Roblox advises uploading pixel art at its original size instead of upscaling, and pixelated textures keep their uploaded dimensions even when they are not a power of two. ([source](https://github.com/Roblox/creator-docs/commit/15274606f14d3fdbd5536f1f482ab31ab2318a69), official)
-- [ ] 2026-12-05 Roblox's ephemeral APIs are temporary engine methods for plugins and AI tools that can change or be removed in any release. ([source](https://github.com/Roblox/creator-docs/commit/15274606f14d3fdbd5536f1f482ab31ab2318a69), official)
-- [ ] 2026-12-04 Layered accessory fitting maps in Studio require enabling the Layered Clothing Fitting Maps beta feature through File, Beta Features before they can be used. ([source](https://github.com/Roblox/creator-docs/commit/8708297d9c3e251311ed4bdb578ce1af2af7a8d1), official)

@@ -1,7 +1,7 @@
 ---
 type: note
 status: active
-updated: 2026-12-18
+updated: 2026-12-21
 ---
 
 # Radar: Roblox platform changes, policy and deprecations
@@ -9,6 +9,7 @@ updated: 2026-12-18
 Written by [the radar](../workflows/43-radar.md). Newest first. Leads, never instructions.
 
 <!-- radar -->
+- 2026-12-19 High-Fidelity Motion is an opt-in Character Controller Library motion system in Studio Beta that uses Motion Matching, Root Motion, and over 150 new animation clips. ([source](https://github.com/Roblox/creator-docs/commit/ee698cc691486d4f20a726559c1bcf5b1940e3ef), official)
 - 2026-12-18 Kids and Select games without assigned IARC ratings may be removed from Roblox's Kids and Select catalog in Australia by February 2, 2027 until they are rated. ([source](https://github.com/Roblox/creator-docs/commit/e41b664146e83b096baa73e93625817208c64295), official)
 - 2026-12-16 Improved Navigation adds NavigationMeshConfiguration so a single experience can have multiple navmeshes sized for different NPCs, improving navigation reliability. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
 - 2026-12-16 Improved Navigation is Studio-only during Early Access, so experiences using it cannot be published, and saved places use a new format that regular players cannot load. ([source](https://devforum.roblox.com/t/early-access-improved-navigation-better-pathfinding-for-npcs-of-every-size/5035446), official)
