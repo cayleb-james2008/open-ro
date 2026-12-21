@@ -43,6 +43,18 @@ Outputs inside `--out`:
 - `moments/` (`0s_spawn`, `first_grab`, `first_upgrade`, `minigame`, `rare_reveal`, `shop` — each exported as `<tag>.mp4`, `<tag>_frames/frame_*.png` for `scripts/bar_check.py`, and `<tag>_sheet.png` — never GIFs!)
 - `breakdown.md` (coverage checklist, progression, chase telemetry, and ready-to-run `bar_check.py` commands)
 
+## 1b. The owner plays, we record (`scripts/record_owner_play.py`)
+
+When he offers to play the reference himself, record him: it beats any scout, which cannot aim, open menus or reach the
+late game. Start it only after he says he is in the game.
+
+```bash
+python3 scripts/record_owner_play.py --out ~/Work/vault/references/live-play/<game>/owner-play --minutes 10
+```
+
+It records only the game window and only the game's sound, pauses when that window's workspace is not on screen, and
+writes a manifest. Ask him to touch every mechanic once: shoot, train, buy, shop, index, rebirth, events.
+
 ## 2. Targeted YouTube clip fallback (zero reflex macros)
 When a tight twitch/chase beat (e.g. *Steal a ___* guardian chase) exceeds vision-loop turn latency:
 1. **No macro hacks:** Do not build timing macros to brute-force twitch chases. `detect_twitch_chase()` flags the session cleanly with `classification: "twitch_chase_mechanic"` and `needs_youtube_clip_ref: true` (never misdiagnosing the game as broken).

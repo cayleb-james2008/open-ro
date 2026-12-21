@@ -1,15 +1,34 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-21
 ---
 # Comparable bar loop: prove visual, motion, UI & sightline parity against the niche leader
 
 owner(2026-12-15): "be absolutely sure we have the HIGHEST quality workflow based on what actually gets us to bar, and making sure our bar is easily analyzable and comparable for the agent to really fucking make sure there the same. I got told alot that our shit was up to bar when it obviously wasnt. im fine with as much iteration as you want aslong as its up to bar, and made as a permanent, efficient workflow for us to put in open-ro while producing games."
 
-Tools: `scripts/bar_check.py`, `scripts/player_panel.py`, `scripts/feel_gate.py`, `feel-gauntlet` skill (`~/.agents/skills/feel-gauntlet/SKILL.md`).
+Tools: `scripts/bar_views.py`, `scripts/bar_check.py`, `scripts/player_panel.py`, `scripts/feel_gate.py`, `feel-gauntlet` skill (`~/.agents/skills/feel-gauntlet/SKILL.md`).
 
 Never self-certify ("looks good") from memory or from a unit test stub. A game moment, UI screen, or map counts as **at bar** ONLY when real Studio captures (desktop `1920x1080` + phone `844x390` + real-time motion strips) pass all 6 comparable-bar dimensions beside the niche reference.
+
+## 0. View gate first: reference-matched screens with numbers (`scripts/bar_views.py`)
+
+proposed(claude, 2026-12-21): a build is not ready for the owner while any matched view fails this gate. It exists
+because the other gates passed builds he rejected on sight: nothing that ran compared the player's screen with the
+reference and could fail.
+
+```bash
+python3 scripts/bar_views.py <game>/tools/bar/views.json --ours <capture dir> -o bar_sheet.jpg --json bar_report.json
+```
+
+- One row per screen (spawn hub, first aim, impact, the reward object, reveal, base earning): the reference frame, our
+  capture from the same moment, crops that cut HUD, facecams and letterboxes, and limits (`min_saturation`,
+  `max_brightness`, `min_detail_ratio` against that reference).
+- **Calibrate before trusting it:** run it on a build the owner rejected (it must fail) and on the references
+  themselves (they must pass). A gate that passes the rejected build is not a gate; change the limits or the views.
+- Keep the rejected captures and his words beside the manifest (private repo or vault, never this public repo).
+- Wire it into the game's capture script so every capture prints it, and read the side-by-side sheet yourself. Numbers
+  catch washed-out, empty and flat screens; they cannot see ugly, so a fresh judge still scores the sheet (step 3).
 
 ## 1. Lock the niche reference before building
 1. Pull the niche leaders' public pages, icons, thumbnails, pass prices, and gameplay video frames (`27-source-intake.md`), plus live isolated Sober playtest captures via [34 Live-play reference scout](34-live-play-reference-scout.md) (`scripts/live_play_scout.py`) whenever a live Place ID exists (pairing human clips on any `twitch_chase_mechanic` beat).
