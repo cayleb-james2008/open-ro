@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-14
+updated: 2026-12-22
 ---
 
 # QA and playtest
@@ -136,3 +136,8 @@ Templates: `templates/e2e-walkthrough-matrix.md`, `templates/game-feature-map.md
 58. **Measure the real-time video before calling a still washed-out.** `proposed(claude, 2026-12-21)`: a judge flagged two held-still frames as washed out; they were stand-in flashes drawn at full strength because particles do not play in a held still. Extract the real-time video at 30 fps, compute mean saturation per frame, and say what the palest frames are (here 2 of 240 frames, at the burst, against a median of 0.62).
 59. **The test place must use the current chat.** `proposed(claude, 2026-12-21)`: a Rojo-built place with no `TextChatService.ChatVersion` runs the old chat in Studio, while the published game always uses the new one. Chat then overlaps different things than players see. Set `"ChatVersion": "TextChatService"` in `default.project.json`; `ChatWindowConfiguration.HeightScale` there keeps the box off left-rail buttons.
 60. **Never hold an Instance only in a weak table.** `proposed(claude, 2026-12-21)`: Roblox can collect the Lua handle of an object that is still in the world, so the entry silently vanishes. Use a normal table and drop entries whose `Parent` is nil.
+61. **A camera left behind in a capture may be the tool.** `proposed(claude, 2026-12-22)`: a judge failed a build because the camera stayed where a cutscene had ended. Studio's log said "The execute_luau changed camera type. Resetting...": running Luau during a cutscene makes Studio put the camera back by itself. Read the Studio log before you debug the game, and do not call the tool while a cutscene has the camera.
+62. **Log where the body is while it trains.** `proposed(claude, 2026-12-22)`: a solid training dummy pushed the player 3.5 to 7 studs off their spot in 23 seconds and could end the training by itself. Stills never showed it. Log the root part's position for 25 seconds at every level and fail the run above half a stud.
+63. **Resize the avatar in every test that poses it.** `proposed(claude, 2026-12-22)`: a pose that keeps joint positions from when it was built puts the gun 1.6 studs off the hand after `Model:ScaleTo(2)`. Measure the body again whenever `GetScale()` changes, and cover it with a spec that doubles the joints.
+64. **Say what the stand-in cannot prove.** `proposed(claude, 2026-12-22)`: Studio captures of an AI admin used saved answers, some of them for another moment, and a judge read them as bugs. Write in the brief which parts of a capture are stand-ins, and prove the real part where it runs.
+65. **A waiter must know which run it is waiting for.** `proposed(claude, 2026-12-22)`: a script waited for "exit=" in a publish log and reported last night's version as tonight's. Wait on the process, or empty the log first, and check the commit in the result.
