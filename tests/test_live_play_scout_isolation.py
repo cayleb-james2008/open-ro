@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 import live_play_scout as lps  # noqa: E402
+import sober_rig  # noqa: E402
 
 
 class Proc:
@@ -55,7 +56,7 @@ def desktop(monkeypatch, tmp_path):
     monkeypatch.setattr(lps.subprocess, "run", run)
     monkeypatch.setattr(lps.subprocess, "Popen", popen)
     monkeypatch.setattr(lps.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(lps, "SCRATCH_ROOT", tmp_path / "scratch")
+    monkeypatch.setattr(sober_rig, "SCRATCH_ROOT", tmp_path / "scratch")
     monkeypatch.setattr(lps.IsolatedSoberRig, "_discover_display", lambda self, seen: ("sock", ":57"))
     monkeypatch.setattr(lps.IsolatedSoberRig, "_grim_pump", lambda self: None)
     for name, value in {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-1", "XAUTHORITY": "/x",

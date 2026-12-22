@@ -1,13 +1,13 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-15
+updated: 2026-12-22
 ---
 # Live-play reference scout: full-game Sober playtest & targeted YouTube beat fallback
 
 owner(2026-12-15): "Instead of even trying to macro those parts of the game, just source a clip online from a YouTube video like we were doing for the whole thing before, except for only those specific parts you can't actually play through, and then just playing throughout the rest of the game like a normal player would if you can't, or seeing what all the UI looks like, the layouts, etc. This doesn't need to be an hour playtest, that was just an example, but it needs to be a playtest of the full game so the agent can understand everything and have reference videos to show and as the bar for whatever features or things it's implementing with the map or the 3D or the animation or the gameplay loop, etc."
 
-Tools: `scripts/live_play_scout.py`, `scripts/bar_check.py`, `scripts/player_panel.py`.
+Tools: `scripts/live_play_scout.py`, `scripts/live_visit.py`, `scripts/bar_check.py`, `scripts/player_panel.py`.
 
 Whenever a live Roblox competitor Place ID is available (via [27 Source intake](27-source-intake.md)), playtest it directly with `scripts/live_play_scout.py` inside a strictly isolated headless Sway + Xwayland compositor until the full game is covered, then pass its sliced moment clips straight into [33 Comparable bar loop](33-comparable-bar-loop.md).
 
@@ -54,6 +54,44 @@ python3 scripts/record_owner_play.py --out ~/Work/vault/references/live-play/<ga
 
 It records only the game window and only the game's sound, pauses when that window's workspace is not on screen, and
 writes a manifest. Ask him to touch every mechanic once: shoot, train, buy, shop, index, rebirth, events.
+
+## 1c. One command at a time: a real visit with real mouse and keyboard
+
+`proposed(claude, 2026-12-22)`. `scripts/live_visit.py` joins a place in the same hidden desktop, with the client opened
+natively on Wayland so the mouse keeps working once the game locks it, then does one command at a time: you look at the
+picture, decide, and send the next one. The commands are listed in the script's docstring. Use it to:
+
+- prove your own private build as a player before calling it ready (hooks that call a handler are not clicks);
+- film a reference's exact motion: step into the thing, film the entry and three or four cycles, and read the timings
+  off the file names.
+
+It refuses to start while the owner's client is running; on a purchase prompt it will not click, hold the button or
+send Enter or Space; and it ends itself on its time limit or if a Roblox window shows on the real desktop. It needs
+what the scout needs, plus `xkbcli`. Use a new output folder for each visit.
+
+A worked visit, from join to stop:
+
+```bash
+V=~/Work/scratch/visit
+python3 scripts/live_visit.py 1234567890 $V 12 &              # place id, output folder, limit in minutes
+send() { echo "$1" >> "$V/cmd.jsonl"; }
+# send nothing until $V/driver.log says "mouse and keyboard ready"
+send '{"wait": 30}'
+send '{"shot": "joined"}'                                    # open shots/joined.png; repeat until the world is drawn
+send '{"key": "w", "sec": 2}'                                # walk
+send '{"to": [0.50, 0.61]}'                                  # two slightly different moves before the click: the
+send '{"to": [0.50, 0.62]}'                                  # first one after a game unlocks the mouse is lost
+send '{"click": [0.50, 0.62]}'
+send '{"film": ["entry", 10, 530, 190, 860, 700]}'           # name, seconds, x, y, width, height in pixels
+send '{"key": "w", "sec": 1}'                                # runs while the film does, so the step in is on film
+send '{"wait": 10}'
+send '{"stop": true}'
+```
+
+Frames land in `$V/film/entry/` as `entry_<frame>_<milliseconds>.jpg`, counted from the start of the film, so the time
+between two beats is the difference of the last numbers. `driver.log` reports how many frames and how fast. Film a part,
+not the whole screen: on the author's machine an 860x700 part comes at about 34 frames a second and the full 1920x1080
+at about 6. Commands are done in order, one by one; only `film` runs beside the others, and `stop` cuts it short.
 
 ## 2. Targeted YouTube clip fallback (zero reflex macros)
 When a tight twitch/chase beat (e.g. *Steal a ___* guardian chase) exceeds vision-loop turn latency:
