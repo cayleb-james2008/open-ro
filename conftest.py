@@ -5,6 +5,7 @@ sent a real window close to the Studio on :99 and killed a running player panel,
 X display or reach the real flatpak (tests of the Studio seat bring their own stand-ins).
 """
 import os
+import sys
 import tempfile
 
 import pytest
@@ -25,6 +26,15 @@ def _no_real_studio_screen(monkeypatch):
         raise OSError("tests may not open a real X display")
 
     monkeypatch.setattr(display, "Display", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sober_processes(monkeypatch, tmp_path_factory):
+    """The rig looks for the owner's Roblox in /proc and its logs: a test must not see what he is really running."""
+    owner = sys.modules.get("sober_owner")
+    if owner:
+        monkeypatch.setattr(owner, "PROC", tmp_path_factory.mktemp("no-proc"))
+        monkeypatch.setattr(owner, "LOGS", tmp_path_factory.mktemp("no-sober-logs"))
 
 
 @pytest.fixture(autouse=True, scope="session")

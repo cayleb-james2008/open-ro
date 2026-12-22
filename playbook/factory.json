@@ -34,7 +34,10 @@
         "live_play_scout.py",
         "live_visit.py",
         "sober_launch.py",
+        "sober_owner.py",
         "sober_rig.py",
+        "sober_watch.py",
+        "visit_commands.py",
         "wayland_hands.py"
       ],
       "gates": [],

@@ -96,14 +96,13 @@ def test_only_the_games_sound_is_recorded(desktop, tmp_path):
     assert ["pactl", "unload-module", "42"] in desktop["run"]
 
 
-def test_a_sober_window_on_the_desktop_stops_only_the_copy_this_run_started(desktop, tmp_path):
+def test_an_owners_sober_stops_only_the_copy_this_run_started(desktop, tmp_path):
     rig = started(tmp_path)
     mine = launched(desktop, "org.vinegarhq.Sober").pid
-    desktop["instances"] = (f"111\t{mine}\t{mine}\torg.vinegarhq.Sober\n"
-                            "222\t1999999999\t1999999999\torg.vinegarhq.Sober\n")
+    desktop["instances"] = f"111\t{mine}\t{mine}\torg.vinegarhq.Sober\n"
     rig.check_desktop()
     assert rig.escaped is None
-    desktop["clients"] = [{"class": "org.vinegarhq.Sober", "initialClass": "sober"}]
+    desktop["instances"] += "222\t1999999999\t1999999999\torg.vinegarhq.Sober\n"  # the owner's, no window yet
     rig.check_desktop()
     assert rig.escaped
     assert ["flatpak", "kill", "111"] in desktop["run"]

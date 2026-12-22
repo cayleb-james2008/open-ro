@@ -16,8 +16,8 @@ owner(2026-12-16): "one of the reference videos you grabbed is showing a scripte
 
 ## Hard isolation rules (never break these)
 - **Never touch `:0` or `:99`:** `live_play_scout.py` enforces `assert_safe_display()` and launches a private headless Sway (`WLR_BACKENDS=headless`, private `XDG_RUNTIME_DIR`) with `Xwayland` on an isolated display (`1920x1080 scale 1`), never `:0` (owner's desktop) or `:99` (Studio).
-- **Never hijack desktop input or personal Sober:** `assert_no_personal_sober()` refuses launch if `pgrep -x sober` finds Cayleb's personal Sober already active unless `--isolated-data-dir` (separate test account) is provided, so an active session is never signed out. Clean up ONLY PIDs spawned by the scout.
-- **Off the real desktop:** Sober's launcher itself gets the private display, and a Sober window on the desktop stops the scout's own copy. It needs a Hyprland session to watch, so without one it does not launch.
+- **Never hijack desktop input or personal Sober:** `assert_no_personal_sober()` refuses launch if the owner's Sober is running or starting (`pgrep -x sober`, `flatpak ps`, a `flatpak run` of it) unless `--isolated-data-dir` (separate test account) is provided, so an active session is never signed out. Clean up ONLY PIDs spawned by the scout.
+- **Off the real desktop:** Sober's launcher itself gets the private display. The scout's own copy stops the moment the owner opens Roblox (or a window of ours shows on the desktop). It needs a Hyprland session to watch, so without one it does not launch.
 - **Game sound only, nothing bought:** audio is recorded from a private silent sink, never the speakers. Before every click the screen is read (tesseract); on a purchase prompt the scout presses Cancel or nothing (`proposed(claude, 2026-12-16)`).
 - **Zero credential exposure:** Never read, print, or copy cookies, `.env*`, or `~/.var/app/org.vinegarhq.Sober` auth files.
 - **Cap heavy video work:** `grim -t ppm -` pipes frames into `~/Work/scratch/games-20261214/capped ffmpeg` (`1920x1080` + PipeWire sink monitor `.monitor`). Note `x11grab` reads blank frames on Vulkan/EGL Sober and `wtype` is ignored by Sober's X11 window; use `grim` + `python-xlib` `XTest` (`root.warp_pointer` + `xtest.fake_input`).
@@ -65,9 +65,12 @@ picture, decide, and send the next one. The commands are listed in the script's 
 - film a reference's exact motion: step into the thing, film the entry and three or four cycles, and read the timings
   off the file names.
 
-It refuses to start while the owner's client is running; on a purchase prompt it will not click, hold the button or
-send Enter or Space; and it ends itself on its time limit or if a Roblox window shows on the real desktop. It needs
-what the scout needs, plus `xkbcli`. Use a new output folder for each visit.
+It refuses to start while the owner's client is running or starting, and on a purchase prompt it will not click, hold
+the button or send Enter or Space. It ends itself on its time limit, if our window shows on the real desktop, or the
+moment the owner opens Roblox. Sober runs one instance at a time, so his may already have been turned away by ours:
+after ours is gone, and only if his has ended, his own command is started again, once, by his user manager. The last
+line of `driver.log` says which happened. It needs what the scout needs, plus `xkbcli`. Use a new output folder for
+each visit.
 
 A worked visit, from join to stop:
 

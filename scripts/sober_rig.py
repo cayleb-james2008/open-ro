@@ -7,7 +7,6 @@ live_play_scout.py drives it from a vision model; live_visit.py drives it one co
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +21,6 @@ from PIL import Image
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import studio_seat  # noqa: E402
 from sober_launch import (  # noqa: E402
     CAPTURE_FPS,
     HEIGHT,
@@ -30,15 +28,15 @@ from sober_launch import (  # noqa: E402
     assert_no_personal_sober,
     assert_safe_display,
     build_ffmpeg_command,
-    desktop_shows_sober,
     pactl,
     sober_launch,
 )
+from sober_watch import DesktopWatch  # noqa: E402
 
 SCRATCH_ROOT = Path.home() / "Work" / "scratch" / "live-play-scout"
 
 
-class IsolatedSoberRig:
+class IsolatedSoberRig(DesktopWatch):
     """Manages an isolated headless Sway + Xwayland + Sober + grim/ffmpeg process tree.
 
     Owns and terminates ONLY PIDs spawned by this instance. Never signals external processes.
@@ -75,7 +73,7 @@ class IsolatedSoberRig:
         self._owned_pids: list[int] = []
         self.sink = f"openro_scout_{os.getpid()}"
         self.sink_module: str | None = None
-        self.escaped: str | None = None
+        self._init_watch()
         self._watch_thread: threading.Thread | None = None
         self.latest_frame = self.out_dir / "latest_frame.png"
         self.full_video = self.out_dir / "full_capture.mp4"
@@ -187,6 +185,10 @@ class IsolatedSoberRig:
         if self.sink_module:
             sober_env["PULSE_SINK"] = self.sink
 
+        # Again, right before launching: he may have opened it while the hidden desktop was coming up.
+        assert_no_personal_sober(allow_shared_account=self.allow_shared_account,
+                                 isolated_data_dir=self.isolated_data_dir, runner=subprocess.run)
+        self.mark_launch()
         sober_log = open(self.out_dir / "sober.log", "wb")
         self.sober_proc = subprocess.Popen(
             sober_cmd,
@@ -219,50 +221,6 @@ class IsolatedSoberRig:
         self._watch_thread = threading.Thread(target=self._watch, daemon=True)
         self._watch_thread.start()
         return {"display": self.xdisp, "sway_sock": self.sway_sock, "audio_source": audio_src}
-
-    def own_instances(self) -> list[str]:
-        """The flatpak instances this rig launched; never one the owner opened."""
-        if self.sober_proc is None:
-            return []
-        mine = set(studio_seat.tree(self.sober_proc.pid))
-        res = subprocess.run(["flatpak", "ps", "--columns=instance,pid,child-pid,application"],
-                             capture_output=True, text=True, check=False, timeout=10)
-        rows = (line.split() for line in res.stdout.splitlines())
-        return [row[0] for row in rows if len(row) >= 3 and row[-1] == "org.vinegarhq.Sober"
-                and mine & {int(p) for p in row[1:-1] if p.isdigit()}]
-
-    def kill_own_sober(self) -> None:
-        for instance in self.own_instances():
-            subprocess.run(["flatpak", "kill", instance], capture_output=True, check=False, timeout=10)
-
-    def check_desktop(self) -> None:
-        if not self.escaped and desktop_shows_sober():
-            self.escaped = ("a Sober window is on the real desktop (the scout's leaked, or the owner opened it); "
-                            "the scout stopped its own copy")
-            self.kill_own_sober()
-
-    def _move_sound(self) -> None:
-        """Sober does not always honour PULSE_SINK. While it is the only Sober, its streams are moved over."""
-        res = subprocess.run(["flatpak", "ps", "--columns=instance,application"], capture_output=True, text=True,
-                             check=False, timeout=10)
-        running = [line.split()[0] for line in res.stdout.splitlines() if line.endswith("org.vinegarhq.Sober")]
-        if not self.sink_module or set(running) - set(self.own_instances()):
-            return
-        for block in re.split(r"\n(?=Sink Input #)", pactl("list", "sink-inputs") or ""):
-            found = re.match(r"Sink Input #(\d+)", block)
-            if found and re.search(r'application\.(process\.binary|name) = "[^"]*sober', block, re.I):
-                pactl("move-sink-input", found[1], self.sink)
-
-    def _watch(self) -> None:
-        moved = 0.0
-        while not self._capture_stop.wait(1.0):
-            try:
-                self.check_desktop()
-                if time.monotonic() - moved >= 2.0:
-                    self._move_sound()
-                    moved = time.monotonic()
-            except (OSError, subprocess.SubprocessError) as error:
-                print(f"live_play_scout: desktop watch failed: {error}", file=sys.stderr, flush=True)
 
     def _grim_pump(self) -> None:
         env = dict(os.environ)
@@ -301,6 +259,8 @@ class IsolatedSoberRig:
     def wait_until_rendered(self, timeout_s: float = 45.0) -> Path:
         deadline = time.time() + timeout_s
         while time.time() < deadline:
+            if self.escaped:  # ours is already stepping aside: do not keep his waiting
+                raise RuntimeError(self.escaped)
             try:
                 self.grab_png(self.latest_frame)
                 with Image.open(self.latest_frame) as im:
@@ -317,6 +277,8 @@ class IsolatedSoberRig:
         for thread in (self._capture_thread, self._watch_thread):
             if thread and thread.is_alive():
                 thread.join(timeout=3.0)
+        if self.sober_proc is not None:
+            self.notice_owner()  # he may have opened it since the last look
         try:
             self.kill_own_sober()  # ending its launcher alone can leave the sandbox running
         except (OSError, subprocess.SubprocessError) as error:
@@ -339,3 +301,6 @@ class IsolatedSoberRig:
             pactl("unload-module", self.sink_module)
             self.sink_module = None
         shutil.rmtree(self.rt_dir, ignore_errors=True)
+        self.hand_back()
+        for line in self.notes:
+            print(f"live_play_scout: {line}", flush=True)

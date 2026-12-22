@@ -237,6 +237,7 @@ def test_a_hangup_or_kill_still_stops_the_rig(tmp_path, monkeypatch, sig):
 # --- commands on a started rig ---
 class Rig:
     escaped = None
+    notes = ()
 
     def grab_png(self, dest):
         return dest
