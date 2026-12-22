@@ -8,6 +8,9 @@ updated: 2026-12-17
 
 Grounded in the **Open-Ro Default Anime Reborn UI Principles** ([29-Screen Reference Pack](../../references/ui-bar-anime-reborn/INDEX.md) · [13 UI Taste & Presets](../../workflows/13-ui-taste-and-presets.md)), delivering **5 non-mirrored structural layout skeletons (`L1..L5`)** per page and **5 showcase visual styles (`T1..T5`)** (`25` combinations per page, `425` verified builds across `17` pages including connected polygonal **`SkillTreePage.luau`**).
 
+## Walk-up prompt (`PromptView.luau`)
+A drop-in replacement for Roblox's ProximityPrompt look: `require(path.to.PromptView).start()` from a LocalScript. Every prompt shows as a coloured button with a white key cap (E, the pad button, or nothing on touch) under the prompt's ObjectText; `PromptView.COLORS` picks a colour per prompt name. See [13 UI Taste](../../workflows/13-ui-taste-and-presets.md) rule 17.
+
 ## Per-Game Visual Identity Mandate (`owner, 2026-12-17`)
 > *"I don't want those styles to stay the same for every single thing we do... different top-left graphics generated for different games... buttons are made differently... still have the same principles that Anime Reborn had with all of its UI. Words — the words are the most important part."*
 

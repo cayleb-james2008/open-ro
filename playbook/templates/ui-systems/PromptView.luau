@@ -1,0 +1,194 @@
+--!strict
+-- PromptView (Open-Ro ui-systems): a game's own walk-up prompt in place of Roblox's grey
+-- one: a chunky coloured button with a white key cap, like the simulator games' buy buttons, and the place's name
+-- floating over it. The engine still does the keys and the gamepad; a tap or a click on the button does the same.
+-- Start it once from a LocalScript: require(path.to.PromptView).start(). Colour single prompts by name in COLORS.
+
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local PromptView = {}
+
+local INK = Color3.fromRGB(10, 12, 18)
+local WHITE = Color3.new(1, 1, 1)
+local GREEN = Color3.fromRGB(47, 191, 60) -- everything a player buys, opens or trains on
+-- Prompt name -> button colour, for the few that are not green (a fight in red, a reset in orange).
+PromptView.COLORS = {} :: { [string]: Color3 }
+
+local PADS: { [any]: string } = {
+  [Enum.KeyCode.ButtonA] = "A",
+  [Enum.KeyCode.ButtonB] = "B",
+  [Enum.KeyCode.ButtonX] = "X",
+  [Enum.KeyCode.ButtonY] = "Y",
+}
+
+-- What the key cap says; nil on a touch screen, where the button itself is the thing to tap.
+local function keyText(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInputType): string?
+  if inputType == Enum.ProximityPromptInputType.Touch then
+    return nil
+  elseif inputType == Enum.ProximityPromptInputType.Gamepad then
+    return PADS[prompt.GamepadKeyCode] or "X"
+  end
+  local typed = UserInputService:GetStringForKeyCode(prompt.KeyboardKeyCode)
+  return if typed ~= "" then typed else prompt.KeyboardKeyCode.Name
+end
+
+local function make(class: string, parent: Instance, name: string): any
+  local made = Instance.new(class) :: any
+  made.Name, made.Parent = name, parent
+  return made
+end
+
+local function round(on: Instance, radius: number, stroke: number)
+  local corner = make("UICorner", on, "Corner")
+  corner.CornerRadius = UDim.new(0, radius)
+  local edge = make("UIStroke", on, "Edge")
+  edge.Color, edge.Thickness, edge.ApplyStrokeMode = INK, stroke, Enum.ApplyStrokeMode.Border
+end
+
+-- A darker lip along the bottom, so it reads as something that presses down.
+local function lip(on: Instance)
+  local shade = make("UIGradient", on, "Lip")
+  shade.Rotation = 90
+  shade.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, WHITE),
+    ColorSequenceKeypoint.new(0.78, Color3.fromRGB(235, 235, 235)),
+    ColorSequenceKeypoint.new(0.8, Color3.fromRGB(165, 165, 165)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 165, 165)),
+  })
+end
+
+local function words(parent: Instance, name: string, size: number, color: Color3, stroke: number): TextLabel
+  local label = make("TextLabel", parent, name) :: TextLabel
+  label.BackgroundTransparency, label.Font = 1, Enum.Font.FredokaOne
+  label.TextSize = size
+  label.TextColor3, label.Text = color, ""
+  if stroke > 0 then
+    local edge = make("UIStroke", label, "Edge")
+    edge.Color, edge.Thickness = INK, stroke
+  end
+  return label
+end
+
+-- One shown prompt. Returns the function that takes it down again.
+function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInputType, parent: Instance): () -> ()
+  local touch = inputType == Enum.ProximityPromptInputType.Touch
+  local gui = make("BillboardGui", parent, "Prompt")
+  gui.Adornee, gui.AlwaysOnTop, gui.Active, gui.LightInfluence = prompt.Parent, true, true, 0
+  gui.Size = UDim2.fromOffset(360, 110)
+
+  local root = make("Frame", gui, "Root")
+  root.BackgroundTransparency, root.AnchorPoint = 1, Vector2.new(0.5, 0.5)
+  root.Size = UDim2.fromScale(1, 1)
+  -- A positive UIOffset.Y lifts the default prompt off its anchor; keep that meaning.
+  root.Position = UDim2.new(0.5, prompt.UIOffset.X, 0.5, -prompt.UIOffset.Y)
+  local pop = make("UIScale", root, "Pop")
+
+  local title = words(root, "Title", 18, WHITE, 2.5)
+  title.Size, title.Position = UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, 14)
+
+  local button = make("TextButton", root, "Button") :: TextButton
+  button.AutoButtonColor, button.Text, button.BorderSizePixel = false, "", 0
+  button.BackgroundColor3 = PromptView.COLORS[prompt.Name] or GREEN
+  button.AnchorPoint, button.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 42)
+  button.AutomaticSize, button.Size = Enum.AutomaticSize.X, UDim2.fromOffset(120, if touch then 58 else 52)
+  round(button, 14, 3)
+  lip(button)
+  local pad = make("UIPadding", button, "Pad")
+  pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 8), UDim.new(0, 18)
+  local row = make("UIListLayout", button, "Row")
+  row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Center
+  row.HorizontalAlignment, row.SortOrder = Enum.HorizontalAlignment.Center, Enum.SortOrder.LayoutOrder
+  row.Padding = UDim.new(0, 11)
+
+  local key = keyText(prompt, inputType)
+  if key then
+    local cap = make("Frame", button, "KeyCap")
+    cap.BackgroundColor3, cap.Size, cap.LayoutOrder = WHITE, UDim2.fromOffset(36, 36), 1
+    round(cap, 8, 2)
+    lip(cap)
+    local letter = words(cap, "Key", 22, INK, 0)
+    letter.Size, letter.Text = UDim2.new(1, 0, 1, -5), key
+  else
+    pad.PaddingLeft = UDim.new(0, 20)
+  end
+  local action = words(button, "Action", if touch then 26 else 24, WHITE, 2.5)
+  action.AutomaticSize, action.Size = Enum.AutomaticSize.X, UDim2.fromOffset(0, 36)
+  action.LayoutOrder = 2
+
+  local function relabel()
+    action.Text = string.upper(prompt.ActionText)
+    title.Text = prompt.ObjectText
+  end
+  local function press(down: boolean)
+    local info = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    TweenService:Create(pop, info, { Scale = if down then 0.92 else 1 }):Play()
+  end
+  relabel()
+  local links = {
+    prompt:GetPropertyChangedSignal("ActionText"):Connect(relabel),
+    prompt:GetPropertyChangedSignal("ObjectText"):Connect(relabel),
+    prompt.PromptButtonHoldBegan:Connect(function()
+      press(true)
+    end),
+    prompt.PromptButtonHoldEnded:Connect(function()
+      press(false)
+    end),
+    prompt.Triggered:Connect(function()
+      press(true)
+      task.delay(0.1, press, false)
+    end),
+  }
+  local function pressed(input: InputObject)
+    return input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1
+  end
+  button.InputBegan:Connect(function(input)
+    if pressed(input) then
+      prompt:InputHoldBegin()
+    end
+  end)
+  button.InputEnded:Connect(function(input)
+    if pressed(input) then
+      prompt:InputHoldEnd()
+    end
+  end)
+
+  pop.Scale = 0.6
+  TweenService:Create(pop, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+
+  return function()
+    for _, link in links do
+      link:Disconnect()
+    end
+    gui:Destroy()
+  end
+end
+
+-- Every prompt in the world wears this look, on this screen only; if this script never runs, Roblox's own shows.
+function PromptView.start()
+  local player = Players.LocalPlayer
+  local screen = make("ScreenGui", player:WaitForChild("PlayerGui"), "WalkUpPrompts")
+  screen.ResetOnSpawn = false
+
+  local function claim(found: Instance)
+    if found:IsA("ProximityPrompt") then
+      found.Style = Enum.ProximityPromptStyle.Custom
+    end
+  end
+  Workspace.DescendantAdded:Connect(claim)
+  for _, found in Workspace:GetDescendants() do
+    claim(found)
+  end
+
+  ProximityPromptService.PromptShown:Connect(function(prompt, inputType)
+    if prompt.Style == Enum.ProximityPromptStyle.Custom then
+      local close = PromptView.show(prompt, inputType, screen)
+      prompt.PromptHidden:Once(close)
+    end
+  end)
+end
+
+return PromptView
