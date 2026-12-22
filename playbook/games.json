@@ -412,43 +412,5 @@
     "discord": "~/Work/scratch/openro-games/snipe-for-packs",
     "_about": "Rebuilt game (Snipe for Anime Pixels, 2026-12-21). The old pack-and-guardian checks named files that no longer exist.",
     "studio_report": "review/publish/capture_report.json"
-  },
-  "ro-anime-heroll": {
-    "dir": "~/Desktop/Open-Ro/games/ro-anime-heroll",
-    "active": true,
-    "state": "playbook/state/ro-anime-heroll.md",
-    "checks": [
-      "bash tools/verify.sh"
-    ],
-    "build": "rojo build default.project.json -o build/ro-anime-heroll.rbxlx",
-    "out": "build/ro-anime-heroll.rbxlx",
-    "sources": [
-      "src",
-      "tests",
-      "tools",
-      "scripts",
-      "docs",
-      "assets",
-      "assets.lock.json",
-      "*.project.json"
-    ],
-    "discord": "~/Work/scratch/openro-games/ro-anime-heroll",
-    "groupId": 346985076,
-    "seat": 2,
-    "universeId": 10791254011,
-    "placeId": 85308268703549,
-    "preset": "playbook/presets/ro-anime-heroll.md",
-    "panel": {
-      "personas": [
-        "01",
-        "07",
-        "08",
-        "09"
-      ],
-      "goal": "A new anime pixel dice-board roguelike RPG you found on your home page."
-    },
-    "studio": [
-      "python3 tools/studio_verify.py --place build/ro-anime-heroll.rbxlx --out verify/captures --launch"
-    ]
   }
 }

@@ -317,6 +317,8 @@
         "studio_quick_signin.py",
         "rbx_studio_mcp.py",
         "bar_check.py",
+        "bar_views.py",
+        "record_owner_play.py",
         "feel_gate.py",
         "gameplay_video.py",
         "anim_filmstrip_check.py",
