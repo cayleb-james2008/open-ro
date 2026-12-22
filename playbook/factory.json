@@ -31,7 +31,11 @@
       ],
       "scripts": [
         "ledger_check.py",
-        "live_play_scout.py"
+        "live_play_scout.py",
+        "live_visit.py",
+        "sober_launch.py",
+        "sober_rig.py",
+        "wayland_hands.py"
       ],
       "gates": [],
       "evidence": [

@@ -58,7 +58,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Update run: a patch a day that grows the factory](playbook/workflows/23-update-run.md) - rank, fix with a failing check first, compare, publish, record what was learned.
 - [Release: checks, build, publish authority, live parity, run line](playbook/workflows/35-release.md) - one path from a saved build to a live version.
 - [Comparable bar loop: visual, motion, UI & sightline parity](playbook/workflows/33-comparable-bar-loop.md) - 6-dimension `scripts/bar_check.py --grade` parity gate (`>= 8.0`, zero player-noticeable gaps).
-- [Live-play reference scout: isolated Sober capture & moment slicing](playbook/workflows/34-live-play-reference-scout.md) - isolated headless Sway + `grim` -> `capped ffmpeg` + `XTest` competitor scout via `scripts/live_play_scout.py`.
+- [Live-play reference scout: isolated Sober capture & moment slicing](playbook/workflows/34-live-play-reference-scout.md) - isolated headless Sway + `grim` -> `capped ffmpeg` + `XTest` competitor scout via `scripts/live_play_scout.py`; one-command real visits with mouse, keyboard and film via `scripts/live_visit.py`.
 - [Achievements](playbook/workflows/31-achievements.md) - data-driven list, saved progress, rewards, free badges; modules in `playbook/modules/achievements/`.
 - [Events: update events and automatic admin events](playbook/workflows/32-events.md) - same start in every server from server time, owner trigger, true odds; modules in `playbook/modules/events/`.
 - [Radar: stay current with nobody in the loop](playbook/workflows/43-radar.md) - daily `scripts/radar.py` files checked web findings into [radar notes](playbook/radar/README.md).
