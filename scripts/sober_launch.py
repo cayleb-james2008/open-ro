@@ -12,6 +12,8 @@ import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+import sober_owner
+
 CAPPED_BIN = Path.home() / "Work" / "scratch" / "games-20261214" / "capped"
 WIDTH, HEIGHT = 1920, 1080
 CAPTURE_FPS = 30
@@ -35,14 +37,15 @@ def assert_no_personal_sober(
     isolated_data_dir: Path | None = None,
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> None:
-    """Refuse to launch Sober if Cayleb's personal Sober session is active without account isolation."""
+    """Refuse to launch Sober while the owner's own is running or starting, without account isolation."""
     if isolated_data_dir is not None or allow_shared_account:
         return
     res = runner(["pgrep", "-x", "sober"], capture_output=True, text=True, check=False)
-    if res.returncode == 0 and res.stdout.strip():
+    # pgrep sees the program only; a launch that is still setting up shows in flatpak ps or as `flatpak run`.
+    if (res.returncode == 0 and res.stdout.strip()) or sober_owner.theirs(set(), set(), runner):
         raise RuntimeError(
-            "Personal Sober process is already running (pgrep -x sober matched); "
-            "refusing shared-account launch to avoid kicking Cayleb's live session. "
+            "Personal Sober process is open or starting; "
+            "refusing shared-account launch to avoid kicking the owner's live session. "
             "Wait until Sober exits or pass --isolated-data-dir with a separate account."
         )
 

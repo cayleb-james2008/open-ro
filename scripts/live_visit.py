@@ -23,17 +23,16 @@ it. Use a new OUTDIR for each visit. Append one JSON object per line to OUTDIR/c
     {"stop": true}                          end the visit; a running film is cut short and its frames are written
 
 OUTDIR/driver.log says what was done, refused or failed; start sending commands after "mouse and keyboard ready".
-The whole visit is recorded to OUTDIR/full_capture.mp4. It ends by itself after MAX_MINUTES or when a Roblox window
-shows on the real desktop, and it refuses to start while the owner's own client is running.
+The whole visit is recorded to OUTDIR/full_capture.mp4. It ends by itself after MAX_MINUTES, the moment the owner
+opens Roblox (his is left open, or started again if ours had stopped it from starting) or if our own window shows on
+the real desktop; the log's last line says which. It refuses to start while the owner's client is running or starting.
 """
 
 from __future__ import annotations
 
 import argparse
 import io
-import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -50,84 +49,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import live_play_scout as scout  # noqa: E402
-from wayland_hands import KEYS, Hands, keystroke  # noqa: E402
-
-FILM_MAX_S, HOLD_MAX_S, MOVE_MAX_S, BURST_MAX, TYPE_MAX = 30.0, 120.0, 10.0, 600, 500
-NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,59}")
-VERBS = ("shot", "burst", "film", "type", "key", "keys", "to", "click", "fire", "move", "wait", "stop")
-
-
-def _num(value: Any, what: str, lo: float, hi: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= value <= hi:
-        raise ValueError(f"{what} must be a number from {lo:g} to {hi:g}, not {value!r}")
-    return value
-
-
-def _list(value: Any, what: str, length: int) -> list:
-    if not isinstance(value, list) or len(value) != length:
-        raise ValueError(f"{what} takes {length} values, not {value!r}")
-    return value
-
-
-def _name(value: Any) -> str:
-    if not isinstance(value, str) or not NAME.fullmatch(value):
-        raise ValueError(f"a name is letters, digits, _ - and . (not first), not {value!r}")
-    return value
-
-
-def _key(value: Any) -> str:
-    if not isinstance(value, str) or value.lower() not in KEYS:
-        raise ValueError(f"unknown key {value!r}")
-    return value.lower()
-
-
-def parse(line: str) -> tuple[str, tuple]:
-    """(verb, arguments) of one command line; ValueError says what is wrong with it."""
-    command = json.loads(line)
-    if not isinstance(command, dict):
-        raise ValueError("a command is one JSON object")
-    verbs = [v for v in VERBS if v in command]
-    if len(verbs) != 1:
-        raise ValueError(f"one command per line, one of: {', '.join(VERBS)}")
-    verb = verbs[0]
-    extra = set(command) - {verb} - ({"sec"} if verb in ("key", "keys", "move") else set())
-    if extra:
-        raise ValueError(f"{verb} does not take {', '.join(sorted(extra))}")
-    value = command[verb]
-    if verb == "shot":
-        return verb, (_name(value),)
-    if verb == "burst":
-        name, count, every = _list(value, verb, 3)
-        return verb, (_name(name), int(_num(count, "count", 1, BURST_MAX)), _num(every, "every", 0, 60))
-    if verb == "film":
-        name, sec, x, y, w, h = _list(value, verb, 6)
-        x, y = int(_num(x, "x", 0, scout.WIDTH - 1)), int(_num(y, "y", 0, scout.HEIGHT - 1))
-        w, h = int(_num(w, "w", 1, scout.WIDTH - x)), int(_num(h, "h", 1, scout.HEIGHT - y))
-        return verb, (_name(name), _num(sec, "seconds", 0.1, FILM_MAX_S), x, y, w, h)
-    if verb == "type":
-        if not isinstance(value, str) or not 0 < len(value) <= TYPE_MAX:
-            raise ValueError(f"type takes 1 to {TYPE_MAX} characters")
-        for ch in value:
-            keystroke(ch)
-        return verb, (value,)
-    if verb == "key":
-        return verb, (_key(value), _num(command.get("sec", 0.06), "sec", 0, HOLD_MAX_S))
-    if verb == "keys":
-        if not isinstance(value, list) or not value:
-            raise ValueError("keys takes a list of key names")
-        return verb, ([_key(k) for k in value], _num(command.get("sec", 1), "sec", 0, HOLD_MAX_S))
-    if verb in ("to", "click"):
-        x, y = _list(value, verb, 2)
-        return verb, (_num(x, "x", 0, 1), _num(y, "y", 0, 1))
-    if verb == "move":
-        dx, dy = _list(value, verb, 2)
-        return verb, (_num(dx, "dx", -20000, 20000), _num(dy, "dy", -20000, 20000),
-                      _num(command.get("sec", 0.4), "sec", 0, MOVE_MAX_S))
-    if verb in ("fire", "wait"):
-        return verb, (_num(value, verb, 0, HOLD_MAX_S if verb == "fire" else 3600),)
-    if value is not True:
-        raise ValueError('stop is {"stop": true}')
-    return verb, ()
+from visit_commands import parse  # noqa: E402
+from wayland_hands import Hands  # noqa: E402
 
 
 def frame_name(name: str, index: int, ms: int) -> str:
@@ -313,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
                 for sig, handler in before.items():
                     signal.signal(sig, handler)
                 say("stopped")
+                for line in rig.notes:  # what happened to the owner's Roblox; the verdict is the log's last line
+                    say(line)
     return 1 if rig.escaped else 0
 
 
