@@ -124,6 +124,7 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
 
   local card = make("Frame", root, "Card")
   card.BackgroundTransparency, card.Size = 1, UDim2.fromScale(1, 1)
+  card.AnchorPoint, card.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5) -- so scaling grows evenly
   -- A big screen gets a bigger button; a phone's is already large for its screen.
   local camera = Workspace.CurrentCamera
   local size = make("UIScale", card, "Size")
