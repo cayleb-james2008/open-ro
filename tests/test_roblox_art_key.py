@@ -94,7 +94,7 @@ def test_a_key_that_cannot_be_checked_is_not_kept_and_is_named(page, tmp_path, m
         raise OSError("network down")
 
     monkeypatch.setattr(maker, "granted", unreachable)
-    with pytest.raises(RuntimeError, match="delete it: openro-k"):
+    with pytest.raises(RuntimeError, match="delete it: k"):
         maker.make(page, tmp_path / "k", 5, maker.READ)
     assert not (tmp_path / "k").exists()
 

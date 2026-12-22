@@ -67,11 +67,11 @@ def make(page, key_file: Path, universe: int, wanted: dict) -> None:
             raise RuntimeError(blocker.get("message") or "Creator Hub needs a person here")
 
     person_needed()
-    name = f"openro-{key_file.name}"[:50]
+    name = key_file.name[:31]  # the page reader takes any word of 32 letters or more for the key itself
     field = page.locator("#api-key-name")
     field.wait_for(state="visible", timeout=30000)
     field.fill(name)
-    page.get_by_role("button", name=re.compile(r"Save\s*&\s*Generate Key", re.I)).first.click(timeout=15000)
+    page.get_by_role("button", name=keys.SAVE).first.click(timeout=15000)
     for _ in range(60):
         person_needed()
         if page.get_by_text(re.compile(r"Unrestricted Experience Access", re.I)).count():

@@ -61,4 +61,4 @@ Owner, 22 Dec: "well neeed to grab the stats on how these do though, so we can i
 - The analytics key needs the game: `roblox_art_key.py listing.json` makes this game's own (`analytics_key_<game folder>`, tried first), or `roblox_analytics_key.py` the shared one ([39](39-analytics-and-onboarding.md)). Roblox cannot limit `ad.campaign:read` to one game.
 - The thumbnail key needs `universe.thumbnail` read and write on the game. The icon key needs asset read and write (`opencloud_api_key_chrono` for HarmonyGames).
 - The log is `listing.arttest.jsonl` beside the listing: commit it with the game.
-- Both tools are built and tested against a stand-in Roblox only; no icon or thumbnail has been sent and no number read yet. After the first real turn, open the game page and check the icon.
+- Reading works on the real Roblox (2026-12-22: ad numbers, ad pictures and the Home list of a real game, with a key from `roblox_art_key.py`). Sending has only run against a stand-in: no icon or thumbnail has been sent yet. After the first real turn, open the game page and check the icon.
