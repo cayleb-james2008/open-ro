@@ -39,6 +39,9 @@ def _row(row: dict) -> list[dict]:
     if row.get("why") == "no yes":
         out.append(item("person", "Say if the Roblox ads may go on", "They are paused, because the yes to spend does not "
                         "cover them any more. No is a fine answer.", "./ro allow", 26))
+    if row.get("why") == "waits":
+        out.append(item("person", "Say if the Roblox ads may go on", "They were paused, because Roblox did not say what they "
+                        "cost. It does again. No is a fine answer.", how.format("start"), 26))
     return out
 
 

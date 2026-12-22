@@ -18,6 +18,10 @@ Roblox names the right side as the limit of a weaker device in [its own example]
 
 Measure at the fullest place and the busiest moment: every plot built, every pet out. Write the spot and the numbers in `notes.md`, and measure there again after every big change.
 
+## Every window on a small screen
+
+Look at every window, shop and message at 667 x 375 and at 844 x 390: nothing cut off, nothing covered. `./ro play` measures the first screen only, so open the others yourself: [screens](../2-build/screens.md).
+
 ## On a real phone
 
 Studio runs on a strong computer, so "it is smooth here" proves nothing. Ask the person to try it once on the oldest phone in the house:

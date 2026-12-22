@@ -3,7 +3,7 @@
 **Open this when** a first look did not show what is wrong, or before a big release.
 **Done when** every question is marked, and the person knows the three that matter.
 
-One group is one sitting. Do groups 1 and 2 before you read any code, or give them to a fresh agent.
+One group is one sitting. Do groups 1 and 2 before you read any code, or give them to a fresh agent. Studio is busy? Read code first, and let somebody who has not read it judge the pictures.
 
 A game that is only on Roblox: first [protect the real saves](existing-game.md#1-look-at-it). Then let the tools look. What they find is not asked again.
 
@@ -29,7 +29,7 @@ Mark each question in `notes.md` as good, bad, not tested or does not apply, wit
 ## 2. Reading the screen
 
 5. What is the next goal? Show a fresh agent every picture. Good: the right answer each time.
-6. Is every word true? Cause each state, such as safe, full or locked. Good: signs, bars and timers say what really happens.
+6. Is every word true? Cause each state, such as safe, full or locked. Good: signs, bars and timers say what really happens. A button that promises ten gives ten, and a code from a posted video still works and pays what the video says.
 7. Do menus work with nothing and with a billion coins? Try both. Good: empty ones say how to start, full ones still fit.
 8. Is anything still shown that is over? Look for dates, seasons and "soon". Good: no old event, no door to nothing.
 9. Can players read it in other languages? Dashboard: **Audience**, **Localization**. Good: the source language is the game's own, and no word is part of a picture.
@@ -39,7 +39,7 @@ Mark each question in `notes.md` as good, bad, not tested or does not apply, wit
 10. Does playing well pay? Play one round with care and one just pressing. Good: care earns clearly more.
 11. How long do you only watch? Time it in the tenth round. Good: a tenth at most, and you can skip it.
 12. What comes after the last level, round or boss? Get there. Good: what you won and where to go next.
-13. Do you know why you lost? Lose on purpose. Good: the reason, what would help, and another try within seconds.
+13. Do you know why you lost? Lose on purpose. Good: the reason, what would help, and another try within seconds. Then do what the game advises and try again: did it help?
 14. Does a press wait for the server? Code: what each one runs first. Good: the device shows it at once, the server decides what you get.
 15. Does cheat protection throw out honest players? Code: `Kick`. Then play with the fastest gear. Good: never.
 

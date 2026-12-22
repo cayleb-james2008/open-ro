@@ -7,7 +7,7 @@ It is their game. Keep its style, its names and its rules. You are here to make 
 
 ## 1. Look at it
 
-One switch first, because tests in Studio can write into real saves. Ask the person to open the game in Studio, press **File**, **Experience Settings**, **Security** and switch off **Enable Studio Access to API Services** until you are done. Most games then start you like a new player, which is what you want to see.
+One switch first, because tests in Studio can write into real saves. Ask the person to open the game in Studio, press **File**, **Experience Settings**, **Security** and switch off **Enable Studio Access to API Services** until you are done. Most games then start you like a new player, which is what you want to see. Studio gives the owner every pass for free, so also test once on a copy with the passes off.
 
 ```sh
 ./ro new --link "https://www.roblox.com/games/123456/Their-Game"
@@ -46,9 +46,9 @@ Pick them in this order:
 
 ## 3. Change one thing
 
-There are no files to build here. The game lives on Roblox and you work on it in Studio.
+Is there a folder with a `default.project.json` for this game? Then change the files there and use the checks it has, because its next build erases what you change in Studio. Otherwise there are no files to build: the game lives on Roblox and you work on it in Studio.
 
-- Small and one at a time. Play it after every change.
+- Small and one at a time. Play it after every change. Cannot play now? Write a test that fails before and passes after, and note the change as not seen yet.
 - Change a script with Studio's own tool. Read the script again first, because the person may have changed it meanwhile.
 
 ```sh
@@ -60,7 +60,7 @@ There are no files to build here. The game lives on Roblox and you work on it in
 - **Never touch how it saves** without reading [updates](updates.md). Thousands of hours of other people can be in there.
 - Never delete something because you do not know what it is for. Ask, or leave it.
 
-`save` keeps the change on Roblox, but players do not see it yet. The person looks at it, then presses **File** and **Publish**. That sends out everything in the game, also what they have half built, so ask first. Studio asks for a name for this version: give them one line that says what is new.
+`save` keeps the change on Roblox, but players do not see it yet. The person looks at it, then presses **File** and **Publish**. That sends out everything in the game, also what they have half built, so ask first. Studio asks for a name for this version: give them one line that says what is new. Who is playing keeps the old version until their server is empty. `./ro publish --restart` moves them within ten minutes and publishes nothing.
 
 Roblox keeps every older version. To go back: [their games](https://create.roblox.com/dashboard/creations), the game, **Configurations**, **Places**, the place, **Version History**, **Restore**. Then open the game in Studio and publish it once more.
 

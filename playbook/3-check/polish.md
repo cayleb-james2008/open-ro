@@ -26,7 +26,7 @@ Give each idea four marks from 1 to 5:
 
 And one for how you know it: 1 when real players showed it, 0.8 when you saw it in the game yourself, 0.6 when a pretend player said it, 0.4 when it is a guess.
 
-**Players x gain x how you know it, divided by work + danger.** The highest is next.
+**Players x gain x how you know it, divided by work + danger.** The highest is next. Only a broken promise goes before all of it: what a video, a button or a sign said has to be true.
 
 - "On a phone the goal is hidden": 5 x 5 x 0.8 / (1 + 1) = 10
 - "A golden pet": 2 x 3 x 0.4 / (3 + 1) = 0.6

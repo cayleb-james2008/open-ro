@@ -159,7 +159,9 @@ class NoWayToOverspend(Case):
                 self.assertIn("cannot be read right now", said)
                 self.assertEqual(self.rows("paused")[0]["why"], "blind")
                 self.world.odd = {}
-                self.assertIn("switched it on again", self.do("check"))
+                self.assertIn("They can be read again. Ask the person", self.do("check"))
+                self.assertEqual(self.world.only["status"], "PAUSED")  # only a person says that it may go on
+                self.do("start")
                 self.runs_once()
                 self.anew()
 

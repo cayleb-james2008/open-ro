@@ -8,7 +8,7 @@ from pathlib import Path
 from .. import store
 from . import api, pictures, startpage, state
 from .answers import Refused, part, rows, whole
-from .rules import safe
+from .rules import safe, takes_a_link
 
 DEVICES = {"phone": "mobileEnabled", "tablet": "tabletEnabled", "computer": "desktopEnabled",
            "console": "consoleEnabled", "vr": "vrEnabled"}
@@ -16,7 +16,6 @@ LONGEST = 1000  # letters Roblox takes in a description
 MOST_PICTURES = 10
 LINK_TITLE = "Join our community server"
 INVITE = re.compile(r"https://(?:discord\.gg|discord\.com/invite)/[A-Za-z0-9-]{2,60}")
-NO_LINK = ("under-13", "13-15")  # Roblox takes a community link only from somebody of 16 or older
 
 
 # ---------------------------------------------------------------- what is there
@@ -79,7 +78,7 @@ def weak(seen: dict, game: dict, start: str) -> list[str]:
     if off:
         out.append(f"Nobody can play it on a {' or a '.join(off)}. If the game works there, switch it on: "
                    "./ro page set --devices phone,tablet,computer")
-    if game.get("discord") and not links(seen) and store.person().get("age") not in NO_LINK:
+    if game.get("discord") and not links(seen) and takes_a_link():
         out.append("The game has a Discord server, but players cannot find it from here: ./ro page set --discord LINK")
     try:
         safe(words, "description")

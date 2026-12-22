@@ -17,6 +17,7 @@ Most people who try a new game leave almost at once. Roblox counts who leaves wi
 
 ## Rules
 
+- **No character to walk with?** Then the first button glows, and nothing covers it.
 - **Close by.** The first thing to do is within 60 studs of the spawn and in plain sight. A player walks 16 studs a second, so 15 seconds of walking is far too long.
 - **One thing at a time.** One arrow, one goal on the screen, eight words at most. If the arrow already says it, no sign says it again.
 - **Show it.** An arrow on the floor says more than a sentence. Never open with a page of text.

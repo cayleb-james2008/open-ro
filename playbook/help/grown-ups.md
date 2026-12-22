@@ -13,7 +13,7 @@ Nothing, unless you say so.
 
 - Open-Ro, Roblox Studio and Discord are free. The AI app may need a paid plan.
 - Open-Ro spends money on ads and on nothing else. Before that, a page opens on this computer with the amount and the last day. Somebody ticks "I am 18 or older" and presses Yes. The AI has no command to say yes or to go above the amount. The page cannot see who ticked the box, so talk about it at home.
-- For ads, buy prepaid credit, save no card and leave auto-reload off. Then the credit is a second limit. Roblox lets anybody of 13 or older turn Robux into ad credit, and that cannot be turned back.
+- For ads, buy prepaid credit and save no card. Then the credit is a second limit. Roblox lets anybody of 13 or older turn Robux into ad credit, and that cannot be turned back.
 - A 1,000 Robux fee is one of two ways to open a game to players under 16. Roblox gives it back later, unless the game is removed for good. It is never needed to make or play a game.
 
 ## What it can see and do

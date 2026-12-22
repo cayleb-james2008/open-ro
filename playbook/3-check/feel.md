@@ -17,7 +17,7 @@ Do this for every button and every action of the first ten minutes.
 ./ro studio shot
 ```
 
-- Take the second picture right after the press. First switch off what runs by itself, such as an automatic fight, or the picture shows things the press did not do.
+- Take the second picture right after the press. First switch off what runs by itself, such as an automatic fight, or the picture shows things the press did not do. Play once more with everything on, because what starts by itself can spoil a moment.
 - Press the way a player does: `click`, `press`, `walk`. Never start the action from code. That makes a dead button look alive.
 - Write down what the game really did. Then give the fresh agent the two pictures and this:
 

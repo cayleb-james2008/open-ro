@@ -2,7 +2,9 @@
 
 import unittest
 
-from test_roblox_case import Case, png
+from test_roblox_case import Case, png  # it puts the folder of openro on the path
+
+from openro import store
 
 # Everything on Roblox's own page about paid random items that a thing for sale could be called or do.
 ON_THE_PAGE = (
@@ -58,6 +60,15 @@ class Words(Case):
         self.do(f"page picture thumbnail {self.file('join-our-discord.gg-lemon.png', png(1920, 1080))}", 1)
         self.assertIn('The name of the file says "discord"', self.printed)
         self.assertEqual(self.world.asked, [])
+
+    def test_under_16_nobody_is_sent_to_a_link_roblox_refuses(self):
+        for age, told in (("under-13", False), ("13-15", False), ("16-17", True), ("18+", True)):
+            with self.subTest(age):
+                store.save_person({**store.person(), "age": age})
+                self.printed = ""
+                self.do("page set --name 'Lemon discord'", 1)
+                self.assertEqual("--discord LINK" in self.printed, told, self.printed)
+                self.assertEqual("Take it out." in self.printed, not told, self.printed)
 
     def test_words_that_only_look_like_a_link_are_fine(self):
         for words in ("Also play https://www.roblox.com/games/123/Lemon and roblox.com/games/5",

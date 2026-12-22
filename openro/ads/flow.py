@@ -174,8 +174,8 @@ def look_first(row: dict) -> None:
     try:
         results.read(row)
     except store.Stop as problem:
-        raise store.Stop(f"It stays paused, because what it cost still cannot be read. {problem} The next check looks again, "
-                         f"and switches it on when that works: {command(row, 'check')}") from None
+        raise store.Stop(f"It stays paused, because what it cost still cannot be read. {problem} The next check looks again: "
+                         f"{command(row, 'check')}") from None
 
 
 def go_on(row: dict, live: Live) -> int:

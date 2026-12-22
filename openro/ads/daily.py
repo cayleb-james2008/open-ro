@@ -1,7 +1,7 @@
 """Looking after campaigns: the daily check, pausing and stopping.
 
-Alone, this only ever switches things off, or on again when it was itself that paused them because something could not be
-read. Starting, going on after a pause and more money are never decided here.
+Alone, this only ever switches things off. Starting, going on after a pause and more money are never decided here: the
+person may have said no in the meantime, on Roblox's own page or on another computer.
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ PAUSED = {
     "asked": "It is paused, because the person asked for it. When they want it to go on: {go}",
     "by hand": "Somebody paused it at {site}. Ask the person if it may go on. If yes: {go}",
     "no yes": "It is paused, because the person's yes to spend did not cover it any more. After a new yes: {go}",
+    "waits": "It is paused, because its numbers could not be read for a while. They can be read again. Ask the person if it may "
+             "go on. If yes: {go}",
     "closed": "It is paused, because the game was not open to everyone. Look again: ./ro page show. When it is open: {go}",
     "different": "It is paused, because it was not what was asked for. End it: {stop}",
 }
@@ -61,7 +63,7 @@ def care(row: dict) -> None:
         seen = results.read(row)
     except (web.Refused, web.Unsure, money.Odd) as problem:
         return flow.hold(row, live, "blind", f"{rules.decide(row['total'], None, now, now, []).why} {problem} The next check "
-                         "looks again, and switches it on again when the numbers can be read.")
+                         "looks again.")
     row["seen"] = max(row.get("seen", 0), seen.spent)
     book.save(row)
     judge(row, live, seen, now)
@@ -80,8 +82,9 @@ def judge(row: dict, live: Live, seen: results.Seen, now: dt.datetime) -> None:
         flow.stop(row)
         return print(f"DID: ended it. {step.why}")
     if row["state"] == "paused":
-        flow.go_on(row, live)
-        print("DID: switched it on again, because everything can be read again.")
+        row["why"] = "waits"
+        book.save(row)
+        return print(PAUSED["waits"].format(go=command(row, "start")))
     if step.do == "pause ad":
         cuts[step.ad] = book.stamp()  # before it is done, so after a crash no second one goes on the same day
         book.save(row)

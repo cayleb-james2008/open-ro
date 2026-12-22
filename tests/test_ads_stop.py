@@ -79,7 +79,8 @@ class PausingAndStopping(Case):
         self.assertIn("Kite Hill:\nDay 1 of 2", said)
         self.assertEqual([one["status"] for one in self.world.campaigns.values()], ["PAUSED", "ACTIVE"])
         first.update(reviewStatus="APPROVED", reviewIssues=[])
-        self.assertIn("switched it on again", self.do("check"))
+        self.assertIn("They can be read again. Ask the person", self.do("check"))
+        self.assertEqual([one["status"] for one in self.world.campaigns.values()], ["PAUSED", "ACTIVE"])
 
     def test_one_that_cannot_be_ended_never_keeps_the_next_one_running(self):
         """Our list is lost, so they are found by their names. The first one says no, again and again."""
@@ -174,7 +175,7 @@ class WhateverIsBroken(Case):
                 self.try_to(line)
                 self.world.troubles.clear()
                 self.assertEqual(self.status(), wanted)
-                self.assertIn({"check": "switched it on again", "pause": "the person asked for it", "stop": "has ended"}[line],
+                self.assertIn({"check": "They can be read again", "pause": "the person asked for it", "stop": "has ended"}[line],
                               self.do("check"))
                 self.anew()
 
@@ -185,7 +186,9 @@ class WhateverIsBroken(Case):
         self.assertIn("DID: paused it, to be safe", self.do("check", 1))
         self.assertEqual(self.status(), "PAUSED")
         store.write_text(path, text)
-        self.assertIn("switched it on again", self.do("check"))
+        self.assertIn("They can be read again. Ask the person", self.do("check"))
+        self.assertEqual(self.status(), "PAUSED")
+        self.do("start")
         self.assertEqual(self.status(), "ACTIVE")
 
     def test_our_list_is_damaged_or_gone(self):
@@ -260,12 +263,31 @@ class WhateverIsBroken(Case):
     # ------------------------------------------------ what the person asked for comes first
     def test_a_pause_of_the_person_is_never_undone(self):
         self.world.trouble("metrics", 500, 4)
-        self.assertIn("switches it on again", self.do("check"))  # that would happen by itself
+        self.do("check")
         self.do("pause")
         self.assertIn("the person asked for it", self.do("check"))
         self.assertEqual(self.status(), "PAUSED")
         self.do("start")
         self.assertEqual(self.status(), "ACTIVE")
+
+    def test_a_no_the_check_cannot_see_is_never_undone(self):
+        """It paused them itself, because nothing could be read. Meanwhile the person said no, in a way it does not notice."""
+        def on_the_page():
+            self.world.only["status"] = "PAUSED"
+
+        def yes_taken_back_and_given_for_something_else():
+            store.write_json(store.private_home() / "limits.json", {})
+            self.allow(20)
+        for no in (on_the_page, yes_taken_back_and_given_for_something_else):
+            with self.subTest(no.__name__):
+                self.world.trouble("metrics", 500, 4)
+                self.assertIn("paused all of it", self.do("check"))
+                no()
+                for _ in range(2):
+                    self.later(days=1)
+                    self.do("check")
+                    self.assertEqual(self.status(), "PAUSED")
+                self.anew()
 
     def test_a_pause_before_anybody_knows_if_it_is_there(self):
         self.do("stop")

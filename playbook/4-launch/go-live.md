@@ -78,6 +78,6 @@ Who is playing keeps the old version until their server is empty. `./ro publish 
 | Roblox says | Then |
 | --- | --- |
 | The account is too new, or not checked | The age check, or wait until it is two days old |
-| No permission | The key misses something: `./ro connect roblox --again` |
+| No permission | The key misses something. `./ro connect roblox --check` says what. Add it to the same key, a new one is not needed |
 | It was saved but is not live | They open the game in Studio and press **File**, then **Publish**. Studio says what is missing |
 | Nothing at all | Run the same command again. It looks first, so nothing happens twice |

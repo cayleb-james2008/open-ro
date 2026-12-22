@@ -23,7 +23,7 @@ A usual test is a week at 5 dollars a day, so 35 dollars. They have less? Three 
 2. **Plan.** `./ro ads plan`, or for a chosen amount `./ro ads plan --budget 15 --days 3`. It buys and changes nothing. Read the person what it says: for how long, the most it can cost, how many Robux that is right now, and Roblox's own guess how many will play. When twice the money brings hardly more players, take the smaller amount.
 3. **A yes.** The plan has the line to ask with, for exactly this plan. An adult answers on their own page. One yes counts for the whole amount until its last day. You can never raise it yourself, and all campaigns together stay below it.
 4. **Buy the credit, only after that yes.** `./ro clicks roblox-credit` has the clicks. They buy as much as the plan says and save no card. Roblox lets anybody of 13 or older turn Robux into ad credit, and that can never be turned back. Open-Ro asks for an adult's yes either way.
-5. **Start.** Run the plan's last line, with its amount and days. `./ro ads start` alone can choose a bigger amount. Roblox looks at every ad first, usually within a day. When the days are over or the credit is used up, the ads stop by themselves.
+5. **Start.** `./ro ads start` takes exactly the last plan the person saw: that game, that amount, those days. A plan counts for 7 days and for one ad. For any other numbers, smaller ones too, show a new plan first. Roblox looks at every ad first, usually within a day. When the days are over or the credit is used up, the ads stop by themselves.
 
 Good pictures decide more than anything else. Give it five or more different ones, made as in [the game's page](store-page.md).
 
@@ -37,7 +37,7 @@ It is part of `./ro today`. It looks at the real results and switches off a pict
 
 Leave a new campaign alone for the first three days. Numbers that young are luck.
 
-A break: `./ro ads pause`, and `./ro ads start` goes on. For good: `./ro ads stop`. About three days after the end, the daily check gives back what was not used, so it can be spent again inside the same yes. Credit that is left stays in their ads account.
+A break: `./ro ads pause`, and `./ro ads start` goes on with the same ad, for no more than was planned. If another plan was shown since, it starts nothing and says how to go on with the old ad or end it. For good: `./ro ads stop`. About three days after the end, the daily check gives back what was not used, so it can be spent again inside the same yes. Credit that is left stays in their ads account.
 
 ## What did it teach you?
 

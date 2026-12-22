@@ -96,7 +96,9 @@ class Attacks(case.Case):
         self.world.trouble(ONE, 404)
         self.assertIn("does not show the campaign", self.do("check", 1))
         self.assertEqual((limits.spent("usd"), self.status()), (20.0, "PAUSED"))
-        self.assertIn("Nothing to change", self.do("check"))  # there it is again
+        self.assertIn("They can be read again. Ask the person", self.do("check"))  # there it is again
+        self.assertEqual(self.status(), "PAUSED")
+        self.do("start")
         self.assertEqual(self.status(), "ACTIVE")
 
     def test_one_that_shows_up_after_it_was_given_up(self):

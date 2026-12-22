@@ -24,7 +24,7 @@
     "title": "Roblox's age check",
     "why": "Roblox asks every creator for this before friends can join a game or it can go public. It is a face scan or an ID, done on Roblox's own site. I never see it.",
     "do": [
-      "Open [your Roblox settings](https://www.roblox.com/my/account#!/info) and look for **Age check** under **Account Info**.",
+      "Open [your Roblox settings](https://www.roblox.com/my/account#!/info), then **Account info**. Under **Age Group** press **Continue with selfie**, or **Continue with ID** if you are 13 or older.",
       "Follow the steps there. It takes a minute or two.",
       "Under 13? Ask a parent to do this with you."
     ]
@@ -34,7 +34,7 @@
     "why": "You can invite up to 10 friends to a game nobody else can see yet.",
     "do": [
       "Open Roblox Studio and open your game from the start page, under your own games.",
-      "Press **Collaborate** at the top right and choose **Early testers**. If it is not there: **File**, then **Invite early testers**.",
+      "Press **File** at the top left, then **Invite early testers**.",
       "Pick your friends and press **Invite**. They get a message in Roblox.",
       "A friend is missing from the list? They need Roblox's age check too. If they are much older or younger than you, you first have to be trusted friends."
     ]
@@ -43,6 +43,7 @@
     "title": "Open the game to everyone",
     "why": "This makes the game public. Roblox lets a new game be played by people of 16 and over who did the age check, and by your trusted friends. For younger players Roblox has extra rules, and I can help with those later.",
     "do": [
+      "Your account has to be at least two days old and needs Roblox's age check first.",
       "Open Roblox Studio and open your game from the start page, under your own games.",
       "Press **File**, then **Publish**, then **Continue**.",
       "It asks if the game has age-restricted content, such as heavy violence or gambling. Press **No** if it has none of that. If you are not sure, ask me first.",
@@ -157,6 +158,19 @@
       "Tick the two safety boxes if they are not ticked yet: a checked email address, and scanning pictures from everyone. Press **Next**.",
       "For the rules channel pick **#rules**. For community updates pick **#staff**. Press **Next**.",
       "Read the last page, tick the box if you agree, and press **Finish Setup**. Then tell me it is done."
+    ]
+  },
+  "roblox": {
+    "title": "Connect your Roblox account",
+    "why": "This makes a key. With it I can put your game on Roblox, change its page, add things to sell and read its numbers. I cannot sign in as you, and I never spend your Robux. You can switch it off any time.",
+    "box": "Your Roblox key",
+    "do": [
+      "Open [the key page](https://create.roblox.com/dashboard/credentials?prefill=1&scope=universe%3A*%3Awrite%2Cpublish&scope=universe.place%3A*%3Awrite&scope=universe.analytics%3A*%3Aread&scope=universe.thumbnail%3A*%3Aread%2Cwrite&scope=asset%3A*%3Aread%2Cwrite&scope=game-pass%3A*%3Aread%2Cwrite&scope=developer-product%3A*%3Aread%2Cwrite) and sign in with the account the game belongs to. If you see no form after signing in, press this link once more.",
+      "Give the key a name, for example Open-Ro.",
+      "Look at **Access Permissions**. Everything I need is chosen already. If the page says that something could not be added, go on anyway: I check the key and tell you what is missing.",
+      "Press **Save & Generate key**. A very long text appears. Copy all of it.",
+      "Paste it in the box below and press **Connect**. Show it to nobody, and do not put it in the chat.",
+      "It works for all your games, also new ones. Later you can open [your keys](https://create.roblox.com/dashboard/credentials) to limit most of it to one game, or to switch it off."
     ]
   }
 }

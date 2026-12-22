@@ -40,7 +40,7 @@ Change the camera, the character and the light, and take ten. If your app can ma
 ./ro page picture icon lemon-face.png
 ```
 
-Roblox can show different people different wide pictures and find out which works best. The person switches that on once: on [their games](https://create.roblox.com/dashboard/creations) they pick the game, then **Configurations**, **Places**, the place, **Thumbnails**, **Edit active thumbnails**, and tick two to five. When each was seen about 1,000 times, replace the weakest with a new idea.
+Roblox can show different people different wide pictures and find out which works best. The command above does that too, from two pictures on, and keeps the newest five active. `./ro page show` says how many are. A picture bigger than 1920 by 1080, or of 3 MB and more, only goes on the game's own page: save it smaller, as a JPG, and run the command again. When each was seen about 1,000 times, replace the weakest with a new idea.
 
 ## The icon
 

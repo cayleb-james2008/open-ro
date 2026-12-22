@@ -33,6 +33,11 @@ REMINDER = ("If luck decides what this gives, if it changes somebody's luck, or 
             f"with luck in it, the game has to show every chance before they pay. The rules: {LUCK}")
 
 
+def takes_a_link() -> bool:
+    """Roblox takes a link to a community only from somebody of 16 or older."""
+    return store.person().get("age") not in ("under-13", "13-15")
+
+
 def safe(text: str, where: str) -> str:
     """A game's own words may not name other sites or lead there. Only the link field is for that."""
     rest = ON_ROBLOX.sub(" ", text)
@@ -40,8 +45,9 @@ def safe(text: str, where: str) -> str:
     if hit:
         raise store.Stop(
             f'The {where} says "{hit[0][:80]}". Roblox does not allow the names and addresses of other sites there: '
-            f'{LINKS}\nWrite "Join our community server. The link is on this page." instead, and put the link in its '
-            "own field: ./ro page set --discord LINK. If it is not an address at all, put a space behind the dot.")
+            f"{LINKS}\n" + ('Write "Join our community server. The link is on this page." instead, and put the link in its '
+                             "own field: ./ro page set --discord LINK." if takes_a_link() else "Take it out.")
+            + " If it is not an address at all, put a space behind the dot.")
     return text
 
 
