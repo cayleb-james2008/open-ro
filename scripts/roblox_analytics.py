@@ -3,8 +3,8 @@
 
     roblox_analytics.py <game> [--days 7] [--end YYYY-MM-DD] [--version N] [--funnel NAME] [--json]
 
-Uses ~/.config/openro-cloud/secrets/analytics_key when present (roblox_analytics_key.py makes it, read
-only), else the game's key; either needs universe-analytics > universe.analytics:read for the experience.
+Tries ~/.config/openro-cloud/secrets/analytics_key_<game folder> (roblox_art_key.py), then analytics_key
+(roblox_analytics_key.py), then the game's key; each needs universe.analytics:read for the experience.
 roblox_cloud.py loads keys and never prints them.
 The observation is stored for `factory.py status/next`. D1 retention and first-play bounce are shown
 as Roblox returns them and are not stored: Roblox does not document their unit.
@@ -28,26 +28,52 @@ CONTEXT = ("ForwardD1Retention", "RFYDuration0To60")
 POLL_LIMIT_SEC = 180
 
 
-def call(universe: int, method: str, path: str, body: bytes | None = None) -> dict:
-    """With the read-only analytics key if there is one, else (or if Roblox refuses it) the game's key."""
-    analytics = roblox_cloud.CONFIG / "secrets" / "analytics_key"
-    if "ROBLOX_CLOUD_KEY_FILE" not in os.environ and analytics.is_file():
+def game_folder(universe: int) -> str | None:
+    """The folder name of the registered game with this universe."""
+    try:
+        games = factory.load_games()
+        return next((factory.game_dir(game).name for game in games.values()
+                     if game.get("universeId") == universe), None)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def key_paths(universe: int, game: str | None = None) -> list:
+    """Key files to try, in order: the game's own analytics_key_<game folder>, the shared analytics_key, then
+    None for the key roblox_cloud.py picks for the universe."""
+    if "ROBLOX_CLOUD_KEY_FILE" in os.environ:
+        return [None]
+    secrets = roblox_cloud.CONFIG / "secrets"
+    game = game or game_folder(universe)
+    named = [secrets / name for name in ([f"analytics_key_{game}"] if game else []) + ["analytics_key"]]
+    return [path for path in named if path.is_file()] + [None]
+
+
+def call(universe: int, method: str, path: str, body: bytes | None = None, game: str | None = None) -> dict:
+    """With the first key Roblox accepts."""
+    refused = None
+    for key_path in key_paths(universe, game):
         try:
-            return roblox_cloud.call(universe, method, path, body, key_path=analytics)
+            return roblox_cloud.call(universe, method, path, body, key_path=key_path)
         except SystemExit as error:
             if not re.search(r"-> 40[13] ", str(error)):
                 raise
-    return roblox_cloud.call(universe, method, path, body)
+            refused = error
+        except FileNotFoundError:
+            if refused is None:
+                raise
+    raise refused
 
 
-def query(universe: int, path: str, body: dict) -> list:
-    out = call(universe, "POST", f"/analytics-query-api/v1/universes/{universe}/{path}", json.dumps(body).encode())
+def query(universe: int, path: str, body: dict, game: str | None = None) -> list:
+    out = call(universe, "POST", f"/analytics-query-api/v1/universes/{universe}/{path}", json.dumps(body).encode(),
+               game)
     deadline = time.monotonic() + POLL_LIMIT_SEC
     while not out.get("done"):
         if time.monotonic() > deadline:
             raise ValueError(f"Roblox is still computing {path} after {POLL_LIMIT_SEC}s; run it again")
         time.sleep(float(os.environ.get("ROBLOX_CLOUD_POLL", "3")))
-        out = call(universe, "GET", f"/analytics-query-api/{out['path']}")
+        out = call(universe, "GET", f"/analytics-query-api/{out['path']}", game=game)
     if out.get("error"):
         raise ValueError(f"{path}: {out['error'].get('message')}")
     return out["response"]["values"]

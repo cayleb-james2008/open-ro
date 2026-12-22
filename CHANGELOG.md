@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Which store picture works, saved every day:** `scripts/roblox_art_stats.py` keeps Roblox's per-picture Home and ad numbers past the 30 days Roblox holds them, and builds one page that says how sure each rate is, what the traits hint at and what to keep or swap. It tests ten pictures in rounds of five, and `roblox_art_key.py` makes the game's own read-only key. Tested against a stand-in Roblox only.
+
 - **Finish a game's Discord server for launch:** `openro-rs discord api` makes the setup calls on the connected server only (no deletes, bans, member edits, staff powers or pings), and each game's `discord/game.json` can now give its own words for the starter and role cards under `cards`.
 
 - **Cleaner repository:** removed the committed `tools/voxel-viewer` node_modules and renders (about 3,800 files), stale handoff and desktop notes, old host audits, unused app screenshots and the archived Snipe for Anime Pixel notes. The README now describes the Rust app as the local service it is, and AGENTS.md carries the repository standard.

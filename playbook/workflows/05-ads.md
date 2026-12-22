@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-17
+updated: 2026-12-22
 ---
 
 # Ads and store art
@@ -11,7 +11,7 @@ Skills: `ads-optimizer`, `launch-loop`, `anime-art-forge`.
 1. The owner approves publishing a campaign and any Robux spend; tell him the exact amount first. Never enter a code that authorizes spending. Cap 1,000 Robux unless he says otherwise.
 2. owner(2026-12-15): "new games + new small ad budget until one of the games picks up, then we go all in on more ads + stronger updates". No new money into Untitled Anime Card Game for now.
 3. Before spending: the game has a custom thumbnail and a gameplay video, the first five minutes hold up in play, and every claim on a thumbnail matches the game's real odds.
-4. Read Ads Manager daily, pause losers, log each decision in `state/<game>.md` ([ads-optimizer](../../skills/openro-quality/ads-optimizer/SKILL.md), `docs/ADS-OPTIMIZER.md`). Trust a click-through rate only after 1,000 impressions and start the next batch from what won.
+4. Read Ads Manager daily, pause losers, log each decision in `state/<game>.md` ([ads-optimizer](../../skills/openro-quality/ads-optimizer/SKILL.md), `docs/ADS-OPTIMIZER.md`). Trust a click-through rate only after 1,000 impressions and start the next batch from what won. Every game saves its picture numbers daily from launch and reads them as one page ([47](47-art-testing.md), `roblox_art_stats.py`).
 
 A custom thumbnail is also required for Home: games with only the default one get no homepage recommendations ([Roblox, 19 Oct 2026](https://devforum.roblox.com/t/4945086); 16:9, ideally 1920x1080, up to five).
 
