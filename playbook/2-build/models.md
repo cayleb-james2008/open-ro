@@ -13,7 +13,6 @@ Stop at the first that fits.
 
 | From | Good for | How |
 | --- | --- | --- |
-| The showroom | Things that already look right and are light | [Copy a stand](../../showroom/README.md) |
 | Your own code | Anything built from simple shapes: fences, houses, signs, crystals | A few parts in `src/server/Game`, or build it once and keep it |
 | Roblox's store | Ordinary things with a lot of detail | `./ro find model palm tree` |
 | Roblox's generator | Something special that nobody else has | `./ro studio make` |

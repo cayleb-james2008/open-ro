@@ -5,7 +5,7 @@ from __future__ import annotations
 import platform
 import sys
 
-from . import store, toolbox
+from . import rounds, store, toolbox
 
 ACCOUNTS = {
     "roblox": "needed to put a game online",
@@ -49,8 +49,13 @@ def run(args) -> int:
     for slug, game in games.items():
         print(f"GAME      {slug:<20} {game.get('stage', '')}  {game.get('idea', '')[:80]}")
 
+    failing = rounds.trouble()
+    if failing:
+        print(f"DAILY     {failing}")
     print("\nNEXT")
     steps = []
+    if failing:
+        steps.append(f"Tell the person first: {failing} Then help with it: ./ro schedule")
     if missing == "studio":
         steps.append("The person has to install Roblox Studio. Show them: ./ro clicks studio. Do not wait for it: ask "
                      "about the game and start building meanwhile.")

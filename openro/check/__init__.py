@@ -124,9 +124,24 @@ def show(slug: str, rows: list, first: list) -> int:
 
 def add_args(parser) -> None:
     parser.add_argument("game", nargs="?", help="which game; leave out for the one you worked on last")
+    parser.add_argument("--test", metavar="NAME", help="only run the test files with this in their name")
     parser.epilog = LIMIT
 
 
 def run(args) -> int:
     slug, game = store.pick(args.game)
+    if args.test:
+        return one_test(slug, game, args.test)
     return show(slug, *look(slug, game))
+
+
+def one_test(slug: str, game: dict, name: str) -> int:
+    folder = build.project(slug)
+    if game.get("theirs") or not any(name in path.name for path in folder.glob("tests/**/*.spec.luau")):
+        raise store.Stop(f"There is no test file with {name} in its name. Tests are files like tests/{name}.spec.luau.")
+    found = tools.tests(folder, name)
+    for row in found:
+        print(f"{row['file']}: {row['say']}")
+    if not found:
+        print(f"The tests with {name} in their name pass. Before you go on: ./ro check {slug}")
+    return 1 if found else 0

@@ -23,6 +23,8 @@ Run it, do what it says, run it again. It always prints exactly one next step un
 
 Explain the key like this: "It is the bot's password. Whoever has it can speak as your bot. So it only goes into that page."
 
+Do not click around in their signed-in Discord with a script or a browser tool: that can sign them out. Tell them the clicks instead.
+
 You do the rest: channels, rules, safety texts, filters against spam and scams, and an invite that never runs out. While they click, make the words fit the game in `my-games/<game>/discord/server.json`. Keep it small: ten busy channels are better than thirty empty ones.
 
 **A server that people already use** is safe. `./ro discord start` first shows everything it would add, and it waits for the person's yes. Nothing is ever deleted or renamed. The most it changes about a channel that is there: in one meant for reading, such as #rules, members can no longer write. `./ro discord setup --preview` shows the list again.
@@ -62,6 +64,7 @@ Ask the person once if you may read the open channels. Then the same command als
 
 | What | Do |
 | --- | --- |
+| An alert called Possible under-13 | Nothing was blocked. Show the person the message. If it really is a child under 13, only they can remove them and report it to Discord |
 | Rude or a scam | `./ro discord moderate delete --message LINK --reason "scam link"`. You get a copy of it, and for that you need the yes to reading. Without it: `--no-copy` |
 | Does not stop | `./ro discord moderate timeout --message LINK --minutes 60 --reason "kept insulting others"` |
 | Throwing somebody out | Only the person does that, in Discord |

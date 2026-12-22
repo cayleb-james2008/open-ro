@@ -56,6 +56,6 @@ Read each one aloud. Would a ten-year-old know what to do? Shorten it once more.
 
 ## When you are stuck
 
-After two rounds without getting better, the idea is the problem and not the details. Build that one thing new in a different way, for example smaller, with fewer parts, or with a model from the [showroom](../../showroom/README.md).
+After two rounds without getting better, the idea is the problem and not the details. Build that one thing new in a different way, for example smaller, with fewer parts.
 
 **Next:** let somebody else judge: [pretend players](players.md), and [does it feel good?](feel.md)

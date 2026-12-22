@@ -35,6 +35,31 @@ Two changes that nearly always help:
 
 One for the next minute, one for this visit and one for the coming days. The nearest one is always on the screen, with a bar and with what you get for it. When it is reached, the next one takes its place at once.
 
+## Coming back
+
+Pick at least two, and build the first before the game goes online:
+
+| Reason | Smallest version | Pass test |
+| --- | --- | --- |
+| Something kept growing | Pay for the time away, with a limit | A [save from yesterday](../3-check/players.md#a-save-to-test-with) shows it on the first screen |
+| A gift that grows | One button, bigger each day in a row, never taken away | It says what tomorrow's gift is |
+| Small tasks | Three new ones each day ([tasks](../2-build/systems/tasks.md)) | One can be done in the first five minutes |
+| Something half finished | The next goal, partly filled, saved | The bar is where you left it |
+
+Then do as the top games do: ask of each of your three references why somebody opens it tomorrow, and check that your answer is no weaker.
+
+## Together
+
+Roblox counts days played with friends. The game must still be fun alone. Add at least one:
+
+- **Help.** Two do it faster, or one thing needs two.
+- **Show off.** What you earned is seen by others: a house, a pet, a trail, a [top list](../2-build/systems/top-lists.md).
+- **Compete.** A race or a round where the loser still gets something.
+
+And make inviting one press: a button that calls `SocialService:PromptGameInvite(player)` on the player's side, after asking `CanSendGameInviteAsync`, both inside `pcall` ([invite prompts](https://create.roblox.com/docs/production/promotion/invite-prompts)). Never give power for inviting that others cannot earn.
+
+It passes when `./ro play --players 2` shows both seeing each other's progress and doing the shared thing, and nobody can spoil it for the other.
+
 ## Where people stop
 
 Look at the gaps between two steps. Somebody got something new, does not know what to do with it, and leaves. So:

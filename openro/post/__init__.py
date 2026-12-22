@@ -15,13 +15,15 @@ from .sites import SITES
 
 LONGEST = 2200  # letters; TikTok and Instagram cut off what is longer
 TITLE = 100
+AI_LABEL = ("TELL THE PERSON, for TikTok: this cannot set the label for AI. If the video has an AI voice, or AI pictures that look "
+            "real, open \"Show more\" in the browser window and switch on \"AI-generated content\" before you say yes.")
 
 
 def add_args(parser) -> None:
     parser.add_argument("video", nargs="?", help="the video; leave out to see what was posted")
     parser.add_argument("--text", default="", help="the words under it, with two to four #tags at the end")
     parser.add_argument("--title", default="", help="for YouTube; the first line of the text when left out")
-    parser.add_argument("--on", nargs="+", choices=list(SITES), default=list(SITES), help="only there")
+    parser.add_argument("--on", nargs="+", choices=list(SITES), help="only there")
     parser.add_argument("--yes", action="store_true", help="the person said yes: press the last button")
     parser.add_argument("--kids", action="store_true", help="the video is made for children (YouTube asks)")
     parser.add_argument("--sign-in", action="store_true", help="open the window for the person to sign in")
@@ -116,12 +118,26 @@ def one(name: str, job: dict, args, slug: str, at: str) -> bool:
     return False
 
 
+def where(asked: list[str] | None) -> list[str]:
+    """The sites to use. From 13 to 15 only YouTube, unless another one was asked for by name."""
+    young = store.person().get("age") == "13-15"
+    if asked:
+        if young and "tiktok" in asked:
+            print("TELL THE PERSON: TikTok shows videos from people of 13 to 15 to nobody they do not know.")
+        return asked
+    if not young:
+        return list(SITES)
+    print("From 13 to 15 this uses YouTube only: TikTok shows their videos to nobody new, and Instagram keeps the account "
+          "private until a parent changes that. Another site only if they ask for it: --on NAME")
+    return ["youtube"]
+
+
 def run(args) -> int:
     slug, _ = store.pick(args.game)
     if store.person().get("age") == "under-13" and (args.video or args.sign_in):
         raise store.Stop("These sites are for people of 13 and older. A parent can post the video from their own account: give them the file.")
     if args.sign_in:
-        return sign_in(args.on)
+        return sign_in(where(args.on))
     if not args.video:
         return show(slug)
     file, text = find(slug, args.video), args.text.strip()
@@ -132,13 +148,16 @@ def run(args) -> int:
     done = {row["on"] for row in store.read_lines(book(slug)) if row["video"] == file.name}
     title = (args.title or text.split("\n")[0]).strip()[:TITLE]
     job, fine = {"file": file, "text": text, "title": title, "kids": args.kids}, True
-    names = [name for name in args.on if args.again or name not in done]
-    for name in args.on:
+    on = where(args.on)
+    names = [name for name in on if args.again or name not in done]
+    for name in on:
         if name not in names:
             print(f"{SITES[name].name}: {file.name} was posted there before. Once is enough; --again posts it once more.")
     at = browser.reach() if names else ""
     for name in names:
         fine = one(name, job, args, slug, at) and fine
+    if "tiktok" in names and not args.yes:
+        print(AI_LABEL)
     if names and not args.yes and fine:
         print("Nothing is public yet. OPEN the pictures. When the person has said yes to posting: the same command with --yes")
     return 0 if fine else 1

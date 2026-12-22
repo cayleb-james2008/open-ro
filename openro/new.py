@@ -94,6 +94,6 @@ def run(args) -> int:
 NEXT
 1. Read {folder / 'README.md'}: how a game is put together. It is short.
 2. Fill in "What the player does" in {store.game_dir(slug) / 'notes.md'}.
-3. Read the page for its kind in playbook/2-build/recipes, and look at ./ro showroom before you draw your own
+3. Read the page for its kind in playbook/2-build/recipes
 4. Build the first minute, then see it: ./ro play {slug}""")
     return 0

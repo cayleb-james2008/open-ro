@@ -70,4 +70,4 @@ Offer the closest idea that is fine instead of only saying no.
 
 The full rules: [Roblox Community Standards](https://about.roblox.com/community-standards). How they are kept in real life: [what is really allowed](../help/rules.md).
 
-**Next:** [what the player does](core-loop.md), then [the first minute](../2-build/first-minute.md).
+**Next:** [find three top games](study.md) of this type, then [what the player does](core-loop.md) and [the first minute](../2-build/first-minute.md). When it runs, it is only a first draft: [make it as good as the best](../3-check/polish.md).

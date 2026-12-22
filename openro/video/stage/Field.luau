@@ -9,7 +9,7 @@ local function dice(one, two)
 	return value - math.floor(value)
 end
 
--- put(home, name, x, z, degrees, size, options) places a model of the showroom.
+-- put(home, name, x, z, degrees, size, options) places a model of the props folder.
 return function(home, put, dark, snow)
 	local grass = if snow then rgb(224, 234, 248) else rgb(118, 186, 90)
 	local ground =

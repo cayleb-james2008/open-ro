@@ -40,6 +40,7 @@ class Live:
     refused: bool = False  # all of its pictures, so nobody sees it
     shown: bool = False  # may anybody have seen it?
     learning: bool = False
+    budget: int = 0  # cents, as Roblox has it now. 0 when it cannot be read
 
 
 # ---------------------------------------------------------------- making it
@@ -127,7 +128,8 @@ def _live(row: dict, found: dict, ads: list[dict]) -> Live:
     if "QPP_AUTO_PAUSED" in reasons:
         notes.append(f"Roblox paused it by itself. The person can see why at {SITE}")
     for ad in refused:
-        issue = next(iter(ad.get("reviewIssues") or []), {})
+        issues = ad.get("reviewIssues")
+        issue = next((one for one in issues if isinstance(one, dict)), {}) if isinstance(issues, list) else {}
         notes.append(f"Roblox refused picture {ad.get('creativeAssetId')}"
                      + (f'. It said: "{web.quote(issue.get("message"))}"' if issue.get("message") else ""))
     return Live(
@@ -136,7 +138,15 @@ def _live(row: dict, found: dict, ads: list[dict]) -> Live:
               and ad.get("reviewStatus") != "REJECTED"} for ad in ads if ad.get("status") != "REMOVED"],
         ends=_moment((found.get("schedule") or {}).get("endTime")), learning="LEARNING" in reasons,
         refused=found.get("deliveryStatus") == "REJECTED" or bool(ads and len(refused) == len(ads)),
-        shown=found.get("deliveryStatus") == "SERVING" or any(ad.get("reviewStatus") == "APPROVED" for ad in ads))
+        shown=found.get("deliveryStatus") == "SERVING" or any(ad.get("reviewStatus") == "APPROVED" for ad in ads),
+        budget=_budget(found))
+
+
+def _budget(found: dict) -> int:
+    try:
+        return money.from_micros((found.get("budget") or {}).get("amountMicros"))
+    except money.Odd:
+        return 0
 
 
 def _wrong(row: dict, found: dict) -> list[str]:
@@ -200,11 +210,28 @@ def switch_off_ad(row: dict, ad: str) -> None:
 
 # ---------------------------------------------------------------- the ones that our own list does not know
 
-def unknown(row: dict) -> list[str]:
-    """Campaigns of ours for the same game that are on and not in our list. It can get lost, or another computer made them."""
-    known = {one["name"] for one in book.rows()}
-    found = (str(one.get("name")) for one in _every(row["universe"]) if _state(one) == "on")
+def unknown() -> list[str]:
+    """Campaigns of ours, for any game, that are on and that nothing here looks after: our list can get lost, another
+    computer can have made them, or one that was done was given more days on Roblox's page."""
+    known = {one["name"] for one in book.rows() if one["state"] != "closed"}
+    there, bad = _look_everywhere(None)
+    if bad:
+        raise web.Refused("\n".join(dict.fromkeys(bad)))
+    found = (str(one.get("name")) for one in there.values() if _state(one) == "on")
     return [name for name in found if book.OURS.fullmatch(name) and name not in known]
+
+
+def woken(closed: list[dict]) -> list[tuple[dict, str, dt.datetime | None]]:
+    """Of the campaigns that were done: the ones that were given more days since, as (row, state now, last moment now)."""
+    by_name, out = {row["name"]: row for row in closed}, []
+    for one in _look_everywhere(None)[0].values():
+        row = by_name.get(one.get("name"))
+        if row:
+            state, end = _state(one), _moment((one.get("schedule") or {}).get("endTime"))
+            later = end and row.get("until") and end > book.when(row["until"]) + dt.timedelta(hours=1)
+            if state != "ended" or later:
+                out.append((row, state, end))
+    return out
 
 
 def strays(slug: str | None, verb: str, known: set) -> int:
@@ -215,7 +242,7 @@ def strays(slug: str | None, verb: str, known: set) -> int:
     """
     if not store.has_key("roblox-ads"):
         return 0
-    (there, bad), count = _look_everywhere(slug, verb == "stop"), 0
+    (there, bad), count = _look_everywhere(slug), 0
     for number, one in there.items():
         name, state = web.quote(one.get("name")), _state(one)
         ours = book.OURS.fullmatch(name)
@@ -239,17 +266,17 @@ def strays(slug: str | None, verb: str, known: set) -> int:
     return count
 
 
-def _look_everywhere(slug: str | None, sure: bool) -> tuple[dict, list]:
-    """(every campaign for the games in this folder, by number; what went wrong). `sure` also looks at everything in the
-    person's own ads account, because the folder of a game can be gone too. Without any folder that is all there is, and
-    then only the name of a campaign says which game it is for."""
+def _look_everywhere(slug: str | None) -> tuple[dict, list]:
+    """(every campaign for the games in this folder, by number; what went wrong). Without a game it also looks at
+    everything in the person's own ads account, because the folder of a game can be gone too, or be on another computer.
+    Then only the name of a campaign says which game it is for."""
     there, places, bad = {}, [], []
     try:
         games = [book.game(slug)] if slug else store.games().values()
         places = [game["universeId"] for game in games if game.get("universeId")]
     except store.Stop as problem:
         bad.append(str(problem))
-    for universe in [*places, None] if not places or (sure and not slug) else places:
+    for universe in places if places and slug else [*places, None]:
         try:
             there.update({one.get("id"): one for one in _every(universe)
                           if universe or not slug or str(one.get("name")).startswith(f"Open-Ro {slug} ")})

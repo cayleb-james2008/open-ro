@@ -23,7 +23,7 @@ Always fix the earliest leak. More visitors do not help a game that everybody le
 | Everything above is fine, few visitors | Nobody finds it | [The page](../4-launch/store-page.md), then [videos](../4-launch/videos.md), then [ads](../4-launch/roblox-ads.md) |
 | They stay, but nobody buys | The shop is not useful or not seen | [Selling](../2-build/selling.md) |
 
-Is a number good? Compare with similar games when `./ro stats` shows them, else with your own week before. As a rough feeling only: when more than 10 out of 100 new players come back the next day, a small new game is doing well.
+Is a number good? Compare with similar games when `./ro stats` shows them, else with your own week before.
 
 ## With few players
 
@@ -70,8 +70,7 @@ Roblox tries a game on its start page and watches what those people do ([how it 
 3. They come back on other days, in the first week and up to day 28.
 4. They stay long. Up to 60 minutes a day count.
 
-After that: playing with friends, and buying. Players from ads or videos do not count, they only give the game a chance to be noticed. A bad start is not held against it, and an old game can grow again. What Roblox sees is under **Analytics**, **Acquisition**, **Home Recommendations**.
-
+After that: coming back to play with friends, and buying. Under **Analytics**, **Acquisition**, **Home Recommendations** the person finds each of these for their game. Work on the weakest one. Players from ads or videos do not count, they only give the game a chance to be noticed. A bad start is not held against it, and an old game can grow again. 
 **A banner that says "reduced exposure"** on the game in Creator Hub means that Roblox holds it back: its name and pictures look too much like another game's, promise Robux, or show what is not in it. Change those first, then write to Roblox support. It can take two weeks to go away.
 
 Without that banner the way up is always the same: a picture that is true, a good first minute, and a reason to come back.

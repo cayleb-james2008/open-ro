@@ -15,10 +15,10 @@ import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import store
+from . import rounds, sandbox, store
+from .rounds import AGENTS, ASK
 
 NAME = "open-ro-daily"
-LONGEST = 2 * 60 * 60  # seconds a round may take
 
 # Windows would skip a laptop that is asleep or not plugged in. This makes up for a missed time and does not mind batteries.
 WINDOWS = """<?xml version="1.0" encoding="UTF-16"?>
@@ -38,20 +38,6 @@ WINDOWS = """<?xml version="1.0" encoding="UTF-16"?>
   <Actions><Exec><Command>{program}</Command><Arguments>{words}</Arguments></Exec></Actions>
 </Task>
 """
-
-ASK = ("You look after this person's Roblox game. Read AGENTS.md in this folder, then run ./ro today and do everything "
-       "it lists for you, most important first, inside the limits it shows. Nobody is there to answer you now, so never "
-       "wait for a reply: the one thing you need from the person goes into the note. Finish with ./ro today --note.")
-
-# Each gets the least it needs to edit the game and run ./ro without a person there to press "allow".
-AGENTS = {
-    "claude": ["-p", ASK, "--permission-mode", "acceptEdits",
-               "--allowedTools", "Bash(./ro *),PowerShell(./ro *),Read,Edit,Write,Glob,Grep"],
-    "codex": ["exec", "--skip-git-repo-check", "--approve-for-me", "--add-dir", "{private}", ASK],
-    "opencode": ["run", ASK],
-    "copilot": ["-p", ASK, "--no-ask-user", "--allow-tool=shell(./ro:*), write"],
-}
-
 
 def found_agents() -> list[str]:
     return [name for name in AGENTS if shutil.which(name)]
@@ -78,7 +64,29 @@ def _linux_files() -> tuple[Path, Path]:
     return home / f"{NAME}.service", home / f"{NAME}.timer"
 
 
+def mac_refuses() -> str | None:
+    """A Mac lets nothing that starts by itself into these folders, so a round there would fail every day."""
+    if sys.platform != "darwin":
+        return None
+    closed = [Path.home() / name for name in ("Desktop", "Documents", "Downloads", "Library/Mobile Documents")]
+    for used in (store.ROOT, store.games_home(), Path(sys.executable)):
+        for folder in closed:
+            if folder.resolve() in used.resolve().parents:
+                return (f"This computer cannot start a daily round: a Mac does not let it into {folder.name}, and {used} is "
+                        "in there. Nothing was set up. TELL THE PERSON: move the Open-Ro folder into your home folder (the "
+                        "one with your name) and ask me again, or let me make a daily task in your app instead.")
+    return None
+
+
 def turn_on(at: str) -> None:
+    try:
+        _turn_on(at)
+    except BaseException:
+        turn_off()  # half set up would still start, and nobody would know
+        raise
+
+
+def _turn_on(at: str) -> None:
     command, path = _command(), os.environ.get("PATH", "")
     if os.name == "nt":
         with tempfile.TemporaryDirectory() as folder:
@@ -120,28 +128,6 @@ def turn_off() -> None:
             path.unlink(missing_ok=True)
 
 
-def one_round() -> int:
-    """Started by the scheduler. Writes what the agent said to my-games/daily.log."""
-    daily = store.person().get("daily") or {}
-    program = shutil.which(daily.get("with") or "")
-    log = store.games_home() / "daily.log"
-    before = log.read_text(encoding="utf-8", errors="replace")[-200_000:] if log.is_file() else ""
-    if not program:
-        store.write_text(log, f"{before}\n== {store.now()}\nThe agent {daily.get('with')} is not on this computer any more.\n")
-        return 1
-    words = [word.replace("{private}", str(store.private_home())) for word in AGENTS[daily["with"]]]
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-    with store.only_one("daily", wait=1, stale=LONGEST + 600):
-        try:
-            done = subprocess.run([program, *words], cwd=store.ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=LONGEST, check=False, **flags)
-            said, code = done.stdout + done.stderr[-2000:], done.returncode
-        except subprocess.TimeoutExpired:
-            said, code = "It took longer than two hours and was stopped.", 1
-    store.write_text(log, f"{before}\n== {store.now()} (exit {code})\n{said}\n")
-    return code
-
-
 def add_args(parser) -> None:
     parser.add_argument("--at", default="17:00", metavar="HH:MM", help="what time of day")
     how = parser.add_mutually_exclusive_group()
@@ -155,9 +141,12 @@ def run(args) -> int:
     from .me import clock
     at, person = clock(args.at), store.person()
     if args.run:
-        return one_round()
+        return rounds.one_round()
+    if args.off or args.app or args.agent:
+        rounds.refuse_in_round("changing the daily round")
     if args.off:
         turn_off()
+        person = store.person()
         person.pop("daily", None)
         store.save_person(person)
         print("The daily round is off. If you also made a task in your app, remove it there.")
@@ -166,11 +155,19 @@ def run(args) -> int:
         if args.agent and args.agent not in found_agents():
             raise store.Stop(f"{args.agent} is not a command on this computer. Found: {', '.join(found_agents()) or 'none'}.")
         if args.agent:
+            refused = mac_refuses()
+            if refused:
+                raise store.Stop(refused)
             turn_on(at)
         else:
             turn_off()  # never two rounds a day
-        store.save_person({**person, "daily": {"at": at, "with": args.agent or "app"}})
-        print(f"Set: every day at {at}. The computer has to be on" + ("." if args.agent else " and your app open."))
+        rounds.began()
+        store.save_person({**store.person(), "daily": {"at": at, "with": args.agent or "app"}})
+        print(f"Set: every day at {at}. The computer has to be on" + (", with you signed in." if args.agent else
+                                                                    " and your app open."))
+        if args.agent in sandbox.WITHOUT_KEYS:
+            print("TELL THE PERSON: on its own it can only work on the game's files. It cannot publish, read numbers, do "
+                  "Discord or spend on ads. That happens when we talk.")
         return 0
     print(f"""ASK THE PERSON FIRST: "Shall I look after the game every day at {at}, also when you are not here?"
 
@@ -179,7 +176,7 @@ there, in this folder ({store.ROOT}), with exactly these words, then run: ./ro s
 
   {ASK}
 """)
-    here = found_agents()
+    here = [] if mac_refuses() else found_agents()
     print("OTHERWISE this computer can start you: " + (" or ".join(f"./ro schedule --at {at} --with {name}" for name in here)
-                                                        or "not possible, no agent command was found on this computer."))
+          or mac_refuses() or "not possible, this computer has no agent it can start safely (claude or codex)."))
     return 0

@@ -23,7 +23,7 @@
 
 ## Build it
 
-The request is `swing = { args = { "string", "Vector3" }, every = 0.1, run = swing }`. For everybody near, ask:
+The request is `swing = { args = { "string", "Vector3" }, every = 0.1, run = swing }`. Whether one body is reached:
 
 ```lua
 -- `from` and `to` are HumanoidRootParts on the server. Only `facing` comes from the device, so it may be nonsense.
@@ -43,7 +43,42 @@ end
 
 `onlyTheMap` is a `RaycastParams` with `IncludeInstances = { workspace.Map }`. Otherwise the body you aim at is the wall.
 
-Hurt with `humanoid:TakeDamage(22)`. A push has to come from the device of the one who is hit, because [that device moves the body](https://create.roblox.com/docs/physics/network-ownership): `core.tell(session, "pushed", { push = push })`. A shot flies on the server, a piece of its way in each tick, and hits the first body it crosses.
+The request checks the weapon and its pause, then hurts everybody it reaches:
+
+```lua
+-- A player's health is in their Humanoid. A monster's is in the list of enemies.md, so that list is asked too.
+local function swing(session, name, facing)
+	local weapon, from = GameConfig.weapons[name], rootOf(session.player)
+	if not weapon or not from or session.save.weapon ~= name or core.now() < (session.temp.swingAt or 0) then
+		return false
+	end
+	session.temp.swingAt = core.now() + weapon.every
+	local function reached(to)
+		return reaches(from, facing, weapon, to)
+	end
+	core.each(function(other)
+		local root = rootOf(other.player)
+		if other ~= session and root and reached(root) then
+			root.Parent.Humanoid:TakeDamage(weapon.damage)
+		end
+	end)
+	Enemies.hit(session, weapon.damage, reached) -- leave out when the game has no monsters
+	return true
+end
+```
+
+Above it: `local Enemies = require("./Enemies")`, and
+
+```lua
+-- The body of somebody who is alive, or nil.
+local function rootOf(player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	return humanoid and humanoid.Health > 0 and character:FindFirstChild("HumanoidRootPart") or nil
+end
+```
+
+On the device, a tap on your attack button sends `core.ask("swing", "sword", root.CFrame.LookVector)`. A push has to come from the device of the one who is hit, because [that device moves the body](https://create.roblox.com/docs/physics/network-ownership): `core.tell(session, "pushed", { push = push })`. A shot flies on the server, a piece of its way in each tick, and hits the first body it crosses.
 
 The [swing](../animation.md) is seen at once. Flash, sound and shake come when the server says it hit: [effects](../effects.md).
 

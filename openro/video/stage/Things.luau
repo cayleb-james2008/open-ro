@@ -1,4 +1,4 @@
--- The things in a scene: models of the showroom, the game's own models, and pictures on a card.
+-- The things in a scene: the stage's own models, the game's own models, and pictures on a card.
 local Storage = game:GetService("ServerStorage")
 
 local color = require(script.Parent.color)
@@ -47,7 +47,7 @@ return function(about, home)
 		else Town.prop(about.is or "", { color = about.color and color(about.color), text = about.text })
 	if not model then
 		error(
-			`There is no thing "{about.is}". It is a model of the showroom, such as chest, crate or crystal, or one in the game's assets folder`,
+			`There is no thing "{about.is}". It is chest, crate, crystal, gate, sign, another model in the stage's props folder, or one in the game's assets folder`,
 			0
 		)
 	end

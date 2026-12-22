@@ -37,10 +37,6 @@ No number, bar or window jumps to its new state. For movement of your own, start
 | Health goes down | The bar drops at once. A pale one behind it follows in 0.35 seconds, so you see how much it was |
 | A heavy hit | Everything stands still for 0.05 seconds, then the shake |
 
-## Copy from the showroom
-
-The [showroom](../../showroom/README.md) has effects, props, menus, light and sound on numbered stands. Build it once and copy a stand into the game. The person can walk through it and say "I want number 7".
-
 ## Find sounds and music
 
 ```sh
@@ -55,6 +51,13 @@ These come from Roblox and its licensed partners, so any Roblox game may use the
 - A player can always turn music and sounds down in the settings.
 - They want a known song? Roblox checks every upload for songs it knows. One that gets through can go silent later, and the account can get a warning. Say so once, then it is their choice.
 - A sound from another account or a group is silent until its owner [allows this game to use it](https://create.roblox.com/docs/projects/assets/privacy).
+
+## Is the sound there?
+
+1. Write a list in `notes.md`: every action and every big moment, and the sound it makes. Add music and the background of each place.
+2. No empty line, and no two different moments with the same sound.
+3. Watch a video of one top game of the type and add any moment they sound out that you leave silent.
+4. Ask the person to play two minutes with sound on: "Is anything missing, annoying or too loud?" That is the pass test, because you cannot hear.
 
 ## Light and mood
 

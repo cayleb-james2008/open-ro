@@ -26,7 +26,7 @@ You build each part yourself, for this one game, on its [starter](../../../start
 1. **One sentence.** Write the rule in `notes.md`: "Whoever stands on the last tile wins." Two sentences are two parts.
 2. **Numbers and names** go into `src/shared/GameConfig.luau`. Players can read that file, so codes and secrets stay in `src/server/Game`.
 3. **The server.** One file next to `src/server/Game/init.luau`, like the one below.
-4. **A test that fails.** `tests/chest.spec.luau`, run by `./ro check`. Break the rule on purpose, see it fail, repair it.
+4. **A test that fails.** `tests/chest.spec.luau`, run by `./ro check`. While you work on it, `./ro check --test chest` runs only that file. Break the rule on purpose, see it fail, repair it.
 5. **The player's side.** One file in `src/client/Game`. It shows the view and sends wishes.
 6. **How it feels.** Every action gets an answer within a tenth of a second: [effects](../effects.md), [moves](../animation.md).
 7. **A phone.** Open each of its menus there: [screens](../screens.md).

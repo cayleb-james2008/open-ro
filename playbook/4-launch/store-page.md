@@ -28,7 +28,7 @@ Set up the scene in Studio with the game's own things, close by and a little fro
 ./ro studio shot --camera 6 3 10 --look 0 5 0
 ```
 
-Change the camera, the character and the light, and take ten. If your app can make pictures, the best shot is the example it stays true to. Then shrink yours to 150 pixels and put it between the pictures of three leading games of the same type. Does your eye go to theirs first? Do it again. The person chooses.
+Change the camera, the character and the light, and take ten. If your app can make pictures, the best shot is the example it stays true to. Then run [would somebody pick it](#would-somebody-pick-it). The person chooses.
 
 | Picture | Size | How many |
 | --- | --- | --- |
@@ -41,6 +41,10 @@ Change the camera, the character and the light, and take ten. If your app can ma
 ```
 
 Roblox can show different people different wide pictures and find out which works best. The command above does that too, from two pictures on, and keeps the newest five active. `./ro page show` says how many are. A picture bigger than 1920 by 1080, or of 3 MB and more, only goes on the game's own page: save it smaller, as a JPG, and run the command again. When each was seen about 1,000 times, replace the weakest with a new idea.
+
+## Would somebody pick it?
+
+`./ro study` saved the pictures of three leading games. Put your wide picture, your icon and each name next to theirs, all shrunk to the same small size, in a row with no hint which is yours. Ask five fresh agents, with the order changed each time: "Which one do you click, and what do you do in it?" It passes when yours is picked at least twice of the five, and each of those says what you really do. Not passed: make a new idea, not a small change. This is only a first guess; the real answer comes from players, below.
 
 ## The icon
 

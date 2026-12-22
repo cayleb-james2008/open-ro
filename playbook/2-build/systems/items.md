@@ -24,6 +24,20 @@
 `GameConfig.items` has the name, the icon and how many fit. On the ground, a thing is a part with a `ProximityPrompt`. Its `Triggered` names a player: take `core.get(player)`, measure with `core.near`, then give.
 
 ```lua
+-- Everything a player gets comes through here, so other parts hear of it. Gives back how many fit.
+local function give(session, name, count)
+	local bag, item = session.save.bag, GameConfig.items[name]
+	local taken = if item then math.clamp(count, 0, item.most - (bag[name] or 0)) else 0
+	if taken > 0 then
+		bag[name] = (bag[name] or 0) + taken
+		core.changed(session)
+		core.fire("picked", session, name, taken) -- tasks.md counts with this
+	end
+	return taken
+end
+```
+
+```lua
 -- Out of the bag first. What happens after that may take a while, and nobody can use the same thing twice.
 local function use(session, name)
 	local bag, effect = session.save.bag, effects[name] -- effects.apple = function(session) ... return true end

@@ -52,7 +52,10 @@ def _which(name: str) -> str:
     """Our own list first, so a folder that was moved or a broken file of another game never keeps a "stop" from working. And
     a folder that got a new name still holds the same game on Roblox."""
     slug = store.slugify(name)
-    if book.rows(slug):
+    try:
+        if book.rows(slug):
+            return slug
+    except store.Stop:  # the list is damaged. The verb says so, and looks for the ads by their name
         return slug
     slug, game = state.pick(name)
     return next((row["slug"] for row in book.rows() if row["universe"] == str(game.get("universeId"))), slug)

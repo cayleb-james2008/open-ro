@@ -7,6 +7,7 @@
     "In a card, {#rules} becomes a link to that channel and {play} the link to the game. A line with {play} stays out until the game is open to everyone. A line with {reads} is only shown while the person allows reading the chat, and without such a line the chat is never read.",
     "New words for a card, a filter or the text about a channel are changed on the server too. Taking something out of this list deletes nothing there: only a person does that. What a person took away on the server stays away.",
     "invite: false means that no invite link is made.",
+    "alert_only: the message stays, and the team is only told about it.",
     "danger: words that can mean somebody is in danger, in the language of your players. The English ones are built in."
   ],
   "invite": true,
@@ -109,6 +110,7 @@
       "text": [
         "**Never share** your password, your real name, your school, your address, your phone number or pictures of yourself. Not even with someone who has been nice for weeks.",
         "**Nobody gives away free Robux.** Links and apps that promise it are made to steal accounts.",
+        "**Strangers sending you adverts or offers?** Press the server's name, then Privacy Settings, and turn off direct messages from this server.",
         "**The team never asks for your password** and never asks you to pay in a message.",
         "**If someone makes you feel uncomfortable,** stop answering. Block them, report the message to Discord, and tell a grown-up you trust. You are not in trouble."
       ]
@@ -164,6 +166,22 @@
         "(?i)https?://[^\\s/]*rob[l1i]ox[^\\s/]*\\.(?:xyz|top|ru|cc|click|link|gift|shop|online|site|fun|icu|live)\\b"
       ],
       "say": "That looked like a scam link, so it was not posted. Nobody gives away free Robux. If it was sent to you, do not open it."
+    },
+    {
+      "name": "Ads, selling and cheats",
+      "stops": "words",
+      "words": [
+        "*commissions open*", "*open for commissions*", "*dm me for*", "*join my server*", "*grow your server*",
+        "*selling account*", "*selling my account*", "*paypal*", "*cashapp*",
+        "*dupe script*", "*auto farm script*", "*script executor*", "*roblox executor*"
+      ],
+      "say": "Adverts, selling, trading accounts and cheats are not allowed here."
+    },
+    {
+      "name": "Possible under-13",
+      "stops": "words",
+      "alert_only": true,
+      "patterns": ["(?i)\\b(?:i am|i'm|im) (?:[5-9]|1[0-2])\\b"]
     }
   ],
   "starters": {

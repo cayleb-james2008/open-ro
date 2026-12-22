@@ -64,7 +64,7 @@ Places are `[to the right, away from the camera]` in studs. A person is 5.5 high
 | `cast` | `skin`, `hair`, `shirt`, `pants`, `hat`, `wears` (`scarf`, `gem`, `cape`), `eyes`, `glow`, `high` |
 | `does` | `walk`, `run` and `carry` with `to`, `point`, `hold`, `wave`, `cheer`, `jump`, `dance`, `sneak`, `fall`, `lie`, `sit`, `shake` |
 | `face` | `smile`, `happy`, `sad`, `cry`, `scared`, `shock`, `angry`, `determined`, `evil`, `asleep`. `"talks": true` moves the mouth |
-| `things` | A model of the showroom or the game, or `"image"` with the number of a picture. `high` is its size. `does`: `drop`, `float`, `grow`, `open`, `shake`, `spin`. `"held": "sam"` puts it in Sam's hand, or in both arms when Sam does `carry` |
+| `things` | `chest`, `crate`, `crystal`, `gate`, `sign`, `bench`, `bush`, `fence`, `flowers`, `rocks`, `small-house`, `street-lamp`, `tree-pine`, `tree-round`, a model from the game's `assets` folder, or `"image"` with the number of a picture. `high` is its size. `does`: `drop`, `float`, `grow`, `open`, `shake`, `spin`. `"held": "sam"` puts it in Sam's hand, or in both arms when Sam does `carry` |
 | `effects` | `sparkles`, `rays`, `bang`, `smoke`, each `on` somebody |
 | `camera` | `shot`: `wide`, `full`, `half`, `close`. `height`: `eye`, `low`, `high`, `top`. `moves`: `in`, `out`, `up`, `around`, `slide`, `shake`, `still`. `from`: degrees to the side |
 

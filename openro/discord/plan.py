@@ -131,6 +131,8 @@ def _wrong_filter(rule: dict) -> list:
         wrong.append("say has 150 letters at most, and there are 10 patterns at most")
     if kind == STOPS["bad words"] and not set(rule["lists"]) <= set(LISTS):
         wrong.append(f"lists are {', '.join(LISTS)}")
+    if rule.get("alert_only") and (kind != STOPS["words"] or minutes):
+        wrong.append("alert_only is for words, and without a time-out")
     if minutes and (kind not in (1, 5) or not 0 < minutes <= 1440):
         wrong.append("only words and pings can time someone out, for 1440 minutes (a day) at most")
     return wrong

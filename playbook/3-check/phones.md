@@ -1,7 +1,7 @@
 # Fast on phones
 
 **Open this when** you add a lot to the world, or somebody says it lags.
-**Done when** the fullest place in the game stays under the numbers below, and it still does after ten minutes.
+**Done when** the fullest place in the game stays under the numbers below after ten minutes too, and every window fits a small screen.
 
 Most players have a phone, and often an old one: about two of three are on Android, most of them with [4 GB of memory or less](https://create.roblox.com/docs/performance-optimization/test-on-hardware). A game that stutters or closes by itself is left at once.
 

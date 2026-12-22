@@ -30,7 +30,10 @@ local function made(session, thing, perSecond, boost)
 	local came = session.temp.came -- core.time() when they joined
 	local away = math.clamp(came - thing.since, 0, AWAY)
 	local here = math.clamp(core.time() - math.max(thing.since, came), 0, HOLD) -- never below 0: clocks differ a little
-	return (thing.rest or 0) + perSecond * (away * SHARE + here * boost) -- 2 while a boost runs, otherwise 1
+	-- Limits on the whole of it, or leaving and coming back again and again would fill it past them.
+	local waiting = math.min((thing.rest or 0) + perSecond * away * SHARE, perSecond * AWAY * SHARE)
+	local playing = perSecond * here * boost -- boost is 2 while one runs, otherwise 1
+	return math.max(waiting, math.min(waiting + playing, perSecond * HOLD))
 end
 ```
 
@@ -53,5 +56,6 @@ One square is 4 studs. At most 200 things on a place. A machine holds ten minute
 - On the neighbor's land, outside, between two squares, on top of something, without money: nothing stands there, nothing is paid.
 - An hour later is `World.new({ cloud = cloud, start = first.time() + 3600 })`: half an hour of work waits. After three days: four hours.
 - A server whose clock is behind: nothing, and no error.
+- Play ten minutes, leave, come back, play ten more: still ten minutes of work, not twenty.
 - Collect a hundred times at once: the same as once.
 - One player more than places: they get one when somebody leaves.

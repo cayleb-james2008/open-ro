@@ -60,8 +60,6 @@ A boss, a rare pet or a player who won may have a glow. It works when it says wh
 4. **Look at it in bright light**, from 40 studs away, and in two pictures a second apart.
 5. **On a phone about six of them at once.** The rest get half of the bits, or only the light.
 
-The [showroom](../../showroom/README.md) has effects to start from.
-
 ## No Motor6D in a player
 
 In new games the joints of a player's character are `AnimationConstraint`s already, and from 18 February 2027 in every game. Code that looks for `Motor6D` there finds nothing. Move characters through an `Animator` and you are fine ([notice](https://devforum.roblox.com/t/5011479)).

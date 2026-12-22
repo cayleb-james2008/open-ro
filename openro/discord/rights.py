@@ -56,6 +56,8 @@ def elsewhere(b) -> None:
     """Channels that are not on the list. In a new server they are made safe too. In a used one it is asked, once."""
     if b.state.get("elsewhere"):
         return
+    if b.state["began"] == "empty":
+        _nobody_pings_all(b)
     ours, there = b.ids.values(), b.server.channels.values()
     rows = [row for row in there if row["type"] in PEOPLE_WRITE and row["id"] not in ours
             and "@everyone" in b.server.can(row["id"], VIEW | SEND | PING_ALL)]
@@ -74,6 +76,21 @@ def elsewhere(b) -> None:
     if not b.preview:
         b.state["elsewhere"] = True
         b.save()
+
+
+def _nobody_pings_all(b) -> None:
+    """A new server lets every member ping everyone, also in channels somebody makes later."""
+    now = b.gate.facts.everyone
+    if not now & PING_ALL:
+        return
+    try:
+        b.make("members can no longer ping everyone at once, anywhere in the server", "PATCH",
+               f"{b.server.here}/roles/{b.server.guild}", {"permissions": str(now & ~PING_ALL)})
+    except api.Refused as no:
+        if no.code != 50013:
+            raise
+        b.asks.append("The bot may not stop members from pinging everyone in the whole server, so a person has to: "
+                      "Server Settings, Roles, @everyone, \"Mention @everyone, @here, and All Roles\" off.")
 
 
 def _say_what_differs(b, spot: str, name: str, access: str, way: str) -> None:

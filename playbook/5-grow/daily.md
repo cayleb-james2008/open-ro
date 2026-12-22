@@ -66,3 +66,9 @@ When the daily round runs while nobody is there:
 - Two tries that failed for the same reason are enough. Write down what you saw and do something else.
 
 Set it up with `./ro schedule`, switch it off with `./ro schedule --off`.
+
+Each round looks after one game: every game that is online and the one worked on last take turns.
+
+A round the computer starts by itself (with claude or codex) can only change files in `my-games`. It cannot set a limit, connect an account or change the daily round. With codex it has no internet and no accounts either, so it only builds and checks. On a Mac it cannot start while the Open-Ro folder is in Desktop, Documents or Downloads.
+
+When rounds fail, `./ro today` and `./ro start` say so. Tell the person, and help with it before anything else.

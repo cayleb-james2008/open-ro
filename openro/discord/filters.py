@@ -21,6 +21,9 @@ def place(b) -> None:
 def _place(b, rule: dict, there: list) -> None:
     name, kind, known = rule["name"], STOPS[rule["stops"]], b.state["filters"].get(rule["name"])
     want = {"trigger_metadata": _about(b, rule, kind), "actions": _then(b, rule)}
+    if not want["actions"]:
+        b.notes.append(f"The filter {name} only tells the team, and there is no #alerts to tell it in.")
+        return
     row = next((row for row in there if known and row["id"] == known["id"]), None)
     if row and known["sent"] == want:
         return
@@ -84,8 +87,9 @@ def _about(b, rule: dict, kind: int) -> dict:
 
 
 def _then(b, rule: dict) -> list:
-    """Block it, tell the team, and for the worst ones a short time-out."""
-    steps = [{"type": BLOCK, "metadata": {"custom_message": rule["say"]} if rule.get("say") else {}}]
+    """Block it, tell the team, and for the worst ones a short time-out. `alert_only` only tells the team."""
+    steps = [] if rule.get("alert_only") else \
+        [{"type": BLOCK, "metadata": {"custom_message": rule["say"]} if rule.get("say") else {}}]
     if b.ids.get("alerts"):
         steps.append({"type": TELL_TEAM, "metadata": {"channel_id": b.ids["alerts"]}})
     if rule.get("timeout_minutes"):

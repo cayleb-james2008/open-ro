@@ -107,7 +107,7 @@ class Setup(Case):
         del self.world.channels[gone], self.world.messages[gone]
         self.world.said(self.g, "codes").clear()
         self.world.invites[self.g].clear()
-        self.world.rules[self.g].pop()
+        self.world.rules[self.g][:] = [rule for rule in self.world.rules[self.g] if rule["name"] != "Scam links"]
         self.world.onboarding[self.g]["enabled"] = False
         self.edit(lambda plan: plan["cards"][4].update(title="Codes!"))
         before = len(self.writes())
@@ -147,7 +147,7 @@ class Setup(Case):
             self.do("setup", 1)
         self.do("setup")
         self.assertEqual(len(self.names()), 12 + 4 + 3, "ours, and what Discord puts in a new server")
-        self.assertEqual(len(self.world.rules[g]), 6)
+        self.assertEqual(len(self.world.rules[g]), 8)
         self.assertEqual(len(self.world.said(g, "rules")), 2)
         self.assertEqual(len(self.world.guilds[g]["roles"]), 2 + 3)
 
@@ -155,7 +155,7 @@ class Setup(Case):
         self.world.plan_trouble("POST .*rules$", (403, {}, {"code": 50013, "message": "Missing Permissions"}))
         said = self.build(code=1)
         self.assertRegex(said, "NOT DONE:\n- filter Spam: The bot may not do that")
-        self.assertEqual(len(self.world.rules[self.g]), 5)
+        self.assertEqual(len(self.world.rules[self.g]), 7)
         self.assertEqual(len(self.world.said(self.g, "help")), 1)
 
     def test_questions_a_person_made_for_new_members_stay_as_they_are(self):

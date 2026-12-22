@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
-
 from .guard import FOREVER, VIEW
 
 
@@ -71,14 +69,16 @@ def _open(b, chosen: bool) -> list:
 def _prompts(b, prompts: list, missing: list) -> list:
     """The questions that are there, and ours. Discord answers with one shape and takes another."""
     questions = [_kept(prompt) for prompt in prompts]
-    options = [{"title": ping["name"], "description": ping.get("about", ""), "role_ids": [b.pings[ping["name"]]],
-                "channel_ids": []} for ping in missing]
+    # Numbers of our own, as is known to work. Discord gives its own ones, which are kept from then on.
+    options = [{"id": str(number), "title": ping["name"], "description": ping.get("about", ""),
+                "role_ids": [b.pings[ping["name"]]], "channel_ids": []}
+               for number, ping in enumerate(b.plan["pings"], 2) if ping in missing]
     ours = next((prompt for prompt in questions if any(set(option["role_ids"]) & set(b.pings.values())
                                                        for option in prompt["options"])), None)
     if ours:
         ours["options"] += options
     elif options:  # Discord wants a number here even for a new question, and replaces it
-        questions.append({"id": str(secrets.randbits(60)), "type": 0, "title": b.plan["ping_question"],
+        questions.append({"id": "1", "type": 0, "title": b.plan["ping_question"],
                           "single_select": False, "required": False, "in_onboarding": True, "options": options})
     return questions
 

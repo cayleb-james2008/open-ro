@@ -70,8 +70,8 @@ def stamp(moment: str) -> float:
 
 
 @contextmanager
-def only_one(name: str, wait: float = 20, stale: float | None = None, needed: bool = True):
-    """One run at a time may be in here, also across programs. `stale` does nothing any more: see files.lock."""
+def only_one(name: str, wait: float = 20, needed: bool = True):
+    """One run at a time may be in here, also across programs: see files.lock."""
     with lock(private_home() / f"{name}.lock", wait, f"Another run is busy with {name}. Wait for it to finish, then try "
               "again.", needed):
         yield

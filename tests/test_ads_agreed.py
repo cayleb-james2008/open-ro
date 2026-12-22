@@ -113,7 +113,7 @@ class OnlyWhatWasPlanned(Case):
         """Its answer got lost. Then it runs, and nobody may say that nothing was started."""
         self.do("plan --budget 40 --days 7")
         self.world.trouble("POST .*/campaigns$", "lost", 4)
-        self.world.trouble("GET .*/campaigns$", 500, 8, after=2)  # the first two are the look before anything is made
+        self.world.trouble("GET .*/campaigns$", 500, 8, after=4)  # the first four are the look before anything is made
         self.do("start", 1)
         self.world.troubles.clear()
         self.do("plan --budget 10 --days 2")

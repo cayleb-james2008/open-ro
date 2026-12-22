@@ -105,7 +105,7 @@ class NoWayToOverspend(Case):
     def test_made_but_nobody_can_tell(self):
         """The answer is lost, and looking for it does not work either. The money has to stay set aside."""
         self.world.trouble(NEW, "lost", 4)
-        self.world.trouble(LIST, 500, 8, after=2)  # the first two are the look before anything is made
+        self.world.trouble(LIST, 500, 8, after=4)  # the first four are the look before anything is made
         said = self.begin(SIZE, 1)
         self.world.troubles.clear()
         self.assertIn("nothing is made twice", said)
@@ -128,7 +128,7 @@ class NoWayToOverspend(Case):
 
     def test_stopped_while_nobody_can_tell(self):
         self.world.trouble(NEW, "lost", 4)
-        self.world.trouble(LIST, 500, 8, after=2)  # the first two are the look before anything is made
+        self.world.trouble(LIST, 500, 8, after=4)  # the first four are the look before anything is made
         self.assertIn("nothing is made twice", self.begin(SIZE, 1))
         self.world.troubles.clear()
         self.world.trouble(LIST, 500, 8)

@@ -31,17 +31,16 @@ LOOKS = (0.08, 0.5, 0.92)  # the moments of a shot to look at before it is filme
 # ------------------------------------------------ the stage in Studio
 
 def _made_of(slug: str) -> list[Path]:
-    showroom, starter = store.ROOT / "showroom", store.ROOT / "starter"
-    parts = [HOME, showroom / "stands" / "props", starter / "src" / "shared" / "Core" / "Moods.luau"]
+    parts = [HOME, store.ROOT / "starter" / "src" / "shared" / "Core" / "Moods.luau"]
     own = store.game_dir(slug) / "project" / "assets"
     return parts + ([own] if own.is_dir() else [])
 
 
 def _project(slug: str) -> dict:
-    stage, props, moods, *own = _made_of(slug)
+    stage, moods, *own = _made_of(slug)
     light = store.read_json(store.ROOT / "starter" / "default.project.json")["tree"]["Lighting"]
     return {"name": "Story", "tree": {"$className": "DataModel", "Lighting": {k: v for k, v in light.items() if k != "$path"}, "ServerStorage": {
-        "$className": "ServerStorage", "Stage": {"$path": str(stage)}, "Props": {"$path": str(props)}, "Moods": {"$path": str(moods)},
+        "$className": "ServerStorage", "Stage": {"$path": str(stage)}, "Moods": {"$path": str(moods)},
         "Own": {"$path": str(own[0])} if own else {"$className": "Folder"}}}}
 
 

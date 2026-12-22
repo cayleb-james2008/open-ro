@@ -16,7 +16,7 @@
 3. [Items](../systems/items.md): wood, food and tools.
 4. Later, [tasks](../systems/tasks.md): something small to do by day.
 
-Day and night: `core.look.set("night", 8)` on the server, and more enemies while it lasts.
+Day and night: [a clock with two phases](../systems/rounds.md#day-and-night), and more enemies each night.
 
 ## First minute
 

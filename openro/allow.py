@@ -9,7 +9,7 @@ import argparse
 import datetime as dt
 import html
 
-from . import limits, page, store
+from . import limits, page, rounds, store
 
 
 def last_day(until: str | None) -> dt.date:
@@ -64,6 +64,7 @@ def run(args) -> int:
     if total is None:
         print(limits.summary())
         return 0
+    rounds.refuse_in_round("setting a limit")
     if not 0 < total <= 1_000_000:
         raise store.Stop("Ask for an amount above zero.")
     if not args.purpose.strip():

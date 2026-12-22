@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import os
 
-from . import build, limits, store, update
+from . import build, limits, rounds, store, update
 
 PARTS = {"Roblox": "openro.roblox", "Discord": "openro.discord", "ads": "openro.ads"}
 SHOWN = 8
@@ -18,6 +19,23 @@ def newest_file(slug: str) -> float:
     folder = build.project(slug)
     return max((path.stat().st_mtime for name in ("src", "assets") for path in (folder / name).rglob("*") if path.is_file()),
                default=0)
+
+
+# The lines of the score table in playbook/3-check/polish.md.
+AREAS = ("Main action", "First minute", "Coming back", "Together", "Look", "Sound", "Feel", "Phones", "Shop", "Icon and pictures")
+
+
+def as_good_as_the_best(slug: str) -> bool:
+    """Every line of the score table in notes.md says pass. An older table above a newer one does not count."""
+    path = store.game_dir(slug) / "notes.md"
+    text = store.decode(path.read_bytes()) if path.is_file() else ""
+    newest = {}
+    for line in text.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for area in AREAS:
+            if len(cells) > 1 and cells[0].lstrip("[").startswith(area):
+                newest[area] = cells[-1].lower().lstrip("* ")
+    return len(newest) == len(AREAS) and all(said.startswith("pass") for said in newest.values())
 
 
 def making(slug: str, game: dict) -> list[dict]:
@@ -40,12 +58,22 @@ def making(slug: str, game: dict) -> list[dict]:
     if store.stamp(last["at"]) < changed:
         return [item("agent", "Play the newest version and look at the pictures", "It changed since it was last played.",
                      f"./ro play {slug}", 12)]
+    online = game.get("stage") == "live" or game.get("universeId")
+    if not game.get("theirs") and not online and not as_good_as_the_best(slug):
+        return [item("agent", "Make it as good as the best games of its kind: work through playbook/3-check/polish.md",
+                     "A game that runs is a first draft. The score table in its notes does not pass yet.",
+                     "playbook/3-check/polish.md", 20)]
     return []
+
+
+def closed() -> bool:
+    return os.environ.get("OPENRO_ROUND") == "closed"
 
 
 def gather(slug: str, game: dict) -> list[dict]:
     found = making(slug, game)
-    for name, module in PARTS.items():
+    # A round without the keys cannot see an account, and would take a locked folder for a damaged one.
+    for name, module in ({} if closed() else PARTS).items():
         try:
             found += importlib.import_module(module).todo(slug, game)
         except store.Stop as problem:
@@ -56,6 +84,10 @@ def gather(slug: str, game: dict) -> list[dict]:
     if game.get("lastPlay") and not store.person().get("daily"):
         found.append(item("person", "Ask if you may look after the game every day", "Then it gets better while they sleep.",
                           "./ro schedule", 70))
+    failing = None if closed() else rounds.trouble()
+    if failing:
+        found.append(item("agent", f"Tell the person: {failing}", "They think the game is looked after every day.",
+                          "./ro schedule", 1))
     return sorted(found, key=lambda one: one["rank"])
 
 
@@ -69,12 +101,11 @@ def show(title: str, items: list[dict]) -> None:
 
 def write_note(slug: str, game: dict, note: str) -> int:
     path = store.game_dir(slug) / "notes.md"
-    text = path.read_text(encoding="utf-8") if path.is_file() else f"# {game.get('name') or slug}\n"
+    text = store.decode(path.read_bytes()) if path.is_file() else f"# {game.get('name') or slug}\n"
     if "\n## Log\n" not in text:
         text = text.rstrip() + "\n\n## Log\n"
     store.write_text(path, text.rstrip() + f"\n\n**{store.today()}** {' '.join(note.split())}\n")
-    game["lastRound"] = store.today()
-    store.save_game(slug, game)
+    store.change_game(slug, lastRound=store.today())
     print(f"Saved in {path}. Tell the person the same thing.")
     return 0
 
@@ -92,8 +123,8 @@ def run(args) -> int:
     mine = [one for one in found if one["who"] == "agent"]
     theirs = [one for one in found if one["who"] == "person"]
     print(f"{game.get('name') or slug}, {store.today()}. Last round: {game.get('lastRound') or 'never'}. "
-          f"Money: {limits.summary()}")
-    newer = update.waiting()
+          f"Money: {'nothing can be spent in this round' if closed() else limits.summary()}")
+    newer = None if closed() else update.waiting()
     if newer:
         print(f"A newer Open-Ro is ready ({newer}). Get it first, games are not touched: ./ro update")
     if mine:

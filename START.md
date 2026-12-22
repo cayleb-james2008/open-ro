@@ -78,6 +78,8 @@ See it the way a player does:
 
 It plays the game on a phone screen and on a computer screen and brings back pictures, script errors and screen problems. Open every picture. Fix what is wrong and play again until you would show it to a friend.
 
+Then keep going. A game that runs is a first draft. Follow [make it as good as the best](playbook/3-check/polish.md): compare with three top games of the same type, fix, compare again, until every line passes. Show the person early (step 6) so their taste steers you, but do not call it finished before the table passes.
+
 ## 6. Show them
 
 Show the best picture and say, in this order:
@@ -90,7 +92,7 @@ They can try it themselves: in Roblox Studio, press **Play** at the top.
 
 ## 7. Put it online
 
-Do this when they like it. Each step is short, and the guide tells you what to say.
+Do this when they like it and [the score table](playbook/3-check/polish.md#score-it-against-the-best) passes. Each step is short, and the guide tells you what to say.
 
 1. [Go live](playbook/4-launch/go-live.md): private first, then friends, then everyone.
 2. [The game's page](playbook/4-launch/store-page.md): name, icon and pictures.

@@ -26,7 +26,7 @@ Do not read it all. Run `./ro today`, do what it says and open the guide it name
 | | [Selling](2-build/selling.md) | A fair shop |
 | **3. Check** | [Look and fix](3-check/look.md) | Pictures you would show a friend |
 | | [Does it feel good?](3-check/feel.md) | Every action answers at once |
-| | [What to make better next](3-check/polish.md) | The change that is worth the most |
+| | [Make it as good as the best](3-check/polish.md) | A score against top games, and the next change |
 | | [Play like a player](3-check/players.md) | What a stranger runs into |
 | | [Safe and fair](3-check/safe.md) | No cheaters, no lost progress |
 | | [Fast on phones](3-check/phones.md) | It runs where most people play |
@@ -55,4 +55,3 @@ Do not read it all. Run `./ro today`, do what it says and open the guide it name
 ## Things to copy
 
 - [Starter](../starter/README.md): what every new game is made from. It explains how a game is put together.
-- [Showroom](../showroom/README.md): a place to walk around in, with every effect, prop, menu, light and sound on a stand.

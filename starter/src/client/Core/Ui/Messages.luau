@@ -1,4 +1,6 @@
 -- Short messages and big moments: ui.toast("Saved", { color, icon, seconds }), ui.banner("You win!", "Three in a row").
+local TextChatService = game:GetService("TextChatService")
+
 local Device = require(script.Parent.Parent.Device)
 local Icons = require(script.Parent.Icons)
 local Layers = require(script.Parent.Layers)
@@ -132,6 +134,15 @@ end
 
 local turn = 0
 
+-- How far down the chat reaches. It is in the top left corner, where the words of a banner would run into it.
+local function chatEnd()
+	local chat = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+	if not (chat and chat.Enabled) then
+		return 0
+	end
+	return (chat.AbsolutePosition.Y + chat.AbsoluteSize.Y - area.AbsolutePosition.Y) / Device.scale()
+end
+
 -- A big moment across the whole screen. It never stops anybody from playing.
 function Messages.banner(title, text, options)
 	options = options or {}
@@ -140,8 +151,8 @@ function Messages.banner(title, text, options)
 	end
 	turn += 1
 	local mine, calm = turn, Settings.calm()
-	-- In the upper part of the screen, below the messages that are there.
-	local low = column.Position.Y.Offset + list.AbsoluteContentSize.Y / Device.scale() + 60
+	-- In the upper part of the screen, below the messages that are there and below the chat.
+	local low = math.max(column.Position.Y.Offset + list.AbsoluteContentSize.Y / Device.scale() + 60, chatEnd() + 56)
 	banner = Make.frame(area, "Banner", UDim2.new(1, 0, 0, 104))
 	banner.AnchorPoint = Vector2.new(0.5, 0.5)
 	banner.Position = UDim2.new(0.5, 0, 0, math.max(low, area.AbsoluteSize.Y / Device.scale() * 0.3))
@@ -149,8 +160,11 @@ function Messages.banner(title, text, options)
 	local ribbon = Make.frame(banner, "Ribbon")
 	local rows = Make.frame(banner, "Rows")
 	Make.list(rows, "Vertical", 0, "Center", "Center")
-	local head = Make.label(rows, "Title", UDim2.new(1, -40, 0, 56))
-	local words = Make.label(rows, "Text", UDim2.new(1, -40, 0, 26))
+	-- On a touch screen the words stay in the middle, clear of the thumbstick and the jump button.
+	local across = if Device.touch() then UDim.new(0.54, 0) else UDim.new(1, -40)
+	local head = Make.label(rows, "Title", UDim2.new(across, UDim.new(0, 56)))
+	local words = Make.label(rows, "Text", UDim2.new(across, UDim.new(0, 26)))
+	words.TextWrapped, words.AutomaticSize = true, Enum.AutomaticSize.Y
 	head.Text, words.Text = title, text or ""
 	words.LayoutOrder, words.Visible = 2, words.Text ~= ""
 	head.TextScaled = true

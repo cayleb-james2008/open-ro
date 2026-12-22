@@ -26,7 +26,7 @@ HELPER = sum(1 << bit for bit in (0, 4, 5, 10, 11, 13, 14, 15, 16, 17, 28, 35, 3
 ROUTES = (
     ("GET", r"users/@me", "who"), ("GET", r"users/@me/guilds", "servers"),
     ("GET PATCH", r"applications/@me", "application"), ("GET PATCH", r"guilds/(\d+)", "server_info"),
-    ("POST", r"guilds/(\d+)/roles", "add_role"), ("GET POST PATCH", r"guilds/(\d+)/channels", "channel_list"),
+    ("POST", r"guilds/(\d+)/roles", "add_role"), ("PATCH", r"guilds/(\d+)/roles/(\d+)", "edit_role"), ("GET POST PATCH", r"guilds/(\d+)/channels", "channel_list"),
     ("GET PUT", r"guilds/(\d+)/onboarding", "welcome"),
     ("GET POST", r"guilds/(\d+)/auto-moderation/rules", "filters"), ("GET", r"guilds/(\d+)/invites", "invite_list"),
     ("PATCH", r"guilds/(\d+)/auto-moderation/rules/(\d+)", "one_filter"),
@@ -218,6 +218,15 @@ class Discord(People):
         self.right(g, "MANAGE_ROLES")
         self.guilds[g]["roles"].append({"id": self.new_id(), "managed": False, **row["body"]})
         return self.guilds[g]["roles"][-1]
+
+    def edit_role(self, method, row, g, spot):
+        """A bot can only give what it has itself. Taking away is fine."""
+        self.right(g, "MANAGE_ROLES")
+        role = next(one for one in self.guilds[g]["roles"] if one["id"] == spot)
+        more = int(row["body"]["permissions"]) & ~int(role["permissions"])
+        need(not more & ~int(self.guilds[g]["roles"][1]["permissions"]), 403, 50013, "Missing Permissions")
+        role.update(row["body"])
+        return role
 
     def fair(self, g, settings) -> None:
         """A bot can only set what it may do itself."""

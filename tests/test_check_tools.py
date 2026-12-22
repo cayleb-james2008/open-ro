@@ -113,6 +113,16 @@ class WithTools(Command):
         self.assertEqual(1, code)
         self.assertRegex(said, "tests/run.luau: The tests stopped: .*no world")
 
+    def test_only_one_test_file(self):
+        run = 'local process = require("@lune/process")\nprint(if process.args[1] == "eggs" then "All 1 test files passed." else "FAIL  cats: 1 of 1 checks")\nprocess.exit(if process.args[1] == "eggs" then 0 else 1)\n'
+        self.check({"tests/run.luau": run, "tests/eggs.spec.luau": "return {}\n"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            codes = [cli.main(["check", "hat-hill", "--test", name]) for name in ("eggs", "hats")]
+        self.assertEqual(codes, [0, 1], out.getvalue())
+        self.assertIn("The tests with eggs in their name pass", out.getvalue())
+        self.assertIn("There is no test file with hats in its name", out.getvalue())
+
     def test_a_game_that_cannot_be_built(self):
         code, said = self.check({"default.project.json": '{ "name": "x", "tree": '})
         self.assertEqual(1, code)

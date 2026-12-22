@@ -131,9 +131,8 @@ def _no(status: int, answer: dict, permission: str, secret: str) -> Refused:
     """Roblox's own words, short, without the key, and with its link when a person has to do something there."""
     first = next((one for one in answer.get("errors") or [] if isinstance(one, dict)), None) or answer
     said = web.quote(f"{first.get('message') or answer.get('detail') or ''} {first.get('remediation') or ''}", secret)
-    link = str(first.get("actionUrl") or "")
     quote = f' Roblox said: "{said}"' if said else ""
-    quote += f" The person can fix it here: {link}" if LINK.fullmatch(link) else ""
+    quote += fix_it(first.get("actionUrl"), secret)
     if status == 401:
         text = f"The key for Roblox ads does not work any more. Make a new one: ./ro connect roblox-ads --again.{quote}"
     elif status == 403:
@@ -142,6 +141,12 @@ def _no(status: int, answer: dict, permission: str, secret: str) -> Refused:
     else:
         text = f"Roblox did not accept this (error {status}), so nothing was changed.{quote}"
     return Refused(text, status, str(first.get("reason") or ""))
+
+
+def fix_it(link, secret: str = "") -> str:
+    """Where Roblox says the person can put it right. Never a link with a key in it."""
+    link, secret = str(link or ""), secret or (store.key("roblox-ads") if store.has_key("roblox-ads") else "")
+    return f" The person can fix it here: {link}" if LINK.fullmatch(link) and not (secret and secret in link) else ""
 
 
 def pages(name: str, field: str, ids: dict | None = None, query: dict | None = None) -> list[dict]:

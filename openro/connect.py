@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import html
 
-from . import clicks, page, store
+from . import clicks, page, rounds, store
 
 
 def checker(name: str):
@@ -29,7 +29,10 @@ def make_server(name: str, check):
 
     def answer(fields: dict) -> str:
         value = str(fields.get("value", "")).strip()
-        say = check(value)
+        try:
+            say = check(value)
+        except OSError:  # the page would only say that it has closed
+            raise store.Stop("The internet did not answer. Check it, then press Connect again.") from None
         store.save_key(name, value)
         return say
 
@@ -50,13 +53,16 @@ def add_args(parser) -> None:
 
 def run(args) -> int:
     name, title = args.account, args.account.replace("-", " ").title()
+    connected = store.has_key(name)
+    if args.forget or args.again or args.serve or not (args.check or connected):
+        rounds.refuse_in_round("connecting an account")
     if args.forget:
         print(f"{title} is disconnected." if store.forget_key(name) else f"{title} was not connected.")
         return 0
     if args.serve:
         return page.serve(*make_server(name, checker(name)))
-    if args.check or (store.has_key(name) and not args.again):
-        if not store.has_key(name):
+    if args.check or (connected and not args.again):
+        if not connected:
             print(f"NOT YET: the person has not finished connecting {title}.")
             return 1
         print(f"CONNECTED: {checker(name)(store.key(name))}")

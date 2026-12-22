@@ -5,6 +5,8 @@
 
 There are four steps, and a game can stay on any of them for as long as they like.
 
+Step 1 is private, so it can happen any time. Before step 2, do [make it as good as the best](../3-check/polish.md) until it passes.
+
 ## Step 1: on Roblox, only for them
 
 They need to be signed in and to give you a key once. The key lets you work on their games and nothing else, and you never see it.

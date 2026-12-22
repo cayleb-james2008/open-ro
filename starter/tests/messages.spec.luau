@@ -84,6 +84,16 @@ do -- a big moment
 	check.quiet(world, "a banner")
 end
 
+for _, device in { "phone", "small" } do -- a banner is never under the chat
+	local world, person, ui = open(device)
+	ui.banner("Night comes")
+	world.step(1)
+	check.screen(person, "a short banner on a " .. device)
+	ui.banner("The night comes back again", "Hide behind the walls until it is light")
+	world.step(1)
+	check.screen(person, "a long banner on a " .. device)
+end
+
 do -- from the server
 	local world, person, _, server = open("phone")
 	local session = world.session(person)

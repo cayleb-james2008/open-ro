@@ -58,6 +58,42 @@ class Play(Case):
             run.assert_not_called()
 
 
+class Several(Case):
+    """`./ro play --players 2`, against a stand-in for Studio."""
+
+    def setUp(self):
+        super().setUp()
+        store.save_game("lemon-island", {"name": "Lemon Island"})
+        self.studio = mock.MagicMock()
+        self.studio.__enter__.return_value = self.studio
+        self.patch(mock.patch.object(play, "open_fresh", return_value=self.studio))
+        self.patch(mock.patch.object(players.time, "sleep"))
+
+    def studio_says(self, found, ok=True):
+        answer = json.dumps({"ok": ok, "answer": json.dumps(found) if ok else found})
+        self.studio.luau.side_effect = ["started", "running", answer, "clean"]
+        return self.ro("play", "--players", 2)
+
+    def test_two_players_and_no_errors(self):
+        said = self.studio_says({"joined": 2, "left": 0, "rows": []})
+        self.assertIn("2 of 2 players came in", said)
+        self.assertIn("No script errors with several players.", said)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(self.studio.luau.call_args_list[-1][0][0], players.CLEAN, "the two scripts are taken out again")
+
+    def test_an_error_on_one_side_is_not_ready(self):
+        row = {"side": "Player2", "say": "Lemon is nil"}
+        said = self.studio_says({"joined": 2, "left": 0, "rows": [row, row]})
+        self.assertIn("error on Player2, 2 times: Lemon is nil", said)
+        self.assertIn("NOT READY", said)
+        self.assertEqual(self.code, 1)
+
+    def test_when_studio_cannot_start_them(self):
+        self.assertIn("Studio could not start 2 players: nope", self.studio_says("nope", ok=False))
+        self.assertEqual(self.code, 1)
+        self.assertEqual(self.studio.luau.call_args_list[-1][0][0], players.CLEAN)
+
+
 class Given(Case):
     """What the agent hands on to Studio, from a file or from standard input."""
 

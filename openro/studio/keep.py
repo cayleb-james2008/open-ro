@@ -106,6 +106,6 @@ def _tell(said: dict, code: Path, asked: str) -> None:
         print(f"It is not in Studio like that any more, so it was taken from the copy {said['copy'].name}.")
     scripts = said["scripts"] if isinstance(said["scripts"], list) else []
     if scripts:
-        print(f"{len(scripts)} scripts were inside it and were left out, because code in free models is how games get broken "
+        print(f"Scripts inside it that were left out: {len(scripts)}, because code in free models is how games get broken "
               f"into: {', '.join(scripts[:8])}. What they say is in {code}. If it needs to do something, write that in "
               "project/src yourself.")

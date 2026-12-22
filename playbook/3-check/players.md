@@ -51,4 +51,4 @@ Never leave out that `if`. Forget it once, and every new player starts rich.
 
 They cannot tell you if the game is too hard: an agent needs seconds for one step, so it loses every quick fight. They cannot tell you either if people will love it. Only real people can: invite up to ten friends before the release ([go live](../4-launch/go-live.md)), watch where they stop, and say nothing.
 
-**Next:** [does it feel good?](feel.md) looks at each press. [What to make better next](polish.md) sorts everything you found.
+**Next:** [does it feel good?](feel.md) looks at each press. [Make it as good as the best](polish.md) scores and sorts everything you found.

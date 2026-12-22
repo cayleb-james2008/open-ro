@@ -1,5 +1,5 @@
 -- The places a story can happen in. Right is +X. Away from the camera is -Z, because that is where a camera looks.
-local Props = script.Parent.Parent.Props
+local Props = script.Parent.props
 local field = require(script.Parent.Field)
 local make = require(script.Parent.Make)
 local rays = require(script.Parent.Rays)

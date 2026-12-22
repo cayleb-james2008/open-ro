@@ -10,9 +10,10 @@ Every command is `./ro <command>`, on Windows (PowerShell), Mac and Linux. `./ro
 2. **Do the work, then show it.** The person sees pictures and plain sentences, never code, file names or error text. [Words](playbook/help/words.md) has a simple one for every technical one.
 3. **Never ask a technical question.** Decide, and write the choice in the game's `notes.md`. Ask only what is a matter of taste, needs their account, or costs money. One question at a time.
 4. **See it before you say it.** "It works" means you ran `./ro check` and `./ro play` and opened the pictures. Say what is not finished and what you could not test.
-5. **Use their words.** Keep the idea as they wrote it. When they dislike something, change that thing and leave the rest.
-6. **Fix it for good.** After a bug, add a test in the game's `tests` folder that would have caught it.
-7. **Finish every round** with `./ro today --note "what changed, what players did, the one thing I need from you"` and tell the person the same.
+5. **"It runs" is not finished.** Measure the game against three top games of its type and close the gap before others play it: [make it as good as the best](playbook/3-check/polish.md).
+6. **Use their words.** Keep the idea as they wrote it. When they dislike something, change that thing and leave the rest.
+7. **Fix it for good.** After a bug, add a test in the game's `tests` folder that would have caught it.
+8. **Finish every round** with `./ro today --note "what changed, what players did, the one thing I need from you"` and tell the person the same.
 
 ## What you may never do
 
@@ -32,11 +33,12 @@ Every command is `./ro <command>`, on Windows (PowerShell), Mac and Linux. `./ro
 | --- | --- |
 | "Make me a game" | [From idea to game](playbook/1-idea/idea.md) |
 | "I already have a game" | [Your existing game](playbook/5-grow/existing-game.md) |
+| "Make it better", "Make it really good" | [Make it as good as the best](playbook/3-check/polish.md) |
 | "It is boring" | [What the player does](playbook/1-idea/core-loop.md), [the first minute](playbook/2-build/first-minute.md) |
 | "It looks bad" | Ask which part. Then [look and fix](playbook/3-check/look.md), [the world](playbook/2-build/world.md), [screens](playbook/2-build/screens.md) |
 | "Add pets, rounds, enemies, quests" | [Systems](playbook/2-build/systems/README.md), one page for each |
 | "Add a shop" | [Selling](playbook/2-build/selling.md) |
-| "I want cool effects" | [Effects and sound](playbook/2-build/effects.md) and the [showroom](showroom/README.md) |
+| "I want cool effects" | [Effects and sound](playbook/2-build/effects.md) |
 | "Put it online" | [Go live](playbook/4-launch/go-live.md) |
 | "I want to earn Robux" | [Selling](playbook/2-build/selling.md) |
 | "Make me a Discord" | [Discord](playbook/4-launch/discord.md) |
@@ -55,7 +57,7 @@ The whole map: [playbook/PLAYBOOK.md](playbook/PLAYBOOK.md).
 | `my-games/` | The person's games, notes and pictures. Never uploaded, never touched by an update |
 | `my-games/<game>/project` | One game's files. Its `README.md` explains how a game is put together |
 | `playbook/` | The guides |
-| `starter/`, `showroom/` | What new games start from. Copy from here, do not edit |
+| `starter/` | What new games start from. Copy from here, do not edit |
 | `openro/` | The commands |
 
 Work only inside `my-games/` unless the person asks you to improve Open-Ro itself. Then read [CONTRIBUTING.md](CONTRIBUTING.md).

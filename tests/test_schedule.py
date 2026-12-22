@@ -100,7 +100,7 @@ class Schedule(unittest.TestCase):
         store.save_person({"daily": {"at": "17:00", "with": "claude"}})
         self.assertEqual(self.do("--run")[0], 0)
         self.assertIn("I made the lemons bigger.", (self.home / "games" / "daily.log").read_text(encoding="utf-8"))
-        self.assertEqual((self.home / "programs" / "asked").read_text(), schedule.ASK)
+        self.assertTrue((self.home / "programs" / "asked").read_text().startswith(schedule.ASK))
 
     def test_an_agent_that_is_gone_is_written_down(self):
         store.save_person({"daily": {"at": "17:00", "with": "codex"}})

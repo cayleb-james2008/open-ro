@@ -127,7 +127,7 @@ All of it follows the player's settings for volume and less movement. Buttons, m
 
 ## Tests
 
-`./ro check` runs every `tests/*.spec.luau`: the real server and the real screens, on a clock that only moves when you say so. `tests/World.luau` lists what a test can do.
+`./ro check` runs every `tests/*.spec.luau`: the real server and the real screens, on a clock that only moves when you say so. `tests/World.luau` starts the game and lets players join, leave and save, on its own clock. What one player can see and press is in `tests/standins/Screen.luau` (`press`, `tap`, `words`, `await`, `problems`), and `tests/standins/Device.luau` adds `key`, `ask`, `view` and `resize`.
 
 ```lua
 local World = require("./World")

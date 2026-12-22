@@ -12,7 +12,8 @@ from .ledger import ro
 from .plan import plain, who
 
 MEANS = {"everyone": "", "read": " (only the team writes there)", "staff": " (members cannot see it)"}
-SAFER = {"verification_level": 1, "explicit_content_filter": 2, "default_message_notifications": 1}
+# 2: the account is older than five minutes. Throwaway accounts made to spam have to wait.
+SAFER = {"verification_level": 2, "explicit_content_filter": 2, "default_message_notifications": 1}
 ONLY_THIS = (api.Refused, guard.Blocked, ledger.Enough)  # this one thing cannot be done now, the next one can
 
 
@@ -124,7 +125,7 @@ class Build:
             return
         body = {name: level for name, level in SAFER.items() if (self.server.info.get(name) or 0) < level}
         if body:
-            self.make("safer settings: new members need a checked email address, pictures are scanned, and pings are "
+            self.make("safer settings: new members need a checked email address and an account older than five minutes, pictures are scanned, and pings are "
                       "quiet unless someone is mentioned", "PATCH", self.server.here, body)
         self.state["settings"] = True
         self.save()

@@ -174,7 +174,8 @@ local function moved(one, t)
 		local part = math.min(t / math.max(now.long * 0.7, 0.4), 1)
 		one.model:ScaleTo(one.scale * math.max(0.25, 0.4 + 0.6 * part + math.sin(part * math.pi) * 0.12))
 	end
-	local spin = if does == "spin" or does == "float" then t * 1.1 else 0
+	-- A floating picture only bobs: turned sideways nobody could see what is on it.
+	local spin = if does == "spin" or (does == "float" and not about.image) then t * 1.1 else 0
 	local lean = if does == "shake" then math.sin(t * 44) * 0.05 else 0
 	return cf * CFrame.new(0, high, 0) * CFrame.Angles(0, math.pi + math.rad(about.turn or 0) + spin, lean)
 end

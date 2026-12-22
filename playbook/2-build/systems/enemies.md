@@ -43,6 +43,25 @@ local function strike(enemy, session)
 end
 ```
 
+Its health is in your list, not in the `Humanoid`. So whatever hurts one asks the list, here in the same file:
+
+```lua
+-- A swing asks here. `reached(part)` says whether that body is in front of the weapon: see fighting.md.
+function Enemies.hit(session, damage, reached)
+	for index = #list, 1, -1 do
+		local enemy = list[index]
+		if enemy.health > 0 and reached(enemy.model.PrimaryPart) then
+			enemy.health -= damage
+			if enemy.health <= 0 then
+				table.remove(list, index)
+				enemy.model:Destroy()
+				core.fire("beaten", session, enemy.kind) -- rewards and tasks listen to this
+			end
+		end
+	end
+end
+```
+
 - **Think** in `tick`, each every 0.2 seconds.
 - **See** with the same ray. `onlyTheMap` is a `RaycastParams` with `IncludeInstances = { workspace.Map }`.
 - **Walk** with `humanoid:MoveTo(place)`. It [gives up after 8 seconds](https://create.roblox.com/docs/reference/engine/classes/Humanoid#MoveTo), so repeat it. With a wall on its way home, ask `PathfindingService`, in a `task.spawn`, at most 8 times a second.

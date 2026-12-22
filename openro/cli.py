@@ -23,7 +23,6 @@ COMMANDS = {
     # making
     "new": ("openro.new", "start a game"),
     "study": ("openro.study", "find the leading games of a type and save their pictures and facts to learn from"),
-    "showroom": ("openro.showroom", "effects, models, menus, light and sound to look at and copy"),
     "find": ("openro.find", "free sounds, music and models from Roblox's own store"),
     "check": ("openro.check", "find mistakes in the code before a player does"),
     "build": ("openro.build", "turn the files into a game file"),
@@ -94,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     except store.Stop as problem:
         said = str(problem)
     except KeyboardInterrupt:
-        print("Stopped.", file=sys.stderr)
+        print("Broke off before it was done. Run it again.", file=sys.stderr)
         return 130
     except BrokenPipeError:
         return 1

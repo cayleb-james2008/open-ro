@@ -75,8 +75,8 @@ def _read() -> dict:
         found = {"plans": [], **store.read_json(_file(), {"campaigns": []})}
         if not (all(ALWAYS <= set(row) for row in found["campaigns"]) and all(PLANNED <= set(one) for one in found["plans"])):
             raise KeyError
-    except (KeyError, TypeError, store.Stop):
-        raise store.Stop(f"The list of ads is damaged: {_file()}. First end everything: ./ro ads stop. It finds our ads by "
+    except (KeyError, TypeError, OSError, store.Stop):
+        raise store.Stop(f"The list of ads is damaged or cannot be opened: {_file()}. First end everything: ./ro ads stop. It finds our ads by "
                          "their name too. Then delete that file.") from None
     return found
 
@@ -87,6 +87,14 @@ def rows(slug: str | None = None, states: tuple = ()) -> list[dict]:
 
 def save(row: dict) -> None:
     store.write_json(_file(), {**_read(), "campaigns": [*(one for one in rows() if one["mark"] != row["mark"]), row]})
+
+
+def note(row: dict) -> None:
+    """For switching off: when this computer cannot write (a full disk), the ads are still switched off."""
+    try:
+        save(row)
+    except OSError as problem:
+        print(f"This computer could not write that down ({problem.strerror}). TELL THE PERSON: make room on the disk.")
 
 
 def forget(row: dict) -> None:

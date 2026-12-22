@@ -46,6 +46,7 @@ class Facts:
     def __init__(self, guild: str):
         self.guild = guild
         self.bot = self.bot_role = ""
+        self.everyone: int | None = None  # what "@everyone" may do in the whole server
         self.now = dt.datetime.now(dt.timezone.utc)  # by Discord's clock, the one on this computer can be wrong
         self.channels: set = set()
         self.settings: dict = {}  # (channel, role) -> (allow, deny)
@@ -69,6 +70,9 @@ class Facts:
                                and not role.get("managed") and not power[role["id"]] & ~power[self.guild]}
             self.bot_role = next((role["id"] for role in answer["roles"]
                                   if self.bot and (role.get("tags") or {}).get("bot_id") == self.bot), "")
+            self.everyone = power[self.guild]
+        elif path == f"{here}/roles/{self.guild}":
+            self.everyone = int(sent["permissions"])
         elif path == f"{here}/onboarding":
             self.given_roles = {role for prompt in answer["prompts"] for option in prompt["options"]
                                 for role in option["role_ids"]} if answer["enabled"] else set()
@@ -116,6 +120,14 @@ def _role(body, facts, path):
     _keys(body, "name", "permissions", "mentionable")
     if body.get("permissions") != "0" or body.get("mentionable") is not False:
         refuse("a role for pings never gives anyone any power.")
+
+
+def _everyone(body, facts, path):
+    """The one role that is ever edited, and the one right that is ever taken from it."""
+    _keys(body, "permissions")
+    if path.rsplit("/", 1)[1] != facts.guild or facts.everyone is None \
+            or body["permissions"] != str(facts.everyone & ~PING_ALL):
+        refuse("the only change to a role is that everyone together can no longer ping everyone.")
 
 
 def _setting(role: str, row: dict, facts: Facts, before=(0, 0)) -> None:
@@ -217,6 +229,7 @@ ROUTES = {
     "PATCH applications/@me": ({"setup"}, _app),
     "PATCH guilds/{g}": ({"setup"}, _server),
     "POST guilds/{g}/roles": ({"setup"}, _role),
+    "PATCH guilds/{g}/roles/{id}": ({"setup"}, _everyone),
     "POST guilds/{g}/channels": ({"setup"}, _channel),
     "PATCH guilds/{g}/channels": ({"setup"}, _order),
     "PUT guilds/{g}/onboarding": ({"setup"}, _welcome),

@@ -29,6 +29,8 @@ Most people who try a new game leave almost at once. Roblox counts who leaves wi
 
 ## Build it
 
+In a game not made with Open-Ro, first search where its numbers and effects are. The names below are for games that are.
+
 1. Put the spawn down and turn it to face the first thing to do.
 2. Write the numbers in `src/shared/GameConfig.luau`.
 3. Write what happens in `src/server/Game`. The game's own `README.md` shows how.
@@ -66,4 +68,4 @@ A test that says "the fight screen is open" can pass while the fight never start
 - Three things blink at the same time.
 - It is explained in text and nobody reads it.
 
-**Next:** [the world](world.md) and [screens](screens.md). Later: [does it feel good?](../3-check/feel.md)
+**Next:** [the world](world.md) and [screens](screens.md). Then, always: [make it as good as the best](../3-check/polish.md) before anybody else plays it.

@@ -60,12 +60,12 @@ Open the picture it makes, with a frame of every second. Can you read every word
 ./ro post hill.mp4 --text "I planted it on a hill. Lemon Hill on Roblox #roblox #lemonhill"
 ```
 
-It fills in everything on TikTok, YouTube and Instagram, and takes a picture of each. Show them. After a yes, the same command with `--yes`. The first time, `./ro post --sign-in` opens a window where the person signs in. From 13 to 15: `--on youtube`. Made for children: `--kids`.
+It fills in everything on TikTok, YouTube and Instagram, and takes a picture of each. Show them. After a yes, the same command with `--yes`. The first time, `./ro post --sign-in` opens a window where the person signs in. From 13 to 15 it uses YouTube only, unless you name another site with `--on`. Made for children: `--kids`.
 
 - The text: one sentence and the exact name of the game, because people search for it on Roblox. Two or three hashtags.
 - One link for each video shows later which one brought players: `./ro clicks share-links`. It goes in their profile. TikTok gives small accounts no place for it. Then use a [gift code](../2-build/systems/tasks.md) for each video, counted with `core.log("code", session, "HILL")`.
 - TikTok wants to know that it is advertising for their own game. `./ro post` turns that switch on, or says that it could not. Without it TikTok can stop recommending the video. The label itself costs no views, TikTok says.
-- Something an AI made that looks or sounds real needs the app's AI label. Clips from the game and Roblox characters do not look real. The rule does not say if the computer voice alone counts, so in doubt the person turns it on.
+- Something an AI made that looks or sounds real needs the app's AI label. Clips from the game and Roblox characters do not look real. The rule does not say if the computer voice alone counts, so in doubt the person turns it on. `./ro post` cannot set TikTok's label. Before the yes, the person opens **Show more** in the browser window and switches on **AI-generated content**. The window stays as they leave it, and `--yes` posts it like that.
 - A song has to be free for advertising, like the ones in the app's own list for that.
 - Answer the first comments. A question there is the idea for the next video.
 

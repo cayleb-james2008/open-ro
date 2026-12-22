@@ -154,13 +154,13 @@ def builds(slug: str) -> list:
     return []
 
 
-def tests(folder: Path) -> list:
+def tests(folder: Path, only: str = "") -> list:
     """Runs tests/run.luau, which prints FAIL and the reasons for every test file that fails."""
     if not (folder / "tests" / "run.luau").is_file():
         return [problem("tests/run.luau", 0, 9, "This game has no tests, so nobody checked that it does what it "
                         "should.", "copy tests/run.luau from starter, and write one test for every rule.", must=False)]
     try:
-        done = ask("lune", ["run", "tests/run.luau"], folder, wait=600)
+        done = ask("lune", ["run", "tests/run.luau", *([only] if only else [])], folder, wait=600)
     except (store.Stop, OSError) as why:
         return [missing("Lune", "the game's own tests did not run", why, must=True)]
     said = COLORS.sub("", done.stdout + "\n" + done.stderr).replace(f"{folder}{os.sep}", "")

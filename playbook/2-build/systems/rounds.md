@@ -59,6 +59,45 @@ You write `begin` (a table with one function for each phase), `enough` (are enou
 
 To move somebody: `player:RequestStreamAroundAsync(place, 3)`, then `character:PivotTo(CFrame.new(place))`. Without the 3 it may wait forever. To let them watch, point `player.ReplicationFocus` on the server and `CameraSubject` on their device at somebody who still plays.
 
+## Day and night
+
+A clock with two phases, in a file of its own. Other parts listen with `core.on("night", fn)` and `core.on("day", fn)`.
+
+```lua
+local Nights = {}
+
+function Nights.start(core)
+	local about = GameConfig.nights -- { day = 60, night = 40, change = 6 }, in seconds
+	local phase, left, number = "day", about.day, 0
+
+	local function turn()
+		if phase == "day" then
+			phase, left, number = "night", about.night, number + 1
+			core.look.set("night", about.change)
+		else
+			phase, left = "day", about.day
+			core.look.set(GameConfig.look, about.change)
+		end
+		core.fire(phase, number)
+		core.each(core.changed)
+	end
+
+	core.use("nights", {
+		view = function()
+			return { phase = phase, left = left, number = number }
+		end,
+		tick = function(seconds)
+			left -= seconds
+			if left <= 0 then
+				turn()
+			end
+		end,
+	})
+end
+
+return Nights
+```
+
 ## Numbers to start with
 
 Lobby 12 seconds, round 60 to 120, results 6. At most three maps in a vote. One player is enough, because a new game is empty.

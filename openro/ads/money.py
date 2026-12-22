@@ -63,10 +63,11 @@ def yes_is_gone() -> bool:
     return limits.over("usd") or limits.allowed("usd") < limits.spent("usd")
 
 
-def begun_anew() -> str:
-    """The day the person last let a damaged list of spending go (./ro allow --none). Their yes after that is only for new
+def begun_anew() -> dt.datetime | None:
+    """When the person last let a damaged list of spending go (./ro allow --none). Their yes after that is only for new
     money, so what ended before it does not count any more."""
-    return max((path.stem[17:27] for path in store.private_home().glob("spending-damaged-*.jsonl")), default="")
+    last = max((path.stem[17:36] for path in store.private_home().glob("spending-damaged-*.jsonl")), default="")
+    return dt.datetime.strptime(last, "%Y-%m-%dT%H-%M-%S").astimezone() if last else None
 
 
 # ---------------------------------------------------------------- what is set aside for one campaign

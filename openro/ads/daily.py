@@ -11,7 +11,7 @@ import math
 from contextlib import suppress
 
 from .. import store
-from . import book, campaign, flow, money, results, rules, web
+from . import book, campaign, flow, money, results, rules, tally, web
 from .campaign import SITE, Live
 from .flow import command
 
@@ -40,7 +40,7 @@ def care(row: dict) -> None:
     row["checked"] = book.stamp()
     book.save(row)
     with suppress(store.Stop):  # what the person allows now can be too little for it. Then it is paused below
-        flow.count_again(row)
+        tally.count_again(row)
     if row["state"] == "asking":
         return print("Nobody knows yet if it was made. Its money stays set aside, so nothing can be spent twice."
                      if row.get("stopping") or row.get("why") == "asked" else
@@ -71,10 +71,13 @@ def care(row: dict) -> None:
 
 def judge(row: dict, live: Live, seen: results.Seen, now: dt.datetime) -> None:
     started, cuts = book.when(row.get("started") or row["sent"]), row.setdefault("cuts", {})
-    print(f"Day {(now - started).days + 1} of {row['days']}. " + (
-        "There are no numbers yet. They can come a day or two late." if not (row["seen"] or seen.count("views")) else
-        f"{money.say(row['seen'])} of {money.say(row['total'])} used, {seen.count('views'):,} views, "
-        f"{seen.count('clicks'):,} clicks."))
+    counts = f"{seen.count('views'):,} views, {seen.count('clicks'):,} clicks."
+    if seen.empty and not row["seen"]:
+        said = f"Roblox has not said yet what it cost. So far {counts}" if seen.count("views") else (
+            "There are no numbers yet. They can come a day or two late.")
+    else:
+        said = f"{money.say(row['seen'])} of {money.say(row['total'])} used, {counts}"
+    print(f"Day {(now - started).days + 1} of {row['days']}. {said}")
     ads = [{**ad, "days": seen.days.get(ad["id"], {})} for ad in live.ads]
     just_cut = any(now - book.when(moment) < rules.A_DAY for moment in cuts.values())
     step = rules.decide(row["total"], row["seen"], started, now, ads, just_cut, live.learning)
@@ -108,10 +111,12 @@ def finish(row: dict, now: dt.datetime) -> None:
             return print("It has ended and was shown, but Roblox says nothing about what it cost. Its money stays set aside "
                          "for now.")
         used, nobody_knows = row["total"], True
-    more = money.settle(row["mark"], used, "not used after all" if used < row["total"] else "cost more")
+    have = money.held(row["mark"])
+    counts = min(used, have) if tally.before_anew(row) else used  # a new list: the new yes is not for this one
+    more = money.settle(row["mark"], counts, "not used after all" if counts < have else "cost more")
     row.update(state="closed", used=used)
     book.save(row)
-    free = f" {money.say(row['total'] - used)} is free again." if used < row["total"] else ""
+    free = f" {money.say(have - used)} is free again." if used < have else ""
     print((f"DONE. Roblox never said what it cost, so all {money.say(used)} count as used" if nobody_knows else
            f"DONE. It cost {money.say(used)} of {money.say(row['total'])}")
           + f": {seen.count('views'):,} views, {seen.count('clicks'):,} clicks.{free}\nBefore another one, see how many "
@@ -130,7 +135,7 @@ def pause(slug: str | None) -> int:
 def _pause_one(row: dict) -> None:
     """First the pause itself. It needs only the number, so it also works when nothing about the campaign can be read."""
     row.update(state="asking" if row["state"] == "asking" else "running", why="asked")  # until it is certain that it is paused
-    book.save(row)
+    book.note(row)
     if row.get("id"):
         with suppress(flow.StillOn):  # it may have ended. The look below says so, or tries once more
             return flow.hold(row, None, "asked", flow.ASKED)
@@ -151,9 +156,9 @@ def stop(slug: str | None) -> int:
     if bad:
         print(f"\nNOT EVERYTHING IS CERTAIN TO BE STOPPED. Run this again in a few minutes: ./ro ads stop"
               f"{f' --game {slug}' if slug else ''}\nTELL THE PERSON: I could not stop everything yet. You can do it yourself "
-              f"too at {SITE}. What runs can never cost more than what was set aside for it.")
+              f"too at {SITE}. What still runs can go on costing money until it ends by itself.")
     elif not slug and store.has_key("roblox-ads"):
-        print("\nTELL THE PERSON: all ads that I made are stopped. So that nothing new can start either, I can take back the "
+        print("\nTELL THE PERSON: all the ads of mine that I could find are stopped. So that nothing new can start either, I can take back the "
               "spending limit: ./ro allow --none")
     return bad
 
@@ -162,7 +167,7 @@ def _stop_one(row: dict) -> None:
     flow.stop(row)
     if row["state"] == "asking":
         raise store.Stop("Nobody knows yet if this campaign was made. If it shows up, the next check ends it: "
-                         f"{command(row, 'check')}. It can never cost more than {money.say(row['total'])}.")
+                         f"{command(row, 'check')}. It can cost up to {tally.most(row)}.")
     print("STOPPED for good. What it did not use is free again in about three days, after the daily check."
           if row["state"] == "over" else "It was never made, so there is nothing to stop.")
 
@@ -173,9 +178,10 @@ def _each(verb: str, slug: str | None, states: tuple, do) -> int:
     """Every campaign on its own: a problem with one is said, and the next one still gets its turn."""
     bad = 0
     with store.only_one("ads", wait=150 if verb == "stop" else 20):
-        rows, found = [], []
+        rows, found, woke = [], [], 0
         try:
-            rows, found = book.rows(), book.rows(slug, states)
+            bad, woke = _wake(slug)
+            rows, found = book.rows(), book.rows(slug, ("over", *states) if verb == "check" else states)
         except store.Stop as problem:
             bad = 1
             print(problem)
@@ -191,11 +197,36 @@ def _each(verb: str, slug: str | None, states: tuple, do) -> int:
         except Exception as problem:
             bad = more = 1
             print(web.words(problem))
-        if not (found or more or bad):
+        if not (found or woke or more or bad):
             print("No ads of ours run now." if store.has_key("roblox-ads") else
                   "Roblox ads are not connected on this computer, so none were made here. If some run anyway, the person can "
                   f"see and stop them at {SITE}")
     return bad
+
+
+def _wake(slug: str | None) -> tuple[int, int]:
+    """One that was done can be given more days on Roblox's page. Then it is looked after again: ended if it is on, and
+    what it cost is counted once more."""
+    closed = [row for row in book.rows(slug, ("closed",)) if row.get("id")]
+    if not (closed and store.has_key("roblox-ads")):
+        return 0, 0
+    bad, woken = 0, campaign.woken(closed)
+    for row, state, end in woken:
+        print(f"\n{row['game']}:\nIt was done, and on Roblox's page it was given more time.")
+        row.pop("used", None)
+        row.update(state="over", ended=end.isoformat() if end and end < book.now() else book.stamp(),
+                   until=end.isoformat() if end else row.get("until"))
+        book.note(row)
+        if state != "ended":
+            try:
+                campaign.end(row)
+                print("DID: ended it.")
+            except store.Stop as problem:
+                bad = 1
+                print(f"COULD NOT END IT: {problem} TELL THE PERSON: end it yourself at {SITE}")
+        with suppress(store.Stop):
+            tally.count_again(row)
+    return bad, len(woken)
 
 
 def _to_be_safe(row: dict) -> str:
@@ -204,11 +235,11 @@ def _to_be_safe(row: dict) -> str:
         try:
             campaign.pause(row)
         except Exception as problem:
-            return (f"It could not be paused either. {web.words(problem)} It can never cost more than "
-                    f"{money.say(row['total'])}. TELL THE PERSON: you can pause it yourself at {SITE}")
+            return (f"It could not be paused either. {web.words(problem)} It can cost up to {tally.most(row)}. "
+                    f"TELL THE PERSON: you can pause it yourself at {SITE}")
         if row["state"] != "paused":
             row.update(state="paused", why=row.get("why") or "blind")
         with suppress(store.Stop):
-            book.save(row)
+            book.note(row)
         return "DID: paused it, to be safe. The next check looks again."
-    return f"It can never cost more than {money.say(row['total'])}."
+    return f"It can cost up to {tally.most(row)}."

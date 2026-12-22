@@ -97,7 +97,6 @@ class Files(Case):
         starter = check.problems(ROOT / "starter")  # `./ro new` fills these in
         self.assertEqual(["__GAME_SLUG__ was never filled in.", "__GAME_NAME__ was never filled in."],
                          [row["say"] for row in starter])
-        self.assertEqual([], check.problems(ROOT / "showroom"))
 
 
 if __name__ == "__main__":

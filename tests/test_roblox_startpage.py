@@ -1,54 +1,15 @@
 """The pictures on Roblox's own start page: one command puts them there too, no picture is sent twice, and a no from
 that side never takes away what is on the game's own page."""
 
-import json
 import unittest
 
-from test_roblox_case import Case, ago, png
+from test_roblox_case import png
+from test_roblox_startpage_case import StartPage
 
-from openro import store
 from openro.roblox import startpage
 
-WIDE = (1920, 1080)
 
-
-class StartPage(Case):
-    def shots(self, *names: str) -> str:
-        return " ".join(self.file(f"{name}.png", self.data(name)) for name in names)
-
-    def data(self, name: str) -> bytes:
-        return png(*WIDE, name)
-
-    def put(self, *names: str, more: str = "") -> str:
-        return self.do(f"page picture thumbnail {self.shots(*names)} {more}")
-
-    def active(self) -> list[str]:
-        """What is active now, by the name of the file."""
-        named = {self.data(name): name for name in "abcdefghij"}
-        return [named.get(data, data) for data in self.world.active(self.number)]
-
-    def sent(self, part: str = "") -> int:
-        return len(self.world.writes(part))
-
-    def on_the_page(self) -> list[str]:
-        return [shot["altText"] for shot in self.live["previews"]]
-
-    def later(self, minutes: float) -> None:
-        """As if the last try had been that long ago."""
-        self.world.now += minutes * 60
-        path = self.report("roblox-pictures.json")
-        kept = store.read_json(path)
-        for row in kept[str(self.number)].values():
-            if "sent" in row:
-                row["sent"] = ago(minutes)
-        store.write_json(path, kept)
-
-    def afresh(self) -> None:
-        self.world.start.clear()
-        self.world.taking.clear()
-        self.live["previews"] = []
-        self.report("roblox-pictures.json").unlink(missing_ok=True)
-
+class Putting(StartPage):
     # ------------------------------------------------------------ one command does both
 
     def test_one_command_puts_them_on_both_pages(self):
@@ -206,91 +167,6 @@ class StartPage(Case):
         self.later(3)
         self.assertIn("2 pictures are active now", self.put("a", "b"))
 
-    # ------------------------------------------------------------ answers that get lost
-
-    def test_a_lost_picture_that_did_arrive_is_found(self):
-        self.world.start_takes = 0
-        self.world.trouble("thumbnails/uploads", "lost")
-        self.assertIn("NOT DONE: Roblox's own start page still shows what it showed before. Roblox did not say whether "
-                      "a.png arrived there. Wait two minutes.\nThen run the same command again. It looks first: no "
-                      "picture is uploaded twice.\n", self.put("a", "b"))
-        self.assertEqual(self.on_the_page(), [*"ab"])
-        self.put("a", "b")
-        self.assertEqual((self.active(), self.sent("uploads")), ([*"ab"], 2))
-
-    def test_a_lost_picture_that_never_came_is_sent_again_after_looking(self):
-        self.world.add_start_picture(self.number, self.data("j"))  # somebody put it there by hand, long ago
-        self.world.trouble("thumbnails/uploads", "dead")
-        self.put("a", "b")
-        self.assertIn("Wait two minutes", self.put("a", "b"))
-        self.assertEqual(self.sent("uploads"), 1)
-        self.later(3)
-        self.put("a", "b")
-        self.assertEqual((self.active(), self.sent("uploads")), ([*"ab"], 3))
-
-    def test_one_that_got_lost_is_never_mixed_up_with_the_others(self):
-        for what, uploads in (("lost", 3), ("dead", 4)):  # it arrived and nobody said so, or it never came
-            for spot in (1, 2):
-                with self.subTest(what=what, spot=spot):
-                    self.afresh()
-                    before = self.sent("uploads")
-                    self.world.trouble("thumbnails/uploads", what, after=spot)
-                    self.assertIn(f"Roblox did not say whether {'abc'[spot]}.png arrived there. Wait two minutes.",
-                                  self.put("a", "b", "c"))
-                    self.later(3)
-                    self.assertIn("3 pictures are active now", self.put("a", "b", "c"))
-                    self.assertEqual((self.active(), self.sent("uploads") - before), ([*"abc"], uploads))
-
-    def test_a_lost_one_is_looked_up_before_other_pictures_are_sent(self):
-        self.world.trouble("thumbnails/uploads", "lost")
-        self.put("a")
-        self.later(3)
-        self.put("b", "c")
-        self.assertEqual(self.active(), [*"bc"])
-        self.put("a")
-        self.assertEqual((self.active(), self.sent("uploads")), ([*"abc"], 3))
-
-    def test_when_not_all_of_them_arrived_nobody_guesses_which(self):
-        self.world.start_takes = 600
-        self.put("a", "b")
-        first, second = self.world.taking
-        del self.world.taking[first]  # the first one never arrived, the second one did
-        self.world.start_takes, self.world.start_forgets = 3, {second}
-        self.later(24 * 60)
-        self.assertIn("Not all of these arrived the last time, and Roblox does not say which: a.png, b.png. They are "
-                      "sent again.", self.put("a", "b"))
-        self.assertEqual((self.active(), self.sent("uploads")), ([*"ab"], 4))
-
-    def test_nothing_new_is_sent_while_a_lost_one_can_be_mixed_up_with_others(self):
-        self.world.start_takes = 600
-        self.world.trouble("thumbnails/uploads", "lost", after=1)
-        self.put("a", "b", "c")
-        self.later(3)
-        self.assertIn("Roblox is still taking in pictures from the last try. Wait ten minutes.", self.put("a", "b", "c"))
-        self.assertEqual(self.sent("uploads"), 2)
-        self.later(10)
-        self.put("a", "b", "c")
-        self.later(10)
-        self.put("a", "b", "c")
-        self.assertEqual((self.active(), self.sent("uploads")), ([*"abc"], 3))
-
-    def test_a_lost_answer_about_the_set(self):
-        self.world.trouble("personalization/create", "lost")
-        self.assertIn("NOT CERTAIN: Roblox did not say whether these are active", self.put("a", "b"))
-        self.put("a", "b")
-        self.assertEqual((self.active(), self.sent("create")), ([*"ab"], 1))
-
-    def test_a_list_that_is_a_little_behind(self):
-        self.put("a", "b")
-        rows = self.world.start[self.number]["pictures"]
-        kept = dict(rows)
-        self.world.start[self.number]["sets"].clear()
-        rows.clear()
-        self.assertIn("NOT DONE", self.put("a", "b"))
-        rows.update(kept)
-        self.put("a", "b")
-        self.assertEqual((self.active(), self.sent("uploads")), ([*"ab"], 2))
-
     # ------------------------------------------------------------ too big, and an older key
 
     def test_a_file_that_is_too_big_for_the_start_page(self):
@@ -343,35 +219,6 @@ class StartPage(Case):
         shown = self.do("page show")
         self.assertIn("start page:   not known\n", shown)
         self.assertIn("in one server: up to 30 players", shown)
-
-    # ------------------------------------------------------------ what it remembers
-
-    def test_pictures_of_another_game_are_not_taken_for_its_own(self):
-        self.put("a", "b")
-        other = self.world.add_game(name="Right One")
-        self.change(universeId=other, placeId=self.world.games[other]["place"], madeHere=other)
-        self.put("a", "b")
-        self.assertEqual([self.world.active(number) for number in (self.number, other)],
-                         [[self.data("a"), self.data("b")]] * 2)
-        self.change(universeId=self.number, placeId=self.live["place"], madeHere=self.number)
-        self.put("b", "a")
-        self.assertEqual(self.sent("uploads"), 4, "what it knows about the first game is still there")
-
-    def test_a_damaged_memory_is_no_reason_to_crash(self):
-        self.put("a", "b")
-        for broken in ("{", "[]", json.dumps({str(self.number): {"x": 5}}), json.dumps({str(self.number): []})):
-            with self.subTest(broken=broken):
-                self.report("roblox-pictures.json").write_text(broken)
-                self.put("a", "b", more="--only")
-                self.assertEqual((self.on_the_page(), len(self.active())), ([*"ab"], 2))
-
-    def test_a_picture_that_is_gone_from_the_account_is_sent_again(self):
-        self.put("a", "b", "c")
-        self.live["previews"] = []
-        self.world.assets.clear()
-        self.assertIn("Roblox did not accept this", self.do(f"page picture thumbnail {self.shots('a', 'b', 'c')}", 1))
-        self.put("a", "b", "c")
-        self.assertEqual(self.on_the_page(), [*"abc"])
 
     def test_the_numbers_of_the_rule(self):
         self.assertEqual((startpage.FEWEST, startpage.MOST, startpage.WIDE, startpage.HIGH, startpage.HEAVY),

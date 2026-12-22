@@ -41,6 +41,18 @@ All three end without an error, and you opened the pictures. A test that did not
 - [ ] There is a next thing to want at every moment of the first ten minutes.
 - [ ] A fresh agent answered the [questions about feel](feel.md), and [pretend players](players.md) played exactly this version.
 
+## It holds up next to the best
+
+- [ ] The [score table](polish.md#score-it-against-the-best) in `notes.md` was filled for exactly this version. Every line passes, or the person heard which does not.
+
+## When many come
+
+More players means more servers, and each runs the same game. What breaks then is what one server or a shared list was never asked to do. No test here can copy a crowd, so check these in the code:
+
+- [ ] Nothing is saved on every click. `core` saves by itself, so your code adds no saving of its own. Roblox [limits how often a server may save](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
+- [ ] A list shared by all servers, such as a top list, is read and written on a timer, not for every player action ([top lists](../2-build/systems/top-lists.md)).
+- [ ] A full server still runs well: fill every plot and count the [weight](phones.md). Nothing loops over every player sixty times a second.
+
 ## It can stay online
 
 What really gets games closed, or things in them removed, as of December 2026:

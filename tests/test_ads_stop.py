@@ -9,7 +9,7 @@ from unittest import mock
 from test_ads_case import SLUG, Case  # first: it makes openro importable
 
 from openro import limits, store
-from openro.ads import book, campaign, money
+from openro.ads import book, campaign, daily, money
 
 
 class PausingAndStopping(Case):
@@ -71,14 +71,18 @@ class PausingAndStopping(Case):
     def test_an_answer_nobody_thought_of(self):
         """Our own code breaks on it. That one is paused to be safe, and the others are still looked after."""
         self.two_games()
-        first = next(iter(self.world.ads.values()))[0]
-        first.update(reviewStatus="REJECTED", reviewIssues=["not what Roblox promises"])
-        said = self.do("check", 1)
+        real = daily.judge
+
+        def odd(row, *rest):
+            if row["slug"] == SLUG:
+                raise AttributeError("odd")
+            real(row, *rest)
+        with mock.patch.object(daily, "judge", odd):
+            said = self.do("check", 1)
         self.assertIn("nobody thought of (AttributeError", said)
         self.assertIn("DID: paused it, to be safe", said)
         self.assertIn("Kite Hill:\nDay 1 of 2", said)
         self.assertEqual([one["status"] for one in self.world.campaigns.values()], ["PAUSED", "ACTIVE"])
-        first.update(reviewStatus="APPROVED", reviewIssues=[])
         self.assertIn("They can be read again. Ask the person", self.do("check"))
         self.assertEqual([one["status"] for one in self.world.campaigns.values()], ["PAUSED", "ACTIVE"])
 
@@ -114,7 +118,7 @@ class PausingAndStopping(Case):
         said = self.do("stop")
         self.assertEqual([one["status"] for one in self.world.campaigns.values()], ["CANCELLED", "CANCELLED", "ACTIVE"], said)
         self.assertIn('LEFT ALONE: the campaign "My first try"', said)
-        self.assertIn("all ads that I made are stopped", said)
+        self.assertIn("all the ads of mine that I could find are stopped", said)
         del self.world.campaigns["old"]
 
     def test_stop_everything_when_one_cannot_be_stopped(self):
@@ -209,7 +213,7 @@ class WhateverIsBroken(Case):
         shutil.rmtree(store.games_home())
         for name in ("ads.json", "spending.jsonl"):
             (store.private_home() / name).unlink()
-        self.assertIn("all ads that I made are stopped", self.do("stop"))
+        self.assertIn("all the ads of mine that I could find are stopped", self.do("stop"))
         self.assertEqual(self.status(), "CANCELLED")
 
     def test_by_name_when_its_folder_was_moved_or_another_game_is_broken(self):
@@ -293,7 +297,7 @@ class WhateverIsBroken(Case):
         self.do("stop")
         self.world.campaigns.clear()
         self.world.trouble("POST .*/campaigns$", "lost", 4)
-        self.world.trouble("GET .*/campaigns$", 500, 20, after=2)  # the first two are the look before anything is made
+        self.world.trouble("GET .*/campaigns$", 500, 20, after=4)  # the first four are the look before anything is made
         self.begin("--budget 20 --days 3", 1)
         self.do("pause", 1)
         self.world.troubles.clear()

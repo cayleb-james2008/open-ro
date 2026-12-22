@@ -26,7 +26,7 @@ The best test: give your version to an agent that has not seen it, ask it someth
 python3 -m unittest discover -s tests
 ```
 
-That tests the commands, the guides, the starter and the showroom. `./ro start` first, because some of it needs the free tools.
+That tests the commands, the guides, and the starter. `./ro start` first, because some of it needs the free tools.
 
 - Python 3.9 or newer with nothing to install, on Windows, Mac and Linux.
 - One job per file, under about 300 lines.
@@ -36,10 +36,6 @@ That tests the commands, the guides, the starter and the showroom. `./ro start` 
 - Do not add something because it might be useful one day.
 
 Working with an agent? Send it this page and [AGENTS.md](AGENTS.md).
-
-## Add an effect, a model or a sound
-
-Only things you made yourself, or that are free for everybody to use and change, with a link to where that is written. Then see [showroom/README.md](showroom/README.md).
 
 ## What happens then
 

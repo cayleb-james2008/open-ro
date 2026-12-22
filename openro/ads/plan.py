@@ -12,7 +12,7 @@ import sys
 
 from .. import limits, store
 from ..roblox import state
-from . import book, campaign, money, ready, roblox, rules, web
+from . import book, campaign, money, ready, roblox, rules, tally, web
 
 LATER = dt.timedelta(hours=2)  # a campaign starts and ends a little later than counted from now
 WEEK = dt.timedelta(days=7)  # so long a plan counts after it was shown
@@ -112,9 +112,8 @@ def refusals(made: dict) -> list[str]:
     if said.get("valid") is True:
         return []
     rows = [one for one in said.get("errors") or [] if isinstance(one, dict)]
-    return [f'- Roblox says: "{_quote(one)}"'
-            + (f" The person can fix it here: {one['actionUrl']}" if roblox.LINK.fullmatch(str(one.get("actionUrl"))) else "")
-            for one in rows] or ["- Roblox gives no reason."]
+    return [f'- Roblox says: "{_quote(one)}"' + roblox.fix_it(one.get("actionUrl")) for one in rows] or [
+        "- Roblox gives no reason."]
 
 
 def _quote(one: dict) -> str:
@@ -180,7 +179,8 @@ def show(slug: str, game: dict, budget: int | None, days: int | None) -> int:
               + f" {credit(found, small['total'])[0]}.\nSee it: {line('plan', slug, small)}")
     first = [one for one in found["missing"] if one["stops"] and not one.get("yes")]  # the yes is asked for by itself
     problems = [] if first else refusals(campaign.new_row(slug, game, plan))
-    better, asks = [one for one in found["missing"] if not one["stops"]], money.left() < plan["total"]
+    free = max(0, money.left() - tally.uncounted())  # what a damaged list lost is set aside again before anything starts
+    better, asks = [one for one in found["missing"] if not one["stops"]], free < plan["total"]
     if better:
         print(f"\n{ready.BETTER}\n" + "\n".join(f"- {one['do']} {one['how']}" for one in better))
     if asks:
@@ -206,11 +206,12 @@ def line(verb: str, slug: str, size: dict) -> str:
 
 def question(purpose: str, plan: dict) -> str:
     """How to ask when not enough is allowed: for this plan and no more. What was used before counts in the same total."""
+    lost = tally.uncounted()
     until = dt.date.today() + dt.timedelta(days=min(plan["days"] + 7, 90))
-    amount = limits.spent("usd") + plan["total"] / 100
+    amount = limits.spent("usd") + (lost + plan["total"]) / 100
     ask = state.command("allow", "--usd", f"{amount:.2f}", "--until", until, "--for", purpose)
     return (f"\nFIRST A YES\nNothing should be bought or started before a grown-up allows it on their own page. "
-            f"{money.say(money.left())} is left now. Tell them the plan in one or two sentences, and that it is a test: all of "
+            f"{money.say(max(0, money.left() - lost))} is left now. Tell them the plan in one or two sentences, and that it is a test: all of "
             f"the money can be gone without it helping. If they still like it:\n{ask}")
 
 
