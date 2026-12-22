@@ -6,6 +6,7 @@
     roblox_art_stats.py daily  listing.json          save, then report; the daily timer runs this
     roblox_art_stats.py rounds listing.json          which round Home is in and whether it is ready to turn
     roblox_art_stats.py turn   listing.json --yes    put the next five into Roblox's Home test
+                                                     (--anyway: although the round is not ready)
     roblox_art_stats.py name   listing.json ASSET PICTURE   say which picture an unmatched asset is
 
 The numbers live in ~/.local/share/openro/art-stats/<universe id>/, outside git, and the report beside them.
@@ -80,7 +81,7 @@ def turn(listing: Path, game: dict, now: dt.datetime, args) -> int:
         return 1
     current, _ = state(listing, game, traits, now.date())
     said = "\n".join(rounds.lines(current, traits))
-    if not (current["ready"] and current["next"]):
+    if not (current["next"] and (current["ready"] or args.anyway)):
         print(said + "\nNothing turned.")
         return 1
     if not args.yes:
@@ -105,6 +106,8 @@ def main(argv=None, now: dt.datetime | None = None) -> int:
     parser.add_argument("extra", nargs="*", help="name: the asset id and the picture file")
     # --yes: owner 2026-12-09 "request approval before other publishing".
     parser.add_argument("--yes", action="store_true", help="turn: the owner has approved changing the live page")
+    parser.add_argument("--anyway", action="store_true",
+                        help="turn: move on although the round is not ready or Home runs another set")
     parser.add_argument("--thumbnail-key", type=Path, help="turn: key with universe.thumbnail read and write")
     parser.add_argument("--out", type=Path, help="folder for the report (default: beside the saved numbers)")
     parser.add_argument("--lag", type=int, default=2, help="newest days left out while Roblox is still counting")

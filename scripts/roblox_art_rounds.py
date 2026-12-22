@@ -67,12 +67,16 @@ def status(traits: dict, rows: list, ids: dict, home: dict, scores: list, today:
 
 
 def lines(state: dict, traits: dict) -> list:
-    short = lambda pictures: ", ".join(hints.label(traits["pictures"], p) for p in pictures)  # noqa: E731
+    def short(pictures):
+        return ", ".join(hints.label(traits["pictures"], p) if p in traits["pictures"] else
+                         "a picture this tool did not upload" for p in pictures)
+
     head = f"Home round {state['number']} of {state['of']}"
     out = []
+    past = "If Roblox refused one of them, this moves on: roblox_art_stats.py turn <listing.json> --yes --anyway"
     if state["unknown"] is not None:
         out.append(f"Home is running a set that is not in the plan: {short(state['unknown']) or 'nothing'}. "
-                   "Nothing is turned until the five of this round are back.")
+                   f"Nothing is turned until the five of this round are back. {past}")
     if not state["since"]:
         out.append(f"{head}: not started. In it: {short(state['files'])}.")
         return out
@@ -80,8 +84,11 @@ def lines(state: dict, traits: dict) -> list:
                         f"{short([p])} {v} of {math_.MIN_VIEWS} views" if v < math_.MIN_VIEWS else
                         f"{short([p])} {v} views" for p, v in state["views"].items())
     out.append(f"{head}, day {state['days']}: {counted}.")
+    if state["unknown"] is not None:
+        return out
     if not state["ready"]:
         out.append(f"{head} is not ready to turn: each of these needs {math_.MIN_VIEWS} views or {DAYS_IN} days.")
+        out += [past] if not all(state["views"].values()) else []
     elif state["next"]:
         out.append(f"{head} is ready to turn. Next five: {short(state['next'])}. Turning it changes the live page: "
                    "roblox_art_stats.py turn <listing.json> --yes")

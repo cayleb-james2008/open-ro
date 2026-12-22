@@ -38,6 +38,28 @@ class Turning(StandIn):
         self.run_tool("turn", "--yes", code=1)
         self.assertEqual(self.fake.writes, [])
 
+    def test_a_picture_uploaded_by_hand_is_named_as_such_and_crashes_nothing(self):
+        self.fake.config = {"id": "cfg", "thumbnails": [{"homepageThumbnailId": i}
+                                                        for i in ("h1", "h2", "h3", "h4", "made-by-hand")]}
+        self.fill([*YARD, *NAMES[2:4]], TODAY - 9 * DAY, TODAY - DAY, 500, 0.05)
+        self.run_tool("daily")
+        for mode, code in (("rounds", 0), ("turn", 1)):
+            self.assertIn("a picture this tool did not upload", self.run_tool(mode, code=code))
+        self.assertNotIn("made-by-hand", self.text())
+
+    def test_a_refused_picture_does_not_stop_the_rounds_for_good(self):
+        self.fake.config = {"id": "cfg", "thumbnails": [{"homepageThumbnailId": f"h{i}"} for i in range(1, 5)]}
+        self.fill([*YARD, *NAMES[2:4]], TODAY - 20 * DAY, TODAY - DAY, 500, 0.05)
+        self.run_tool("save")
+        said = self.run_tool("turn", "--yes", code=1)
+        self.assertIn("turn <listing.json> --yes --anyway", said)
+        self.assertNotIn("needs 1000 views", said)
+        self.run_tool("turn", "--anyway", code=2)
+        self.assertEqual(self.fake.writes, [])
+        self.run_tool("turn", "--yes", "--anyway")
+        self.assertEqual([t["homepageThumbnailId"] for t in self.fake.config["thumbnails"]],
+                         ["h1", "h2", "h6", "h7", "h8"])
+
     def test_turn_looks_at_what_home_runs_now_before_changing_it(self):
         self.fill([*YARD, *NAMES[2:5]], TODAY - 9 * DAY, TODAY - DAY, 500, 0.05)
         self.run_tool("save")
