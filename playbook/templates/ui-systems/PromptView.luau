@@ -1,7 +1,7 @@
 --!strict
--- PromptView (Open-Ro ui-systems): a game's own walk-up prompt in place of Roblox's grey one: a chunky coloured button
--- with a white key cap, like the simulator games' buy buttons, and the place's name floating over it. The engine still
--- does the keys and the gamepad; a tap or a click on the button does the same. A held prompt fills a bar under it.
+-- PromptView (Open-Ro ui-systems): a game's own walk-up prompt in place of Roblox's grey one: one chunky coloured card
+-- with a white key cap, the prompt's ObjectText small over its ActionText big, like the simulator games' buy buttons. A
+-- held prompt fills the card as it is held. The engine still does the keys and the gamepad; a tap or a click does too.
 -- Start it once from a LocalScript: require(path.to.PromptView).start(). Colour single prompts by name in COLORS.
 -- Roblox hides a prompt whose part has no line of sight: hang it clear of every other part and photograph it.
 
@@ -16,11 +16,11 @@ local PromptView = {}
 local INK = Color3.fromRGB(10, 12, 18)
 local WHITE = Color3.new(1, 1, 1)
 local GREEN = Color3.fromRGB(47, 191, 60) -- everything a player buys, opens or trains on
--- Prompt name -> button colour, for the few that are not green (a fight in red, a reset in orange).
+-- Prompt name -> card colour, for the few that are not green (a fight in red, a reset in orange).
 PromptView.COLORS = {} :: { [string]: Color3 }
 
 -- The billboard's box; anything outside it is never drawn.
-local WIDTH, HEIGHT = 460, 150
+local WIDTH, HEIGHT = 460, 120
 
 local PADS: { [any]: string } = {
   [Enum.KeyCode.ButtonA] = "A",
@@ -77,12 +77,32 @@ local function words(parent: Instance, name: string, size: number, color: Color3
   return label
 end
 
+-- A transparent box that sizes itself to its row or column of children.
+local function fit(parent: Instance, name: string, direction: Enum.FillDirection, gap: number): Frame
+  local frame = make("Frame", parent, name) :: Frame
+  frame.BackgroundTransparency, frame.AutomaticSize = 1, Enum.AutomaticSize.X
+  frame.Size = UDim2.fromScale(0, 1)
+  local list = make("UIListLayout", frame, "List")
+  list.FillDirection, list.SortOrder = direction, Enum.SortOrder.LayoutOrder
+  list.HorizontalAlignment, list.VerticalAlignment = Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center
+  list.Padding = UDim.new(0, gap)
+  return frame
+end
+
+-- One line of the card, as wide as its words.
+local function line(parent: Instance, name: string, order: number, size: number, height: number, stroke: number)
+  local label = words(parent, name, size, WHITE, stroke)
+  label.AutomaticSize, label.Size = Enum.AutomaticSize.X, UDim2.fromOffset(0, height)
+  label.LayoutOrder = order
+  return label
+end
+
 -- One shown prompt. Returns the function that takes it down again.
 function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInputType, parent: Instance): () -> ()
   local touch = inputType == Enum.ProximityPromptInputType.Touch
   local gui = make("BillboardGui", parent, "Prompt")
   gui.Adornee, gui.AlwaysOnTop, gui.Active, gui.LightInfluence = prompt.Parent, true, true, 0
-  gui.Size = UDim2.fromOffset(WIDTH, HEIGHT)
+  gui.Size, gui.ZIndexBehavior = UDim2.fromOffset(WIDTH, HEIGHT), Enum.ZIndexBehavior.Sibling
   -- A positive UIOffset.Y lifts the default prompt off its anchor. The billboard itself moves, never the words in it.
   gui.SizeOffset = Vector2.new(prompt.UIOffset.X / WIDTH, prompt.UIOffset.Y / HEIGHT)
 
@@ -91,52 +111,52 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
   root.Position, root.Size = UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1)
   local pop = make("UIScale", root, "Pop")
 
-  local title = words(root, "Title", 18, WHITE, 2.5)
-  title.Size, title.Position = UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, 34)
-
+  local tall = if touch then 72 else 64
   local button = make("TextButton", root, "Button") :: TextButton
   button.AutoButtonColor, button.Text, button.BorderSizePixel = false, "", 0
   button.BackgroundColor3 = PromptView.COLORS[prompt.Name] or GREEN
-  button.AnchorPoint, button.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 62)
-  button.AutomaticSize, button.Size = Enum.AutomaticSize.X, UDim2.fromOffset(120, if touch then 58 else 52)
+  button.AnchorPoint, button.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+  button.AutomaticSize, button.Size = Enum.AutomaticSize.X, UDim2.fromOffset(120, tall)
   round(button, 14, 3)
   lip(button)
-  local pad = make("UIPadding", button, "Pad")
-  pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 8), UDim.new(0, 18)
-  local row = make("UIListLayout", button, "Row")
-  row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Center
-  row.HorizontalAlignment, row.SortOrder = Enum.HorizontalAlignment.Center, Enum.SortOrder.LayoutOrder
-  row.Padding = UDim.new(0, 11)
 
+  -- A held prompt darkens the card from the left as the hold goes on, or a tap looks like nothing happened.
+  local fill: Frame? = nil
+  if prompt.HoldDuration > 0 then
+    local held = make("Frame", button, "Fill") :: Frame
+    held.BackgroundColor3, held.BorderSizePixel = button.BackgroundColor3:Lerp(INK, 0.4), 0
+    held.Size, held.ZIndex = UDim2.fromOffset(0, tall), 1
+    make("UICorner", held, "Corner").CornerRadius = UDim.new(0, 14)
+    fill = held
+  end
+
+  local content = fit(button, "Content", Enum.FillDirection.Horizontal, 12)
+  content.ZIndex = 2
+  local pad = make("UIPadding", content, "Pad")
+  pad.PaddingLeft, pad.PaddingRight, pad.PaddingBottom = UDim.new(0, 10), UDim.new(0, 18), UDim.new(0, 5)
   local key = keyText(prompt, inputType)
   if key then
-    local cap = make("Frame", button, "KeyCap")
-    cap.BackgroundColor3, cap.Size, cap.LayoutOrder = WHITE, UDim2.fromOffset(36, 36), 1
+    local cap = make("Frame", content, "KeyCap")
+    cap.BackgroundColor3, cap.Size, cap.LayoutOrder = WHITE, UDim2.fromOffset(38, 38), 1
     round(cap, 8, 2)
     lip(cap)
     local letter = words(cap, "Key", 22, INK, 0)
     letter.Size, letter.Text = UDim2.new(1, 0, 1, -5), key
   else
-    pad.PaddingLeft = UDim.new(0, 20)
+    pad.PaddingLeft = UDim.new(0, 22)
   end
-  local action = words(button, "Action", if touch then 26 else 24, WHITE, 2.5)
-  action.AutomaticSize, action.Size = Enum.AutomaticSize.X, UDim2.fromOffset(0, 36)
-  action.LayoutOrder = 2
+  local stack = fit(content, "Stack", Enum.FillDirection.Vertical, 0)
+  stack.LayoutOrder = 2
+  local title = line(stack, "Title", 1, 16, 18, 2)
+  local action = line(stack, "Action", 2, if touch then 27 else 24, 30, 2.5)
 
-  -- A held prompt shows how far the hold has got, or a tap on it looks like nothing happened.
-  local fill: Frame? = nil
-  if prompt.HoldDuration > 0 then
-    local track = make("Frame", root, "Hold") :: Frame
-    track.BackgroundColor3, track.BorderSizePixel = INK, 0
-    track.AnchorPoint, track.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 126)
-    track.Size = UDim2.fromOffset(170, 18)
-    round(track, 9, 2)
-    local bar = make("Frame", track, "Fill") :: Frame
-    bar.BackgroundColor3, bar.BorderSizePixel, bar.Size = button.BackgroundColor3, 0, UDim2.fromScale(0, 1)
-    make("UICorner", bar, "Corner").CornerRadius = UDim.new(0, 9)
-    local hint = words(track, "Hint", 13, WHITE, 1.5)
-    hint.Size, hint.Text, hint.ZIndex = UDim2.fromScale(1, 1), "HOLD", 2
-    fill = bar
+  local function relabel()
+    local held = if prompt.HoldDuration > 0 then "HOLD" else ""
+    local about = prompt.ObjectText
+    title.Text = if held ~= "" and about ~= "" then held .. " · " .. about else held .. about
+    title.Visible = title.Text ~= ""
+    -- Capitals, except the rate's "/s".
+    action.Text = (string.upper(prompt.ActionText):gsub("%$/S", "$/s"))
   end
   local filling: Tween? = nil
   local function hold(down: boolean)
@@ -145,19 +165,14 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
       filling = nil
     end
     if fill and down then
+      local wide = button.AbsoluteSize.X / pop.Scale
       local info = TweenInfo.new(prompt.HoldDuration, Enum.EasingStyle.Linear)
-      local rise = TweenService:Create(fill, info, { Size = UDim2.fromScale(1, 1) })
+      local rise = TweenService:Create(fill, info, { Size = UDim2.fromOffset(wide, tall) })
       rise:Play()
       filling = rise
     elseif fill then
-      fill.Size = UDim2.fromScale(0, 1)
+      fill.Size = UDim2.fromOffset(0, tall)
     end
-  end
-
-  local function relabel()
-    -- Capitals, except the rate's "/s".
-    action.Text = (string.upper(prompt.ActionText):gsub("%$/S", "$/s"))
-    title.Text = prompt.ObjectText
   end
   local function press(down: boolean)
     local info = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -168,8 +183,8 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
     prompt:GetPropertyChangedSignal("ActionText"):Connect(relabel),
     prompt:GetPropertyChangedSignal("ObjectText"):Connect(relabel),
     prompt.PromptButtonHoldBegan:Connect(function()
+      hold(true) -- before the press shrinks the card it measures
       press(true)
-      hold(true)
     end),
     prompt.PromptButtonHoldEnded:Connect(function()
       press(false)
