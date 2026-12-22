@@ -1,0 +1,36 @@
+name: Something is wrong
+description: It did not do what you expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Please leave out keys, real names and links to a private game. Could it give away a key, spend money or harm a child? Then use [private reporting](https://github.com/cayleb-james2008/open-ro/security/advisories/new) instead.
+  - type: textarea
+    id: asked
+    attributes:
+      label: What did you ask for?
+      description: Your own words are perfect.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what should have happened?
+      description: Paste the message if there was one. A picture helps.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Which AI app and which computer?
+      placeholder: "for example ChatGPT on Windows 11"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version of Open-Ro?
+      description: Your agent can find it with ./ro --version
+    validations:
+      required: false

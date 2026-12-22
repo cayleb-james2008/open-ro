@@ -1,19 +1,11 @@
-## Summary
+## What changes for the person using it
 
-<!-- Describe what this PR changes and why. Link any related issue (`Fixes #...`). -->
+<!-- One or two plain sentences. -->
 
-## Changes
+## How you know it works
 
-- 
+<!-- What you ran or looked at, and what you saw. For a guide: which agent followed it, and what came out. -->
 
-## Verification
-
-<!-- List the exact commands/tests run locally and their observed results. -->
-
-- [ ] Local build and unit/integration tests pass
-- [ ] No secrets, `.env` files, scratch artifacts, or unintended file changes included
-- [ ] Documentation updated if behavior or CLI flags changed
-
-## Risk & Rollback
-
-<!-- Note any breaking changes, migration steps, or rollback considerations. -->
+- [ ] `python3 -m unittest discover -s tests` passes
+- [ ] Nothing private is in it: no keys, real names, private games or paths from your computer
+- [ ] The guides still say what is true

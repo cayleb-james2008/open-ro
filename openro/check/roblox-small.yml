@@ -1,0 +1,136 @@
+# The names Roblox adds to Luau, without what is in them.
+base: luau
+name: roblox-small
+globals:
+  game:
+    any: true
+  workspace:
+    any: true
+  script:
+    any: true
+  plugin:
+    any: true
+  shared:
+    any: true
+  _G:
+    any: true
+  Enum:
+    any: true
+  Instance:
+    any: true
+  Vector2:
+    any: true
+  Vector2int16:
+    any: true
+  Vector3:
+    any: true
+  Vector3int16:
+    any: true
+  CFrame:
+    any: true
+  Color3:
+    any: true
+  ColorSequence:
+    any: true
+  ColorSequenceKeypoint:
+    any: true
+  NumberRange:
+    any: true
+  NumberSequence:
+    any: true
+  NumberSequenceKeypoint:
+    any: true
+  BrickColor:
+    any: true
+  UDim:
+    any: true
+  UDim2:
+    any: true
+  Rect:
+    any: true
+  Ray:
+    any: true
+  Region3:
+    any: true
+  Region3int16:
+    any: true
+  Faces:
+    any: true
+  Axes:
+    any: true
+  PhysicalProperties:
+    any: true
+  Random:
+    any: true
+  TweenInfo:
+    any: true
+  RaycastParams:
+    any: true
+  OverlapParams:
+    any: true
+  DateTime:
+    any: true
+  DockWidgetPluginGuiInfo:
+    any: true
+  PathWaypoint:
+    any: true
+  Path2DControlPoint:
+    any: true
+  Font:
+    any: true
+  CatalogSearchParams:
+    any: true
+  Content:
+    any: true
+  SecurityCapabilities:
+    any: true
+  SharedTable:
+    any: true
+  RotationCurveKey:
+    any: true
+  FloatCurveKey:
+    any: true
+  User:
+    any: true
+  task:
+    any: true
+  wait:
+    any: true
+  spawn:
+    any: true
+  delay:
+    any: true
+  tick:
+    any: true
+  time:
+    any: true
+  elapsedTime:
+    any: true
+  typeof:
+    any: true
+  warn:
+    any: true
+  settings:
+    any: true
+  UserSettings:
+    any: true
+  stats:
+    any: true
+  version:
+    any: true
+  printidentity:
+    any: true
+  require:
+    any: true
+  buffer:
+    any: true
+  vector:
+    any: true
+  bit32:
+    any: true
+  utf8:
+    any: true
+  debug:
+    any: true
+  loadstring:
+    any: true

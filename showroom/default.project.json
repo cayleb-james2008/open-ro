@@ -1,0 +1,83 @@
+{
+  "name": "Showroom",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": false,
+        "SignalBehavior": "Deferred",
+        "GlobalWind": [7, 0, 3]
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true,
+        "ClockTime": 14,
+        "Brightness": 3,
+        "Ambient": [0.33, 0.36, 0.44],
+        "OutdoorAmbient": [0.5, 0.54, 0.62],
+        "EnvironmentDiffuseScale": 0.7,
+        "EnvironmentSpecularScale": 1,
+        "ShadowSoftness": 0.15
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$className": "Folder",
+        "Core": { "$path": "../starter/src/shared/Core" },
+        "GameConfig": { "$path": "shared/GameConfig.luau" },
+        "ProductIds": { "$path": "shared/ProductIds.luau" },
+        "Layout": { "$path": "shared/Layout.luau" },
+        "Scenes": { "$path": "shared/Scenes.luau" },
+        "Stands": { "$path": "stands" },
+        "List": { "$path": "stands.json" }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$className": "Folder",
+        "Main": { "$path": "../starter/src/server/Main.server.luau" },
+        "Core": { "$path": "../starter/src/server/Core" },
+        "Game": { "$path": "server" }
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": { "CharacterWalkSpeed": 24 },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$className": "Folder",
+          "Main": { "$path": "../starter/src/client/Main.client.luau" },
+          "Core": { "$path": "../starter/src/client/Core" },
+          "Game": { "$path": "client" }
+        }
+      }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$properties": { "ScreenOrientation": "LandscapeSensor" }
+    },
+    "SoundService": {
+      "$className": "SoundService",
+      "$properties": { "DefaultListenerLocation": "Camera" }
+    },
+    "TextChatService": {
+      "$className": "TextChatService",
+      "$properties": { "ChatVersion": "TextChatService" },
+      "ChatWindowConfiguration": {
+        "$className": "ChatWindowConfiguration",
+        "$properties": { "Enabled": false }
+      },
+      "ChatInputBarConfiguration": {
+        "$className": "ChatInputBarConfiguration",
+        "$properties": { "Enabled": false }
+      }
+    }
+  }
+}

@@ -1,0 +1,171 @@
+-- How everything on the screen looks. Pick one in GameConfig.theme, or copy one and change it.
+-- title, body and buttons are fonts with how large they are drawn, because some fonts are small for their size.
+-- corner, outline and lip are pixels: the lip is the darker edge below that makes a button look thick.
+-- decor is what makes a window special: gloss, planks, lines, drips or studs.
+local function font(family, scale, weight)
+	return {
+		face = Font.new(`rbxasset://fonts/families/{family}.json`, weight or Enum.FontWeight.Regular),
+		scale = scale,
+	}
+end
+
+-- main good bad gold sky plain: buttons. frame: a window. panelLow: inside it. panel: a card in there.
+-- line: the edge of a card. well: something sunken. pill: behind the numbers. ink soft light: words.
+-- edge: around windows and buttons. rim: always dark, around words and icons.
+local function colors(hexes)
+	for role, hex in hexes do
+		hexes[role] = Color3.fromHex(hex)
+	end
+	return hexes
+end
+
+local BOLD, HEAVY = Enum.FontWeight.Bold, Enum.FontWeight.ExtraBold
+
+return {
+	bubble = {
+		title = font("FredokaOne", 1),
+		body = font("BuilderSans", 1, BOLD),
+		buttons = font("FredokaOne", 1),
+		corner = 18,
+		outline = 3,
+		lip = 5,
+		decor = "gloss",
+		colors = colors({
+			main = "2F9BFF",
+			good = "35C759",
+			bad = "FF5468",
+			gold = "FFB92E",
+			sky = "1FBFEA",
+			plain = "DCE9FF",
+			frame = "3DA3FF",
+			frameLow = "1B78E6",
+			panelLow = "DDEBFF",
+			panel = "FFFFFF",
+			line = "B9D3F5",
+			well = "D3E3FA",
+			edge = "1C3566",
+			rim = "1C3566",
+			ink = "20345E",
+			soft = "536592",
+			light = "FFFFFF",
+			pill = "1C3566",
+		}),
+	},
+	jungle = {
+		title = font("LuckiestGuy", 0.92),
+		body = font("PatrickHand", 1.2),
+		buttons = font("LuckiestGuy", 0.86),
+		corner = 9,
+		outline = 3,
+		lip = 5,
+		decor = "planks",
+		colors = colors({
+			main = "58A035",
+			good = "78BD35",
+			bad = "D5503A",
+			gold = "EFA41E",
+			sky = "2F9C95",
+			plain = "E2C98F",
+			frame = "A0672F",
+			frameLow = "7A4B21",
+			panelLow = "EAD5A0",
+			panel = "FBF1D5",
+			line = "C6A25E",
+			well = "D9BF85",
+			edge = "442713",
+			rim = "442713",
+			ink = "442713",
+			soft = "75532E",
+			light = "FFF9E6",
+			pill = "442713",
+		}),
+	},
+	space = {
+		title = font("Michroma", 0.82),
+		body = font("TitilliumWeb", 1.08, BOLD),
+		buttons = font("TitilliumWeb", 1.12, BOLD),
+		corner = 7,
+		outline = 2,
+		lip = 0,
+		decor = "lines",
+		glow = true,
+		colors = colors({
+			main = "5B4BE8",
+			good = "0E9F7A",
+			bad = "D93262",
+			gold = "F2A93B",
+			sky = "1583C2",
+			plain = "2B3569",
+			frame = "1B2153",
+			frameLow = "0D1130",
+			panelLow = "0A0D26",
+			panel = "151A45",
+			line = "3350B5",
+			well = "232B60",
+			edge = "43D3FF",
+			rim = "0D1130",
+			ink = "EAF0FF",
+			soft = "A9B6EA",
+			light = "FFFFFF",
+			pill = "0D1130",
+		}),
+	},
+	spooky = {
+		title = font("Creepster", 1.22),
+		body = font("BuilderSans", 1, BOLD),
+		buttons = font("BuilderSans", 1.06, HEAVY),
+		corner = 13,
+		outline = 3,
+		lip = 5,
+		decor = "drips",
+		colors = colors({
+			main = "F07C12",
+			good = "5FAE1C",
+			bad = "D8334F",
+			gold = "F2AE1C",
+			sky = "8D5CF0",
+			plain = "5A4086",
+			frame = "7A3DBE",
+			frameLow = "4B2180",
+			panelLow = "23132F",
+			panel = "3A2553",
+			line = "61438A",
+			well = "4D336E",
+			edge = "150A24",
+			rim = "150A24",
+			ink = "FBF0FF",
+			soft = "CDB4E8",
+			light = "FFFFFF",
+			pill = "1E1030",
+		}),
+	},
+	blocks = {
+		title = font("BuilderExtended", 0.88, BOLD),
+		body = font("BuilderSans", 1, HEAVY),
+		buttons = font("BuilderExtended", 0.8, BOLD),
+		corner = 0,
+		outline = 4,
+		lip = 6,
+		decor = "studs",
+		colors = colors({
+			main = "1C7FEF",
+			good = "27AE43",
+			bad = "EA3535",
+			gold = "FFC61A",
+			sky = "14A8E0",
+			plain = "FFFFFF",
+			frame = "FFC61A",
+			frameLow = "FFB300",
+			panelLow = "FFF3CF",
+			panel = "FFFFFF",
+			line = "1B1B1F",
+			well = "EAD9A6",
+			edge = "1B1B1F",
+			rim = "1B1B1F",
+			ink = "1B1B1F",
+			soft = "55504A",
+			light = "FFFFFF",
+			pill = "1B1B1F",
+		}),
+	},
+}

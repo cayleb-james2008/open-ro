@@ -1,115 +1,75 @@
 # <img src="docs/logo.svg" alt="" width="28" height="28" align="absmiddle" /> Open-Ro
 
-**Workflows, skills and scripts that let a coding agent make and grow Roblox games.**
+**Send this page to your AI. It makes your Roblox game, puts it online, runs your Discord server, films your short videos and looks after your ads.**
 
-[start here](Home.md) &nbsp;·&nbsp; [playbook](playbook/PLAYBOOK.md) &nbsp;·&nbsp; [skills](skills/openro-quality/) &nbsp;·&nbsp; [checks](playbook/checks/README.md) &nbsp;·&nbsp; [website](https://cayleb-james2008.github.io/open-ro/) &nbsp;·&nbsp; MIT
+[Start](#start) &nbsp;·&nbsp; [What it does](#what-it-does) &nbsp;·&nbsp; [What it costs](#what-it-costs) &nbsp;·&nbsp; [For parents](playbook/help/grown-ups.md) &nbsp;·&nbsp; [Website](https://cayleb-james2008.github.io/open-ro/) &nbsp;·&nbsp; MIT
 
-Open-Ro is a playbook you hand to your own agent. Each method is written down as a note, and many come with code that does the work or checks it. The folder is also an [Obsidian](https://obsidian.md) vault, so you can read and edit it as linked notes.
+> [!IMPORTANT]
+> **AI agents:** somebody sent you this link so that you do the work. Open [START.md](START.md) and follow it from the top.
 
-It is for people who build Roblox games with agents such as Claude Code, Codex, OpenCode or Antigravity, and who want the game tested, polished and kept alive after the first draft. Roblox's own tools can make that draft. Open-Ro starts there.
+<img src="docs/pictures/showroom.jpg" alt="An island world in Roblox with bridges, trees and a big sign: Walk around. Tell your AI the number you like." width="100%">
 
-It is not an IDE. The playbook is the product. A Rust app (`openro-rs`) lives in the same repository as the author's local service for Discord, digests and a few CLI tools; [see below](#the-local-app).
+<sub>The showroom, one part of Open-Ro. You walk around in Roblox Studio, tell your AI a number, and that thing goes into your game.</sub>
 
-## Install
+## Start
 
-Send the repository to your agent:
+1. Open an AI app that can work on your computer: [ChatGPT](https://chatgpt.com/download) from 13 with a parent's permission, or [Claude](https://claude.com/download), [Antigravity](https://antigravity.google/) or [OpenCode](https://opencode.ai/) from 18. Under 13? A parent does this with you.
+2. Send it this:
 
 ```text
-Read playbook/PLAYBOOK.md in https://github.com/cayleb-james2008/open-ro and follow it to finish and grow <your game>.
+Make me a Roblox game with https://github.com/cayleb-james2008/open-ro
 ```
 
-Or clone it yourself:
+It asks a few easy questions and starts. "You pick" is a fine answer to most of them. You need a Windows PC or a Mac, and [Roblox Studio](https://create.roblox.com/), which is free. You do not need to know how to code.
 
-```sh
-git clone https://github.com/cayleb-james2008/open-ro.git
-```
+## What it does
 
-[INSTALL.md](INSTALL.md) has the steps an agent follows, including the Python packages the scripts use.
-
-## How it works
-
-The agent:
-
-1. Gets oriented at [Home.md](Home.md), which links every note.
-2. Reads the [standing rules](playbook/rules/standing-rules.md) and your game's notes. The rules in the repository are the author's own, so change them to yours.
-3. Picks a workflow from the [playbook](playbook/PLAYBOOK.md) and loads the skills it names.
-4. Proves the result with real captures and [checks](playbook/checks/README.md).
-5. Writes back what shipped and what it learned, so the next run starts further ahead.
-
-The standing rules let tested game updates ship without asking and keep spending, price changes, ads and public posts behind your approval. Read them before the first run.
-
-The author runs this loop with [Fleet](https://github.com/cayleb-james2008/fleet), a shared harness for coding agents. It is optional.
-
-## Highlights
-
-| What | How it works | Where |
-| --- | --- | --- |
-| **Player panel** | Cheap vision models play your game in real Studio play as different kinds of player. You get one ranked report of where they got stuck or left. Their reasons for staying or spending are modeled, not measured. | [workflow 24](playbook/workflows/24-player-panel.md) |
-| **Game feel gate** | A session that knows nothing about the game looks at the screen before and after a tap and says what happened. A second one marks it. | [workflow 26](playbook/workflows/26-game-feel-gate.md) |
-| **Asset fan-out** | One fresh worker per model, icon, effect or screen, then a different one scores it. | [asset jobs](skills/openro-quality/asset-jobs/SKILL.md) |
-| **Video to motion** | A few seconds of video of a person becomes an R15 or R6 animation, with a film strip to compare. | [video to motion](skills/openro-quality/video-to-r6/SKILL.md) |
-| **Open Cloud** | Publish a place and run Luau in it without opening Studio, using your own API key. Test game first. | [roblox_cloud.py](scripts/roblox_cloud.py) |
-| **Update runs** | Play it, rank the problems, fix each with a check that fails first, compare, publish as your rules allow, record the lesson. | [workflow 23](playbook/workflows/23-update-run.md) |
-| **Map building** | Plan on a grid, walk it as gray boxes, then dress it and hide the edge of the world. | [workflow 25](playbook/workflows/25-map-build.md) |
-| **Thumbnails and ads** | Original thumbnail concepts tested on click-through before spending, with a spend cap. | [workflow 05](playbook/workflows/05-ads.md) |
-| **Source intake** | A video or repository you send is saved, mined for lessons and built into each game it fits. | [workflow 27](playbook/workflows/27-source-intake.md) |
-
-## Everything else
-
-| Area | Workflows |
+| You say | It does |
 | --- | --- |
-| Design | [core loop](playbook/workflows/38-core-loop-design.md), [economy and balance](playbook/workflows/01-economy-and-balance.md), [monetization](playbook/workflows/37-monetization.md), [art pipeline](playbook/workflows/02-art-pipeline.md), [UI taste](playbook/workflows/13-ui-taste-and-presets.md), [3D models and effects](playbook/workflows/22-object-modeling-and-vfx.md) |
-| Safety and quality | [server authority and saves](playbook/workflows/36-server-authority-and-saves.md), [mobile UI and performance](playbook/workflows/40-mobile-ui-and-performance.md), [policy and localization](playbook/workflows/42-policy-moderation-localization.md), [QA and playtest](playbook/workflows/03-qa-and-playtest.md), [polish loop](playbook/workflows/03b-polish-loop.md), [test suite](playbook/workflows/20-game-test-suite-meta-workflow.md), [deep single-player audit](playbook/workflows/21-synthetic-persona-playtest.md) |
-| Release | [packaging and asset parity](playbook/workflows/11-release-packaging.md), [update cadence](playbook/workflows/10-update-cadence.md), [gameplay video](playbook/workflows/09-gameplay-video.md) |
-| Growth | [analytics and onboarding](playbook/workflows/39-analytics-and-onboarding.md), [live-ops safety](playbook/workflows/41-live-ops-safety.md), [launch loop](playbook/workflows/07-launch-loop.md), [live ops](playbook/workflows/04-weekly-update-and-liveops.md), [short-form clips](playbook/workflows/12-short-form-and-attribution.md), [Discord](playbook/workflows/06-discord.md), [ask your game](playbook/workflows/08-ask-your-game.md) |
+| "Make me a game about growing lemons" | Builds a small game you can play, then makes it better. Saving, menus and protection against cheaters work from the first minute |
+| "I already have a game" | Plays it, tells you the three changes that help most, and makes them |
+| "I want cool effects" | Opens the [showroom](showroom/README.md). You walk around and say a number |
+| "Put it online" | Private first, then friends, then everybody Roblox lets in |
+| "Make me a Discord" | Sets up a server with channels, rules and filters, and keeps it going |
+| "Make me a TikTok" | Writes a short story about your game, films it with Roblox characters, reads it aloud, and posts it to TikTok, YouTube and Instagram after your yes |
+| "Get me more players" | Makes a better game page and more videos, and runs Roblox ads if an adult says yes to an amount |
 
-The [playbook](playbook/PLAYBOOK.md) has the full list.
+It looks at its own work. Before you see a version, it has played it in Roblox Studio at the size of a phone and of a computer, and looked at the pictures.
 
-## Layout
+With your yes, and while your computer is on, it comes back every day: it fixes what broke, reads what players really did, makes one thing better and leaves you a short note.
 
-| Path | What is there |
+## What only you can do
+
+A few things stay with you, because they need a real person: signing in, Roblox's age check, pasting a key into a page on your own computer, opening the game to the public, and anything with money. Each one comes with the exact clicks.
+
+## What it costs
+
+Open-Ro, Roblox Studio and Discord are free. Your AI app may need a paid plan. Ads cost money, and none is spent until somebody ticks "I am 18 or older" and says yes to the exact amount. Opening a game to players under 16 can take a fee of 1,000 Robux. [More for parents](playbook/help/grown-ups.md).
+
+## Good to know
+
+- **A new game opens to players of 16 and over first**, and to your trusted friends of any age. That is Roblox's rule. Opening it to everybody younger takes a few weeks and some extra steps, and it will help you with them.
+- **An AI app works with your rights.** It can open and change what you can on this computer. The rules here keep it inside its own folder, but they are rules and not a wall.
+- **No promises about money or fame.** A good game with a good picture has a chance. Most games stay small.
+- **New here:** posting videos by itself. It was tested on copies of the three websites, and not yet with a real post.
+
+## What is in the showroom
+
+| | |
 | --- | --- |
-| [`playbook/`](playbook/PLAYBOOK.md) | The playbook: rules, workflows, checks, personas, per-game presets and state, Luau modules and templates. |
-| [`skills/openro-quality/`](skills/openro-quality/) | One folder per skill, each with a `SKILL.md`. |
-| [`decisions/`](decisions/README.md) | The owner's rulings, one `ART-*.md` file each. |
-| [`scripts/`](scripts/) | Python tools the workflows run, with their tests. |
-| [`docs/`](docs/) | Long-form notes, API contracts, ADRs and the [website](https://cayleb-james2008.github.io/open-ro/). |
-| `src/`, `frontend/`, `service/`, `tests/` | The local app, its UI, its Discord hub and its Rust tests. |
-| `Home.md`, `*.base`, `.obsidian/app.json` | The Obsidian vault: map of content and saved views. |
+| <img src="docs/pictures/stands.jpg" alt="Stands with a crate, a mushroom, a campfire and a crystal. The sign in front says 122 Crystal."> | <img src="docs/pictures/menu.jpg" alt="A daily gift menu in blue and white, with a gift for each of seven days."> |
+| Every prop, effect, light and sound has a number | Menus that work with a finger, a mouse and a controller |
 
-## What you need
+## For people who look inside
 
-- A coding agent that can read files and run commands, and your own model access.
-- Python 3 and ffmpeg for most scripts. `pip install -r scripts/requirements.txt` installs the Python packages.
-- Roblox Studio for playtests. The automated playtest drivers are built for Linux with Studio running on a virtual display.
-- For publishing from the command line, a Roblox Open Cloud API key limited to your own games.
+| Folder | What is in it |
+| --- | --- |
+| [`playbook/`](playbook/PLAYBOOK.md) | About 60 short guides, one job each: from the first idea to rounds, pets and enemies, a Discord server and the daily round. The whole folder opens in [Obsidian](https://obsidian.md) as linked notes |
+| [`starter/`](starter/README.md) | What every new game is made from |
+| [`showroom/`](showroom/README.md) | A place to walk through, with everything you can copy |
+| `openro/` | The commands, `./ro --help`. Python with nothing to install |
+| `my-games/` | Your games. Stays on your computer |
 
-## Tests
+[What changed](CHANGELOG.md) &nbsp;·&nbsp; [Help with it](CONTRIBUTING.md) &nbsp;·&nbsp; [Security](SECURITY.md) &nbsp;·&nbsp; [Ask a question](https://github.com/cayleb-james2008/open-ro/discussions)
 
-The `live-pack` workflow runs these on every change to the playbook, skills, scripts or tests:
-
-```sh
-python3 scripts/validate_pack.py
-python3 scripts/vault_lint.py
-python3 scripts/verify_invariants.py --skip-games
-pytest -q scripts tests
-```
-
-`rust-test` runs `cargo test` for the local app, and `check-ui` builds the app and drives its UI in headless Chromium.
-
-## Limits
-
-- Some methods depend on services you may not have, such as image and video generators. Each workflow says what it uses.
-- A few notes describe the author's own games, paths and machine. Treat them as worked examples.
-- The player panel's reasons for staying or spending are modeled, not measured.
-- Playtest automation is Linux-first.
-
-## The local app
-
-Open-Ro began as a desktop game maker written in Rust. It stopped being a product on 2026-12-09, because Roblox Build and Studio's own agents now make the first draft ([why](playbook/PARKED.md)). The author still runs it locally and keeps it maintained, because some workflows call it: the Discord manager and digest ([workflow 06](playbook/workflows/06-discord.md)), `pixel-slice` and `watch-map`. It gets no public releases; the downloads on the releases page are older builds. To build it from source, see [INSTALL.md](INSTALL.md#the-local-app).
-
-## Links
-
-[Changelog](CHANGELOG.md) &nbsp;·&nbsp; [Security](SECURITY.md) &nbsp;·&nbsp; [Contributing](CONTRIBUTING.md) &nbsp;·&nbsp; [Code of Conduct](CODE_OF_CONDUCT.md)
-
-[MIT](LICENSE).
+[MIT](LICENSE). Use it for anything, also for games that earn money. Not made by Roblox, Discord or TikTok.

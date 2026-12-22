@@ -1,0 +1,2 @@
+# For when that cannot be fetched: roblox-small.yml only knows the names.
+std = "roblox-small"

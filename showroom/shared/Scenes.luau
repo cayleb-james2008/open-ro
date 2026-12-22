@@ -1,0 +1,77 @@
+-- How each effect is shown on its stand.
+-- on: what is on the stand: figure, chest, water, critter or nothing. up: studs above the stand where it plays.
+-- every: seconds from one start to the next. lasting: it runs until somebody leaves. versions: options, taken in turn.
+-- jump: the figure jumps first, and the effect starts when it lands. sound: a name in GameConfig.sounds.
+-- moments: when `./ro showroom see` takes its pictures, in seconds. far, high, aim: from where, and how high it looks.
+return {
+	["coin-burst"] = { on = "chest", every = 2.8, sound = "coins", moments = { 0.3, 0.65, 1 }, far = 19 },
+	["level-up"] = { on = "figure", every = 3, sound = "big", moments = { 0.2, 0.55, 1 }, aim = 5.5, far = 20 },
+	["hit-spark"] = { on = "figure", every = 1.4, sound = "hit", moments = { 0.05, 0.12, 0.22 } },
+	["slash-arc"] = {
+		on = "figure",
+		every = 1.2,
+		sound = "swing",
+		moments = { 0.09, 0.15, 0.24 },
+		versions = { { tilt = 20 }, { tilt = -20 } },
+	},
+	explosion = { on = "nothing", up = 3, every = 2.8, sound = "explosion", moments = { 0.08, 0.22, 0.5 }, far = 21 },
+	shockwave = {
+		on = "figure",
+		jump = 9,
+		every = 3.2,
+		sound = "explosion",
+		moments = { 0.1, 0.24, 0.45 },
+		far = 23,
+		high = 11,
+		aim = 2.5,
+	},
+	heal = { on = "figure", every = 2.8, sound = "glow", moments = { 0.45, 0.9, 1.3 } },
+	["magic-charge"] = {
+		on = "nothing",
+		up = 5,
+		every = 3,
+		sound = "magic",
+		moments = { 0.5, 1.3, 1.48 },
+		aim = 5,
+		far = 20,
+	},
+	portal = { on = "nothing", lasting = true, moments = { 0.3, 1.4, 2.3 }, aim = 5.5 },
+	fire = { on = "nothing", lasting = true, moments = { 0.8, 1.7 } },
+	["smoke-puff"] = { on = "figure", every = 2, sound = "pop", moments = { 0.1, 0.25, 0.5 } },
+	["dust-landing"] = {
+		on = "figure",
+		jump = 4,
+		every = 1.8,
+		sound = "boing",
+		moments = { 0.1, 0.2, 0.36 },
+		far = 15,
+		aim = 3,
+	},
+	["sparkle-trail"] = { on = "critter", up = 5, lasting = true, moments = { 1.3, 2.1 }, aim = 5.5 },
+	lightning = { on = "nothing", every = 3, sound = "explosion", moments = { 0.06, 0.16, 0.36 }, aim = 7 },
+	freeze = { on = "figure", every = 3.8, sound = "magic", moments = { 0.35, 1.3, 2.05 } },
+	confetti = { on = "nothing", up = 1, every = 3.8, sound = "cheer", moments = { 0.35, 0.9, 1.8 }, aim = 7 },
+	aura = {
+		on = "figure",
+		lasting = true,
+		every = 3.5,
+		moments = { 1.6, 1.6, 1.6 },
+		versions = {
+			{ rarity = "legendary" },
+			{ rarity = "rare" },
+			{ rarity = "mythic" },
+			{ rarity = "epic" },
+			{ rarity = "uncommon" },
+		},
+	},
+	["treasure-glow"] = { on = "chest", lasting = true, moments = { 0.7, 1.8 } },
+	splash = { on = "water", every = 2.4, sound = "splash", moments = { 0.1, 0.25, 0.45 } },
+	teleport = {
+		on = "figure",
+		every = 2.6,
+		sound = "magic",
+		moments = { 0.18, 0.3, 0.45 },
+		versions = { { way = "out" }, { way = "in" } },
+		aim = 5.5,
+	},
+}

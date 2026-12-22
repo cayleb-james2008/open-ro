@@ -3,12 +3,10 @@
   "newLinkFormat": "relative",
   "alwaysUpdateLinks": true,
   "userIgnoreFilters": [
-    "target/",
-    "/(^|/)node_modules(/|$)/",
-    "frontend/node_modules/",
-    "graphify-out/",
-    ".pytest_cache/",
-    "tools/hunyuan-voxel/",
-    "tools/voxel-viewer/"
+    "openro/",
+    "tests/",
+    "starter/src/",
+    "starter/tests/",
+    ".version-before/"
   ]
 }

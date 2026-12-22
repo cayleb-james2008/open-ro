@@ -1,0 +1,258 @@
+{
+  "rojo": {
+    "version": "7.8.1",
+    "what": "turns the game's files into a place Roblox Studio can open",
+    "source": "https://github.com/rojo-rbx/rojo/releases/tag/v7.8.1",
+    "license": "MPL-2.0",
+    "files": {
+      "windows-x86_64": {
+        "url": "https://github.com/rojo-rbx/rojo/releases/download/v7.8.1/rojo-7.8.1-windows-x86_64.zip",
+        "sha256": "24e97b03021afe7a24f32823098bb32b050f79b861d2eeb7247c1e491f146ee4",
+        "bytes": 4889294
+      },
+      "windows-aarch64": {
+        "url": "https://github.com/rojo-rbx/rojo/releases/download/v7.8.1/rojo-7.8.1-windows-aarch64.zip",
+        "sha256": "fcc2e79f135b2e959dac39658195956c23c15e21e8b9d2ef22fdacf50248d76e",
+        "bytes": 4625591
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/rojo-rbx/rojo/releases/download/v7.8.1/rojo-7.8.1-macos-x86_64.zip",
+        "sha256": "e367ce108144d92ecf6bc00e7194c23bf80066aa0728126984b06160ac75cdcc",
+        "bytes": 6074976
+      },
+      "macos-aarch64": {
+        "url": "https://github.com/rojo-rbx/rojo/releases/download/v7.8.1/rojo-7.8.1-macos-aarch64.zip",
+        "sha256": "e593e4745960116d0d869ffd2362d7bda5c2d6ff89ad890867da0f409eac922b",
+        "bytes": 5642089
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/rojo-rbx/rojo/releases/download/v7.8.1/rojo-7.8.1-linux-x86_64.zip",
+        "sha256": "4d451aa970f3c5f2bd28382fab7998c4e4e15c2090ba5dbd59b807d6eeacd863",
+        "bytes": 6360706
+      },
+      "linux-aarch64": {
+        "url": "https://github.com/rojo-rbx/rojo/releases/download/v7.8.1/rojo-7.8.1-linux-aarch64.zip",
+        "sha256": "f9fbb80a688108e1e9114276f70bee16fd8722dc2a860766a8ebc97f97caafff",
+        "bytes": 6372287
+      }
+    }
+  },
+  "lune": {
+    "version": "0.11.2",
+    "what": "runs the game's tests without opening Studio",
+    "source": "https://github.com/lune-org/lune/releases/tag/v0.11.2",
+    "license": "MPL-2.0",
+    "files": {
+      "windows-x86_64": {
+        "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-windows-x86_64.zip",
+        "sha256": "6d57c0becb358e5865abc60a5b8c442f4a48e3882439c6e7c39f24216b623790",
+        "bytes": 5481498
+      },
+      "windows-aarch64": {
+        "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-windows-aarch64.zip",
+        "sha256": "bf152ed4070405864abc5a92f36655ef6a2d4d92e36f32151869ec55fdb4553e",
+        "bytes": 5150403
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-macos-x86_64.zip",
+        "sha256": "6cc504d9910ec77f0c5b06bfe3d0a3bbf0d68220115eb8a84418ec0d0f71988a",
+        "bytes": 5396563
+      },
+      "macos-aarch64": {
+        "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-macos-aarch64.zip",
+        "sha256": "36f4fddf552d1f18d33dfde431085a57a849f4f76b400dcaeca4d81a95557593",
+        "bytes": 5178438
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip",
+        "sha256": "319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e",
+        "bytes": 5642405
+      },
+      "linux-aarch64": {
+        "url": "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-aarch64.zip",
+        "sha256": "54cddb21812ef229769036b63ddd69ab1fecdc66f72ee1559f5c7874bf2ec33a",
+        "bytes": 5535778
+      }
+    }
+  },
+  "stylua": {
+    "version": "2.7.0",
+    "what": "keeps the code tidy",
+    "source": "https://github.com/JohnnyMorganz/StyLua/releases/tag/v2.7.0",
+    "license": "MPL-2.0",
+    "files": {
+      "windows-x86_64": {
+        "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-windows-x86_64.zip",
+        "sha256": "137708771affeb81cafae6f16fdc34c8c180a9948f7fb1782379bc46edc43c50",
+        "bytes": 2955869
+      },
+      "windows-aarch64": {
+        "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-windows-aarch64.zip",
+        "sha256": "6fa69e78cbb7780d16f9f25da8aad5b9e72db821475c29f5dee24fe4e02e788f",
+        "bytes": 2815036
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-macos-x86_64.zip",
+        "sha256": "c09647cf6c73b12f943b9423503663e5dc993ba9962fb844e515616aaa595e6d",
+        "bytes": 3140762
+      },
+      "macos-aarch64": {
+        "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-macos-aarch64.zip",
+        "sha256": "34490cc709eecb943296cd4604580a723d875d456a61cf7403875bfd49e486dc",
+        "bytes": 3049471
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-linux-x86_64.zip",
+        "sha256": "0614b17b21f02f8ac6f39723c5a2f1920c3421ecefa4e5a79e0e7a871d821849",
+        "bytes": 3329913
+      },
+      "linux-aarch64": {
+        "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-linux-aarch64.zip",
+        "sha256": "c5e4b625c4b2c64ba12b43e3ad762c379c8d61610e144500c29a35547eb83c32",
+        "bytes": 3317497
+      }
+    }
+  },
+  "selene": {
+    "version": "0.33.0",
+    "what": "finds mistakes in the code",
+    "source": "https://github.com/Kampfkarren/selene/releases/tag/0.33.0",
+    "license": "MPL-2.0",
+    "files": {
+      "windows-x86_64": {
+        "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-windows.zip",
+        "sha256": "6f8f04a0958bc2a68ba7c2498db38395f31621c871d9a39a34d3d864e6b12795",
+        "bytes": 3065748
+      },
+      "windows-aarch64": {
+        "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-windows.zip",
+        "sha256": "6f8f04a0958bc2a68ba7c2498db38395f31621c871d9a39a34d3d864e6b12795",
+        "bytes": 3065748
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-macos.zip",
+        "sha256": "f320eede54718c3c64239c435aedbecf26bd76fc9841cd5fd5b77622057ac37d",
+        "bytes": 3277643
+      },
+      "macos-aarch64": {
+        "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-macos.zip",
+        "sha256": "f320eede54718c3c64239c435aedbecf26bd76fc9841cd5fd5b77622057ac37d",
+        "bytes": 3277643
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-linux.zip",
+        "sha256": "713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168",
+        "bytes": 3626148
+      }
+    }
+  },
+  "ffmpeg": {
+    "version": "9.0",
+    "what": "puts videos together",
+    "source": "https://github.com/imageio/imageio-ffmpeg/releases/tag/v0.8.2",
+    "license": "GPL-3.0 (ffmpeg), packed by imageio-ffmpeg (BSD-2-Clause)",
+    "later": true,
+    "starts": "ffmpeg-",
+    "files": {
+      "windows-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
+        "sha256": "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7",
+        "bytes": 38893844
+      },
+      "windows-aarch64": {
+        "url": "https://files.pythonhosted.org/packages/7f/d3/577da0f5ad1f7baec1e7c2052bf6a837de4799b634754a36374348da0184/imageio_ffmpeg-0.8.2-py3-none-win_arm64.whl",
+        "sha256": "bfff5584740caa1e84375f53d3e7dc2dd12051d5c56e3bc3611c76c6e2300c76",
+        "bytes": 37500044
+      },
+      "macos-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/9a/ba/3fec33193ac1ac28eb1a096d753955fa1db6cb09affc9eb935f3f6abbb2f/imageio_ffmpeg-0.8.2-py3-none-macosx_10_13_x86_64.whl",
+        "sha256": "f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5",
+        "bytes": 26974745
+      },
+      "macos-aarch64": {
+        "url": "https://files.pythonhosted.org/packages/dc/4d/6dd3d55215c69761ffcdd5042ac761cc8b70f2777f363e0e7850336523d0/imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl",
+        "sha256": "113f7c0b6ea4bbc67005ddb0d8b63ed27a35b01c13c79ea9c459442f627aa4f3",
+        "bytes": 22625837
+      },
+      "linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/5d/14/3b70aad546d18016d41ab45f41046ea0ab857a9b353fdf12f3f07a7a6f15/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl",
+        "sha256": "4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1",
+        "bytes": 67998765
+      },
+      "linux-aarch64": {
+        "url": "https://files.pythonhosted.org/packages/1f/bb/215ed2738b3bc7ecfd2021d6017fcecfdd596615ff2ee4316e04ddd34868/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_aarch64.whl",
+        "sha256": "adc2265a001ea60b92b11898c01e47a4d1f3ff8443d7d5992c8e907dbfe8da92",
+        "bytes": 60956994
+      }
+    }
+  },
+  "voice": {
+    "version": "1.13.8",
+    "what": "reads a story aloud",
+    "source": "https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8",
+    "license": "Apache-2.0",
+    "later": true,
+    "program": "bin/sherpa-onnx-offline-tts",
+    "keep": [
+      "bin/sherpa-onnx-offline-tts",
+      "bin/onnxruntime",
+      "lib/libonnxruntime"
+    ],
+    "files": {
+      "windows-x86_64": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2",
+        "sha256": "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df",
+        "bytes": 24805859
+      },
+      "windows-aarch64": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-arm64-shared-MT-Release.tar.bz2",
+        "sha256": "455ea18dc44aea188b4f7976037dea3d77e3f8d7afe0760f34244a7a0db53c4c",
+        "bytes": 23341583
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-osx-x64-shared.tar.bz2",
+        "sha256": "54aad64acee9d2d596535a6080d6f22602a720af5460e1d50461b1e1b06bee40",
+        "bytes": 22846038
+      },
+      "macos-aarch64": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-osx-arm64-shared.tar.bz2",
+        "sha256": "b10e5c7e2c30ea03de9c442655d14860d9edc475c6251d58a8f5f06e913a1d56",
+        "bytes": 20314448
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-linux-x64-shared.tar.bz2",
+        "sha256": "c0bdb7907d3a74bba1d55d22bf4d9fa75586cf1530614ebe88a27b9118e015c4",
+        "bytes": 28156791
+      },
+      "linux-aarch64": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-linux-aarch64-shared-cpu.tar.bz2",
+        "sha256": "4e3734f82bc1379fd91f219f5869c7e9d03b7a4f7561907d8abca4849c51a789",
+        "bytes": 28091778
+      }
+    }
+  },
+  "voices": {
+    "version": "1.0",
+    "what": "the voices for it",
+    "source": "https://huggingface.co/hexgrad/Kokoro-82M",
+    "license": "Apache-2.0",
+    "later": true,
+    "program": "model.int8.onnx",
+    "keep": [
+      "model.int8.onnx",
+      "voices.bin",
+      "tokens.txt",
+      "lexicon-us-en.txt",
+      "lexicon-gb-en.txt",
+      "espeak-ng-data/",
+      "LICENSE"
+    ],
+    "files": {
+      "any": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+        "sha256": "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653",
+        "bytes": 132353410
+      }
+    }
+  }
+}

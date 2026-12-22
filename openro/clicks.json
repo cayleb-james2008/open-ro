@@ -1,0 +1,162 @@
+{
+  "studio": {
+    "title": "Get Roblox Studio",
+    "why": "Roblox Studio is the free program every Roblox game is made in. I use it to build and test yours.",
+    "do": [
+      "Open [create.roblox.com](https://create.roblox.com/) and press **Start Creating**, then **Download Studio**.",
+      "Open the file you downloaded. When it is done, press **Launch Studio**.",
+      "Sign in with your Roblox account. No account yet? Make one at [roblox.com](https://www.roblox.com/) first.",
+      "Tell me when you see Studio's start page."
+    ]
+  },
+  "studio-link": {
+    "title": "Let me work in Roblox Studio",
+    "why": "One switch in Studio lets me build, play and take pictures of your game. You only do this once.",
+    "do": [
+      "In Roblox Studio, open **Baseplate** from the start page.",
+      "Press **Assistant** at the top.",
+      "In the Assistant window press the three dots **…**, then **Manage MCP Servers**.",
+      "Turn on **Enable Studio as MCP server**.",
+      "Leave Studio open and tell me when it is on."
+    ]
+  },
+  "age-check": {
+    "title": "Roblox's age check",
+    "why": "Roblox asks every creator for this before friends can join a game or it can go public. It is a face scan or an ID, done on Roblox's own site. I never see it.",
+    "do": [
+      "Open [your Roblox settings](https://www.roblox.com/my/account#!/info) and look for **Age check** under **Account Info**.",
+      "Follow the steps there. It takes a minute or two.",
+      "Under 13? Ask a parent to do this with you."
+    ]
+  },
+  "friends": {
+    "title": "Let friends play before it is public",
+    "why": "You can invite up to 10 friends to a game nobody else can see yet.",
+    "do": [
+      "Open Roblox Studio and open your game from the start page, under your own games.",
+      "Press **Collaborate** at the top right and choose **Early testers**. If it is not there: **File**, then **Invite early testers**.",
+      "Pick your friends and press **Invite**. They get a message in Roblox.",
+      "A friend is missing from the list? They need Roblox's age check too. If they are much older or younger than you, you first have to be trusted friends."
+    ]
+  },
+  "release": {
+    "title": "Open the game to everyone",
+    "why": "This makes the game public. Roblox lets a new game be played by people of 16 and over who did the age check, and by your trusted friends. For younger players Roblox has extra rules, and I can help with those later.",
+    "do": [
+      "Open Roblox Studio and open your game from the start page, under your own games.",
+      "Press **File**, then **Publish**, then **Continue**.",
+      "It asks if the game has age-restricted content, such as heavy violence or gambling. Press **No** if it has none of that. If you are not sure, ask me first.",
+      "Press **Publish**. Tell me when it says it worked."
+    ]
+  },
+  "all-ages": {
+    "title": "Open the game to players under 16",
+    "why": "Roblox checks a game more closely before younger players may join. It takes some weeks, so it is worth starting early.",
+    "do": [
+      "Prove your age in [your Roblox settings](https://www.roblox.com/my/account#!/info), under your birthday. Roblox wants a face scan if you are under 18, and an ID if you are 18 or older.",
+      "Turn on **2-Step Verification** in [your Roblox security settings](https://www.roblox.com/my/account#!/security).",
+      "Have Roblox Plus for two months in a row (an old Premium counts too), or pay a fee of 1,000 Robux once. You find it under **Audience**, **Reach** in your game's settings. Roblox can give it back later.",
+      "Open [your games](https://create.roblox.com/dashboard/creations), pick the game, then **Publish settings** and **Content ratings**, and answer every question. I can help you answer them truthfully.",
+      "Then real players of 16 and over have to like it: Roblox wants 100 different players within 60 days who are very active on Roblox. You can see how far it is under **Publish settings**, **Manage Audience**. The current rules are here: [Kids and Select](https://create.roblox.com/docs/production/publishing/kids-and-select)."
+    ]
+  },
+  "roblox-ads": {
+    "title": "Connect Roblox ads",
+    "why": "With this I can plan a small ad for your game, look at it every day and stop it when it does not work. Connecting is free, and nothing is bought here. An ad can only use up ad credit that you bought for it yourself.",
+    "box": "Paste the key here",
+    "do": [
+      "Roblox wants you to be 13 or older and to have a confirmed email address. [Your Roblox settings](https://www.roblox.com/my/account#!/info) show it under **Account Info**.",
+      "Open [Roblox's page for ads](https://create.roblox.com/advertise) and press **Start creating**, then **Create campaign**. Choose your time zone, read the terms and press **Save**. You can stop there, I make the ad later.",
+      "Open [this page for a new key](https://create.roblox.com/dashboard/credentials?prefill=1&scope=ad.campaign%3A%3Aread%2Cwrite&scope=ad.billing%3A%3Aread&scope=universe.analytics%3A%3Aread) and give the key a name, for example Open-Ro ads. What it may do is filled in already. When it asks for a game, choose yours and press **Done**.",
+      "Press **Save & Generate key** and copy the key. Paste it into the box on the page I opened for you, never into the chat."
+    ]
+  },
+  "roblox-credit": {
+    "title": "Buy ad credit",
+    "why": "Ads are paid with ad credit that you buy with Robux. It is not a payment that goes on: when the credit is used up, the ads stop by themselves.",
+    "do": [
+      "First a grown-up has to say yes to the plan, on the page I open for them. Nobody should buy anything before that.",
+      "Open [Roblox's page for ads](https://create.roblox.com/advertise). Press **Billing & payments**, **Payment settings**, **Add Payment Method** and then **Robux Ad Credit**.",
+      "Type the amount from the plan. Roblox shows how many Robux that costs. This can never be undone, and the credit only pays for ads, so stop here if it is more than you are happy to lose.",
+      "Press **Buy**. Please do not save a card there, it is not needed.",
+      "Tell me when it is done."
+    ]
+  },
+  "share-links": {
+    "title": "Make a link for each video",
+    "why": "Every link is counted by itself. So we can see later which video brought players, and if they stayed.",
+    "do": [
+      "Open [your games at Roblox](https://create.roblox.com/dashboard/creations). Press **Share Links**, then **Experience Links**.",
+      "Press **Create link**. Type a name that says which video it is for, and choose your game.",
+      "Press **Generate link** and copy it.",
+      "Do this again for every video. Then send me the links and say which one is for which video.",
+      "To see later what each link brought: open [your games at Roblox](https://create.roblox.com/dashboard/creations), choose the game, press **Analytics** and then **Acquisition**. Look at the numbers by share link. New ones can take a day."
+    ]
+  },
+  "tiktok-profile": {
+    "title": "A TikTok profile for the game",
+    "why": "Every video comes from a profile. With one for the game, your own private one stays out of it.",
+    "do": [
+      "TikTok wants you to be 13 or older. Younger than that? A parent can post the videos from their own profile. If you are under 16, TikTok does not suggest your videos to people you do not know, so YouTube is the better place for them.",
+      "Get the TikTok app and make a profile with the name of the game. Leave your real name, your school and photos of yourself out of it.",
+      "If you are under 18, a new profile starts as private, and then only people you let in can see the videos. Ask a parent if it may be public. Then tap **Profile**, the **Menu** with the three lines, **Settings and privacy**, **Privacy**, and turn **Private account** off.",
+      "Tell me when it is done. I open a window then, and you sign in there once."
+    ]
+  },
+  "tiktok-video": {
+    "title": "Post a video on TikTok yourself",
+    "why": "Most of the time I get the post ready and you only look at it. These are the clicks for when I could not finish it, or when you like to do it yourself.",
+    "do": [
+      "Open [TikTok's page for a new video](https://www.tiktok.com/tiktokstudio/upload) and sign in with the profile of the game.",
+      "Press **Select video** and pick the file. I tell you what it is called and in which folder it is.",
+      "Put the text I gave you under it. Look at **Who can watch this video**: it has to be everyone.",
+      "The video is about your own game, and TikTok wants people to know that. Press **Show more**, turn on **Disclose post content** and choose **Your brand**.",
+      "Press **Post**. Then send me the link of the video."
+    ]
+  },
+  "discord": {
+    "title": "Connect Discord",
+    "why": "Your server gets a helper bot. It builds the channels, stops spam and scams, and posts your news. It is free.",
+    "box": "Paste the bot's key here",
+    "do": [
+      "Open [the page for a new bot](https://discord.com/developers/applications?new_application=true) and sign in to Discord. Everyone in your server will see the name you give it, so pick something like Sky Helper.",
+      "Tick the box about Discord's terms and press **Create**. If it asks whether you are a human, answer that yourself.",
+      "Open [the Bot page](https://discord.com/developers/applications/select/bot). If it asks which one, pick the bot you just made.",
+      "Under **Token**, press **Reset Token**, then **Yes, do it!** Discord may ask for your password or a code.",
+      "Press **Copy**. Discord shows this key only once. It is the bot's password: whoever has it can speak as your bot.",
+      "Paste it in the box below and nowhere else, not even in our chat."
+    ]
+  },
+  "discord-server": {
+    "title": "Make a Discord server",
+    "why": "This is the place where your players talk. An empty one is enough, I fill it.",
+    "do": [
+      "Open [Discord](https://discord.com/app) or the Discord app and sign in.",
+      "Press the **+** at the bottom of the list on the left. It says **Add a Server**.",
+      "Press **Create My Own**, then **For a club or community**.",
+      "Give it the name of your game and press **Create**.",
+      "Leave it empty. The next step lets the bot in."
+    ]
+  },
+  "discord-add": {
+    "title": "Let the bot into your server",
+    "why": "Now the bot can build the channels. It cannot kick or ban anyone, and it never gets full control.",
+    "do": [
+      "Open the link I give you.",
+      "Under **Add to server**, pick your server and press **Continue**.",
+      "Leave every box ticked and press **Authorize**. Without one of them, a part of the server cannot be made.",
+      "If it asks whether you are a human, answer that yourself. Then tell me it is done."
+    ]
+  },
+  "discord-community": {
+    "title": "Turn on Community",
+    "why": "Only the owner of a server can do this. After it, new members can choose what they want to get a ping for.",
+    "do": [
+      "On a computer, open your server and press its name at the top left, then **Server Settings**.",
+      "On the left press **Enable Community**, then **Get Started**.",
+      "Tick the two safety boxes if they are not ticked yet: a checked email address, and scanning pictures from everyone. Press **Next**.",
+      "For the rules channel pick **#rules**. For community updates pick **#staff**. Press **Next**.",
+      "Read the last page, tick the box if you agree, and press **Finish Setup**. Then tell me it is done."
+    ]
+  }
+}

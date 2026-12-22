@@ -1,26 +1,12 @@
+# Windows needs CRLF in its batch files, everything else is the same on every computer.
 * text=auto eol=lf
-
-*.sh text eol=lf
-*.bash text eol=lf
-*.py text eol=lf
-*.rs text eol=lf
-*.ts text eol=lf
-*.tsx text eol=lf
-*.js text eol=lf
-*.json text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.md text eol=lf
-*.svg text eol=lf
-
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
 *.png binary
 *.jpg binary
-*.jpeg binary
 *.webp binary
-*.gif binary
-*.ico binary
-*.pdf binary
-*.woff binary
+*.mp4 binary
 *.woff2 binary
-*.zip binary
-*.tar.gz binary
+*.ttf binary
+*.rbxm binary
+*.rbxl binary
