@@ -1,8 +1,9 @@
 --!strict
--- PromptView (Open-Ro ui-systems): a game's own walk-up prompt in place of Roblox's grey
--- one: a chunky coloured button with a white key cap, like the simulator games' buy buttons, and the place's name
--- floating over it. The engine still does the keys and the gamepad; a tap or a click on the button does the same.
+-- PromptView (Open-Ro ui-systems): a game's own walk-up prompt in place of Roblox's grey one: a chunky coloured button
+-- with a white key cap, like the simulator games' buy buttons, and the place's name floating over it. The engine still
+-- does the keys and the gamepad; a tap or a click on the button does the same. A held prompt fills a bar under it.
 -- Start it once from a LocalScript: require(path.to.PromptView).start(). Colour single prompts by name in COLORS.
+-- Roblox hides a prompt whose part has no line of sight: hang it clear of every other part and photograph it.
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -17,6 +18,9 @@ local WHITE = Color3.new(1, 1, 1)
 local GREEN = Color3.fromRGB(47, 191, 60) -- everything a player buys, opens or trains on
 -- Prompt name -> button colour, for the few that are not green (a fight in red, a reset in orange).
 PromptView.COLORS = {} :: { [string]: Color3 }
+
+-- The billboard's box; anything outside it is never drawn.
+local WIDTH, HEIGHT = 460, 150
 
 local PADS: { [any]: string } = {
   [Enum.KeyCode.ButtonA] = "A",
@@ -78,22 +82,22 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
   local touch = inputType == Enum.ProximityPromptInputType.Touch
   local gui = make("BillboardGui", parent, "Prompt")
   gui.Adornee, gui.AlwaysOnTop, gui.Active, gui.LightInfluence = prompt.Parent, true, true, 0
-  gui.Size = UDim2.fromOffset(360, 110)
+  gui.Size = UDim2.fromOffset(WIDTH, HEIGHT)
+  -- A positive UIOffset.Y lifts the default prompt off its anchor. The billboard itself moves, never the words in it.
+  gui.SizeOffset = Vector2.new(prompt.UIOffset.X / WIDTH, prompt.UIOffset.Y / HEIGHT)
 
   local root = make("Frame", gui, "Root")
   root.BackgroundTransparency, root.AnchorPoint = 1, Vector2.new(0.5, 0.5)
-  root.Size = UDim2.fromScale(1, 1)
-  -- A positive UIOffset.Y lifts the default prompt off its anchor; keep that meaning.
-  root.Position = UDim2.new(0.5, prompt.UIOffset.X, 0.5, -prompt.UIOffset.Y)
+  root.Position, root.Size = UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1)
   local pop = make("UIScale", root, "Pop")
 
   local title = words(root, "Title", 18, WHITE, 2.5)
-  title.Size, title.Position = UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, 14)
+  title.Size, title.Position = UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, 34)
 
   local button = make("TextButton", root, "Button") :: TextButton
   button.AutoButtonColor, button.Text, button.BorderSizePixel = false, "", 0
   button.BackgroundColor3 = PromptView.COLORS[prompt.Name] or GREEN
-  button.AnchorPoint, button.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 42)
+  button.AnchorPoint, button.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 62)
   button.AutomaticSize, button.Size = Enum.AutomaticSize.X, UDim2.fromOffset(120, if touch then 58 else 52)
   round(button, 14, 3)
   lip(button)
@@ -119,8 +123,40 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
   action.AutomaticSize, action.Size = Enum.AutomaticSize.X, UDim2.fromOffset(0, 36)
   action.LayoutOrder = 2
 
+  -- A held prompt shows how far the hold has got, or a tap on it looks like nothing happened.
+  local fill: Frame? = nil
+  if prompt.HoldDuration > 0 then
+    local track = make("Frame", root, "Hold") :: Frame
+    track.BackgroundColor3, track.BorderSizePixel = INK, 0
+    track.AnchorPoint, track.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 126)
+    track.Size = UDim2.fromOffset(170, 18)
+    round(track, 9, 2)
+    local bar = make("Frame", track, "Fill") :: Frame
+    bar.BackgroundColor3, bar.BorderSizePixel, bar.Size = button.BackgroundColor3, 0, UDim2.fromScale(0, 1)
+    make("UICorner", bar, "Corner").CornerRadius = UDim.new(0, 9)
+    local hint = words(track, "Hint", 13, WHITE, 1.5)
+    hint.Size, hint.Text, hint.ZIndex = UDim2.fromScale(1, 1), "HOLD", 2
+    fill = bar
+  end
+  local filling: Tween? = nil
+  local function hold(down: boolean)
+    if filling then
+      filling:Cancel()
+      filling = nil
+    end
+    if fill and down then
+      local info = TweenInfo.new(prompt.HoldDuration, Enum.EasingStyle.Linear)
+      local rise = TweenService:Create(fill, info, { Size = UDim2.fromScale(1, 1) })
+      rise:Play()
+      filling = rise
+    elseif fill then
+      fill.Size = UDim2.fromScale(0, 1)
+    end
+  end
+
   local function relabel()
-    action.Text = string.upper(prompt.ActionText)
+    -- Capitals, except the rate's "/s".
+    action.Text = (string.upper(prompt.ActionText):gsub("%$/S", "$/s"))
     title.Text = prompt.ObjectText
   end
   local function press(down: boolean)
@@ -133,9 +169,11 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
     prompt:GetPropertyChangedSignal("ObjectText"):Connect(relabel),
     prompt.PromptButtonHoldBegan:Connect(function()
       press(true)
+      hold(true)
     end),
     prompt.PromptButtonHoldEnded:Connect(function()
       press(false)
+      hold(false)
     end),
     prompt.Triggered:Connect(function()
       press(true)
@@ -146,7 +184,8 @@ function PromptView.show(prompt: ProximityPrompt, inputType: Enum.ProximityPromp
     return input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1
   end
   button.InputBegan:Connect(function(input)
-    if pressed(input) then
+    -- A finger that slides onto the button reports a change, not a press.
+    if pressed(input) and input.UserInputState ~= Enum.UserInputState.Change then
       prompt:InputHoldBegin()
     end
   end)
