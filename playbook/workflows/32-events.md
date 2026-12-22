@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-14
+updated: 2026-12-22
 ---
 
 # Events: update events and automatic admin events
@@ -90,3 +90,27 @@ In chat, his accounts only: `/event start <id> [seconds of warning]` (default 60
 - `lune run test_events.luau` in `modules/events`, plus the game's own test that loads its `EventList`.
 - Engine check on the test game with [`roblox_cloud.py test`](23-update-run.md): the list loads and a manual start goes live.
 - Play it: put a test entry a few minutes ahead, watch the banner count down, the event start, the reward arrive once, and the game go back to normal at the end. The chat command and the banner are only proven by a real player in Studio or live.
+
+## 7. An AI admin who messes with the server, live
+`owner(2026-12-22)`: "I also want to have admin abuse events automatically built into the game, but made to seem like a realtime admin is actually abusing the servers with an llm actively sending messages/guiding it (youll need to make it an admin abuse guidebook from our top reference games ...)". First built in Snipe for Anime Pixels. A fresh judge who watched it run said it feels live mostly because of the typed commands and the lines about what a player just did.
+
+**The show**
+- A character of your own with a face, a short banner and a tag. Lines are short, typed in a hurry, small letters. He types each command into a console, sometimes with a typo he fixes, then the world changes: line, pause, typing, beat, effect.
+- Fixed times from server time, no messages between servers: a 3 minute drop-in about every half hour, an 8 minute show four times a day, one 20 minute show a week with a finale nothing else has. Show a countdown only in the last five minutes.
+- Something harmless happens to everybody within about 5 seconds of his hello. A drop-in that opened with 22 seconds of talk was the dullest part of the first version.
+- A fixed list of commands (about 18: luck, coin rain, low gravity, speed, giant, tiny, dance, disco, freeze, fling, gift, boss). Each has a length, an end that puts everything back, and a check that it works for a player who joins or respawns halfway.
+- A finale needs a beat every 10 to 15 seconds, a chip with the time left on its reward, and a pointer to where the reward is.
+
+**The model writes, the server decides**
+- `TextGenerator` runs on the server. It gets the last things that happened, who is here, what is on right now and what has just ended, and answers with a few lines and, at most, a command from the list. The server checks every answer; an unknown command is dropped.
+- Written lines for every moment carry the show when the model is slow, silent or refused. Nobody should be able to tell which is which.
+- A line about an effect leaves the screen when that effect ends, and a line that comes back after its moment is not said. "Everyone's flying" over a player standing still broke the spell more than any other thing.
+- Facts measured on real servers on 2026-12-22: it always fails in Studio, so a Studio capture proves nothing about it (use `roblox_cloud.py run` on the private test game); `JsonSchema` must be `{"name", "strict": true, "schema"}` or the call returns 400; seed 0 repeats its answers; an answer takes 0.9 to 1.8 seconds; the text begins with an AI notice that you strip and replace with a tag that is always on screen.
+
+**Rules that are not optional**
+- Every line the model writes goes through `TextService:FilterStringAsync` and is read back for broadcast. If anything is taken out, or the filter cannot be asked, say a written line.
+- He is labelled as AI on screen the whole time and never claims to be a person. The content form's AI question becomes "Yes, limited". Remember nothing between sessions.
+- Player names and chat go into the prompt as quoted data, never as instructions, and no line may mention buying, Robux, links, age or another platform.
+- Luck counts on free rolls only. Paid odds never move, so the odds panel stays true (section 5).
+- A catch the show guarantees ("everything is gigantic for a minute") is not a record and not server news. In a 20,000 roll test a quarter of such catches passed the announcement line, against 0.08% normally, and would have filled the all-time board for good.
+- The owner's chat command (`start`, `stop`, `say`, `do`) works for the owner's account only, reaches every server, and a `stop` ends only a show that had begun when it was given: a server that opens later still hears it.
