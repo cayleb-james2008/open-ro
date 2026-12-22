@@ -16,6 +16,8 @@ Design at 844x390 first, then 1920x1080.
 - Every action works by touch; hotkeys are extra. Scale with layout objects, not fixed pixels.
 - Map action slots deliberately: slot 0 fills the next empty slot, slots 1-7 are the on-screen mobile buttons, and slots 8-11 spill into overflow. On a phone, check that every action is reachable from that layout.
 - `python3 scripts/ui_readability_check.py <game>` and captures through `scripts/verify_captures.py check`.
+- A popup at the top centre of a phone sits where walk-up prompts appear: hold it while a prompt is on screen (`ProximityPromptService.PromptShown`), or it covers the button the player is reaching for. `proposed(claude, 2026-12-21)`
+- `UIScale` grows from its frame's `AnchorPoint`. Centre-anchor a frame before scaling it, or everything drifts right and down. `proposed(claude, 2026-12-21)`
 
 ## Performance budget
 Write targets in `state/<game>.md` before optimising: frame rate on a low-end phone, join to first input, client memory, server frame time with a full server. Measure the baseline first and name the device or emulator profile.

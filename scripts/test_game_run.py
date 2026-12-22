@@ -664,30 +664,15 @@ class PlaybookLightLanes(unittest.TestCase):
             plan, reason = game_run.build_light_plan(uacg, [path], args)
             self.assertFalse(plan, (path, plan))
             self.assertIn("non-UI", reason)
-        sfp = games["snipe-for-packs"]
-        pure_ui = (
-            "src/client/Hud.luau", "src/client/Ui.luau", "src/client/LoadingScreen.luau",
-            "src/replicatedfirst/Loading.client.luau", "src/client/ShootButton.luau",
-            "src/client/Panels.luau", "src/client/Evolve.luau", "src/client/Signs.luau",
-            "src/client/HolidayUi.luau", "src/client/GoalsPanel.luau", "src/client/SettingsPanel.luau",
-            "src/client/UiMotion.luau", "src/client/RelicInfo.luau", "src/client/RelicIcon.luau",
-            "src/client/RelicToast.luau", "src/client/ZoneTitle.luau", "src/client/GunScope.luau",
-        )
-        for path in pure_ui:
-            plan, reason = game_run.build_light_plan(sfp, [path], args)
-            self.assertTrue(plan, (path, reason))
-            self.assertEqual(len(plan["checks"]), len(set(plan["checks"])), path)
-        for path in ("src/client/GalleryClient.luau", "src/client/SettingsClient.luau",
-                     "src/client/Verbs/snipe.luau", "src/client/GunView.luau", "src/client/Main.client.luau",
-                     "src/server/Core.luau", "src/shared/Economy.luau", "tools/build_safe.py"):
-            plan, reason = game_run.build_light_plan(sfp, [path], args)
-            self.assertFalse(plan, (path, plan))
-            self.assertIn("non-UI", reason)
-        for game in (uacg, sfp):
-            plan, reason = game_run.build_light_plan(game, [pure_ui[0] if game is sfp else "src/ui/screens/RollStage.luau",
-                                                             "src/server/Core.luau"], args)
-            self.assertFalse(plan)
-            self.assertIn("non-UI", reason)
+        plan, reason = game_run.build_light_plan(
+            uacg, ["src/ui/screens/RollStage.luau", "src/server/Core.luau"], args)
+        self.assertFalse(plan)
+        self.assertIn("non-UI", reason)
+        # Rebuilt on 2026-12-21: its whole check is quick, so it declares no light lane and never gets one.
+        plan, reason = game_run.build_light_plan(
+            games["snipe-for-packs"], ["src/client/Ui/HudView.luau"], args)
+        self.assertFalse(plan)
+        self.assertIn("no light lane", reason)
 
 
 class MultiSeatAndAllProfiles(GameRun):

@@ -378,20 +378,18 @@
     "state": "playbook/state/snipe-for-packs.md",
     "dir": "~/Desktop/Open-Ro/games/creature-heist",
     "checks": [
-      "bash tools/verify.sh",
-      "python3 tools/swap_characters.py --get | grep -qx safe",
-      "python3 tools/safe_publish_gate.py",
-      "lune run tools/pool_health.luau"
+      "bash tools/verify.sh"
     ],
     "studio": [
-      "python3 tools/build_safe.py && python3 tools/studio_smoke.py build/creature-heist-safe.rbxlx verify/smoke"
+      "python3 tools/capture_gauntlet.py --out review/publish --seat 2 --sizes desktop:1920x1080,phone_844:844x390 --wait 2400 --limit 900"
     ],
-    "build": "python3 tools/build_safe.py",
-    "out": "build/creature-heist-safe.rbxlx",
+    "build": "rojo build default.project.json -o build/snipe-for-pixels.rbxlx",
+    "out": "build/snipe-for-pixels.rbxlx",
     "sources": [
       "src",
       "tools",
-      "*.project.json"
+      "tests",
+      "default.project.json"
     ],
     "active": true,
     "aliases": [
@@ -404,7 +402,7 @@
         "07",
         "08"
       ],
-      "goal": "A new game on your home page: snipe packs and collect characters."
+      "goal": "A new game on your home page: snipe anime characters and build your base."
     },
     "seat": 2,
     "groupId": 346985076,
@@ -412,161 +410,7 @@
     "placeId": 134477062755701,
     "preset": "playbook/presets/snipe-for-packs.md",
     "discord": "~/Work/scratch/openro-games/snipe-for-packs",
-    "studio_marker": "PASS smoke:",
-    "light": {
-      "ui": [
-        "src/client/Hud.luau",
-        "src/client/Ui.luau",
-        "src/client/LoadingScreen.luau",
-        "src/replicatedfirst/Loading.client.luau",
-        "src/client/ShootButton.luau",
-        "src/client/Panels.luau",
-        "src/client/Evolve.luau",
-        "src/client/Signs.luau",
-        "src/client/HolidayUi.luau",
-        "src/client/GoalsPanel.luau",
-        "src/client/SettingsPanel.luau",
-        "src/client/UiMotion.luau",
-        "src/client/RelicInfo.luau",
-        "src/client/RelicIcon.luau",
-        "src/client/RelicToast.luau",
-        "src/client/ZoneTitle.luau",
-        "src/client/GunScope.luau"
-      ],
-      "always": [
-        "python3 tools/swap_characters.py --get | grep -qx safe",
-        "stylua --check src tests",
-        "selene src",
-        "python3 tools/safe_publish_gate.py",
-        "lune run tools/pool_health.luau",
-        "python3 tools/build_safe.py"
-      ],
-      "specs": [
-        {
-          "match": [
-            "src/client/Hud.luau",
-            "src/client/Ui.luau",
-            "src/client/LoadingScreen.luau",
-            "src/replicatedfirst/Loading.client.luau",
-            "src/client/ShootButton.luau"
-          ],
-          "run": [
-            "lune run tests/ui.spec.luau",
-            "lune run tests/buttons.spec.luau",
-            "lune run tests/cards.spec.luau",
-            "lune run tests/loading.spec.luau",
-            "lune run tests/shootbutton.spec.luau",
-            "lune run tests/ui_aspect.spec.luau",
-            "lune run tests/uimotion.spec.luau",
-            "lune run tests/overlap.spec.luau",
-            "lune run tests/binder.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/Panels.luau"
-          ],
-          "run": [
-            "lune run tests/ui.spec.luau",
-            "lune run tests/modal.spec.luau",
-            "lune run tests/fits.spec.luau",
-            "lune run tests/binder.spec.luau",
-            "lune run tests/playtest_fixes.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/Evolve.luau"
-          ],
-          "run": [
-            "lune run tests/evolution.spec.luau",
-            "lune run tests/relics_ui.spec.luau",
-            "lune run tests/vfx.spec.luau",
-            "lune run tests/fits.spec.luau",
-            "lune run tests/playtest_fixes.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/Signs.luau"
-          ],
-          "run": [
-            "lune run tests/signs.spec.luau",
-            "lune run tests/launch_polish.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/HolidayUi.luau"
-          ],
-          "run": [
-            "lune run tests/holiday_ui.spec.luau",
-            "lune run tests/fits.spec.luau",
-            "lune run tests/playtest_fixes.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/GoalsPanel.luau"
-          ],
-          "run": [
-            "lune run tests/polish199.spec.luau",
-            "lune run tests/fits.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/SettingsPanel.luau"
-          ],
-          "run": [
-            "lune run tests/settingswindow.spec.luau",
-            "lune run tests/fits.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/UiMotion.luau"
-          ],
-          "run": [
-            "lune run tests/uimotion.spec.luau",
-            "lune run tests/polish199.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/RelicInfo.luau",
-            "src/client/RelicIcon.luau",
-            "src/client/RelicToast.luau"
-          ],
-          "run": [
-            "lune run tests/relics_ui.spec.luau",
-            "lune run tests/relics.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/ZoneTitle.luau"
-          ],
-          "run": [
-            "lune run tests/zonetitle.spec.luau",
-            "lune run tests/ui_aspect.spec.luau"
-          ]
-        },
-        {
-          "match": [
-            "src/client/GunScope.luau"
-          ],
-          "run": [
-            "lune run tests/snipe.spec.luau",
-            "lune run tests/viewmodel.spec.luau",
-            "lune run tests/playtest_fixes.spec.luau"
-          ]
-        }
-      ],
-      "studio": [
-        "python3 tools/build_safe.py && python3 tools/studio_smoke.py build/creature-heist-safe.rbxlx verify/smoke"
-      ],
-      "studio_marker": "PASS smoke:"
-    }
+    "_about": "Rebuilt game (Snipe for Anime Pixels, 2026-12-21). The old pack-and-guardian checks named files that no longer exist.",
+    "studio_report": "review/publish/capture_report.json"
   }
 }
