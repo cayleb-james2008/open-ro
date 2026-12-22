@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Visit a live game with a real mouse and keyboard, one command at a time:** `scripts/live_visit.py` joins a place in a hidden desktop, clicks, walks, types and films part of the screen while the next commands run, for proving your own build or timing a reference. It never clicks on a purchase prompt. The hidden-client rig moved from the scout into `sober_rig.py` and `sober_launch.py`.
+
 - **Finish a game's Discord server for launch:** `openro-rs discord api` makes the setup calls on the connected server only (no deletes, bans, member edits, staff powers or pings), and each game's `discord/game.json` can now give its own words for the starter and role cards under `cards`.
 
 - **Cleaner repository:** removed the committed `tools/voxel-viewer` node_modules and renders (about 3,800 files), stale handoff and desktop notes, old host audits, unused app screenshots and the archived Snipe for Anime Pixel notes. The README now describes the Rust app as the local service it is, and AGENTS.md carries the repository standard.
