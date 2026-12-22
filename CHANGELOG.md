@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Finish a game's Discord server for launch:** `openro-rs discord api` makes the setup calls on the connected server only (no deletes, bans, member edits, staff powers or pings), and each game's `discord/game.json` can now give its own words for the starter and role cards under `cards`.
+
 - **Cleaner repository:** removed the committed `tools/voxel-viewer` node_modules and renders (about 3,800 files), stale handoff and desktop notes, old host audits, unused app screenshots and the archived Snipe for Anime Pixel notes. The README now describes the Rust app as the local service it is, and AGENTS.md carries the repository standard.
 
 - **Games start from one core player:** the launch loop now asks for one reference game, one player type, one core mechanic and one emotion before building, a win condition a new player reads within a minute, and a post-launch check of who actually joined ("people also joined" plus asking players) against who the game was made for. Weekly updates run each idea past that core player first. Lessons from Tizzy RBLX's Boats Go Boom post-mortem.

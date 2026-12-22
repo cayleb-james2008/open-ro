@@ -46,7 +46,8 @@ usage:
   openro-rs discord art <data-dir> --target <target> --path <img-path>
   openro-rs discord alias <data-dir> --name <bot-alias>
   openro-rs discord rename <data-dir> --name <server-name>
-  openro-rs discord link-game <data-dir> --universe <id> --place <id>";
+  openro-rs discord link-game <data-dir> --universe <id> --place <id>
+  openro-rs discord api <data-dir> --path </guilds/...|/channels/...> [--method GET|POST|PATCH|PUT|DELETE] [--body-file <json>] [--file <png in the game's discord folder>]";
 
 fn parse_cli_flags(rest: &[String], allowed: &[&str]) -> Result<std::collections::HashMap<String, String>, String> {
     let mut out = std::collections::HashMap::new();
@@ -246,6 +247,19 @@ fn discord_cli_with_stdin(args: &[String], stdin_override: Option<&str>) -> Resu
                 .ok_or_else(|| format!("missing --place\n{DISCORD_CLI_USAGE}"))?;
             d.link_game_silent(universe, place)?;
             pretty(&json!({ "ok": true, "universe": universe, "place": place }))
+        }
+        "api" => {
+            let flags = parse_cli_flags(rest, &["--method", "--path", "--body-file", "--file"])?;
+            let method = flags.get("--method").map_or("GET", String::as_str);
+            let path = flags.get("--path").ok_or_else(|| format!("missing --path\n{DISCORD_CLI_USAGE}"))?;
+            let body = match flags.get("--body-file") {
+                Some(file) => {
+                    let raw = std::fs::read_to_string(file).map_err(|e| format!("read body file {file}: {e}"))?;
+                    Some(serde_json::from_str::<Value>(&raw).map_err(|e| format!("body file {file}: {e}"))?)
+                }
+                None => None,
+            };
+            pretty(&d.api(method, path, body, flags.get("--file").map(String::as_str))?)
         }
         "upkeep" => {
             if !rest.is_empty() {
@@ -736,5 +750,7 @@ mod tests {
         assert!(err.contains("@everyone"), "{err}");
         let err = discord_cli_with_stdin(&args(&["status"]), None).unwrap_err();
         assert!(err.contains("usage:"), "{err}");
+        let err = discord_cli_with_stdin(&args(&["api", "/tmp/does-not-matter"]), None).unwrap_err();
+        assert!(err.contains("missing --path") && err.contains("discord api <data-dir>"), "{err}");
     }
 }

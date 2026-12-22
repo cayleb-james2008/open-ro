@@ -1581,3 +1581,95 @@ fn scan_promo_deletes_and_times_out_unsolicited_promo_in_upkeep() {
     assert!(m.writes().iter().any(|r| r.method == "PATCH" && r.path.ends_with("/members/900000000000000077")));
     assert!(!m.guild.lock().unwrap().messages.iter().any(|msg| msg["id"] == spammed_id));
 }
+
+#[test]
+fn api_writes_stay_in_this_server_never_ping_and_are_logged() {
+    let m = mock();
+    let (d, dir) = client("api", &m);
+    let messages = format!("/channels/{OWNER_GENERAL}/messages");
+    let ping = json!({ "content": "@everyone", "allowed_mentions": { "parse": ["everyone"] } });
+
+    // A channel of another server is looked up and left alone, and so is a path outside the list.
+    for (method, path) in [("POST", format!("/channels/{FOREIGN}/messages")), ("PATCH", format!("/channels/{FOREIGN}")),
+        ("DELETE", format!("/channels/{OWNER_GENERAL}")), ("PATCH", "/users/@me".to_string())]
+    {
+        assert!(d.api(method, &path, Some(ping.clone()), None).is_err(), "{method} {path}");
+    }
+    let admin = Some(json!({ "name": "x", "permissions": "8" }));
+    assert!(d.api("POST", &format!("/guilds/{GUILD}/roles"), admin, None).is_err());
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+
+    let sent = d.api("POST", &messages, Some(ping.clone()), None).unwrap();
+    assert_eq!(m.writes()[0].body["allowed_mentions"], json!({ "parse": [] }));
+    assert!(sent["id"].is_string() && sent.get("content").is_none(), "a write hands the message back: {sent}");
+    let log = d.action_log(10).unwrap();
+    assert!(log.iter().any(|e| e["phase"] == "done" && e["method"] == "POST" && e["path"] == messages.as_str()), "{log:?}");
+
+    // Member text stays behind the owner's switch, and comes marked as data.
+    assert!(d.api("GET", &messages, None, None).unwrap_err().contains("off"));
+    d.set_agent_may_read_messages(true).unwrap();
+    let read = d.api("GET", &messages, None, None).unwrap();
+    assert!(read["untrusted"].is_string() && read["data"][0]["content"] == "@everyone", "{read}");
+
+    // Only a PNG from the game's own folder goes up, whatever it is called, and only with a message.
+    let folder = dir.join("discord");
+    let (notes, banner, elsewhere) = (folder.join("notes.png"), folder.join("banner.png"), dir.join("screen.png"));
+    std::fs::write(&notes, b"not a picture").unwrap();
+    std::fs::write(&banner, b"\x89PNG\r\n").unwrap();
+    std::fs::write(&elsewhere, b"\x89PNG\r\n").unwrap();
+    m.clear();
+    for file in [&notes, &elsewhere, &folder.join("../screen.png")] {
+        assert!(d.api("POST", &messages, Some(ping.clone()), file.to_str()).unwrap_err().contains("PNG"), "{file:?}");
+    }
+    assert!(d.api("PATCH", &format!("/guilds/{GUILD}"), Some(json!({ "name": "x" })), banner.to_str()).is_err());
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+    d.api("POST", &messages, Some(ping.clone()), banner.to_str()).unwrap();
+
+    // A role gets a channel permission, unless the channel is hidden from everyone.
+    let hidden = "900000000000000022";
+    m.guild.lock().unwrap().channels.push(json!({ "id": hidden, "guild_id": GUILD, "name": "staff", "type": 0,
+        "permission_overwrites": [{ "id": GUILD, "type": 0, "allow": "0", "deny": "1024" }] }));
+    let show = Some(json!({ "type": 0, "allow": "1024", "deny": "0" }));
+    m.clear();
+    assert!(d.api("PUT", &format!("/channels/{hidden}/permissions/{GUILD}"), show.clone(), None).unwrap_err().contains("hidden"));
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+    d.api("PUT", &format!("/channels/{OWNER_GENERAL}/permissions/{GUILD}"), show, None).unwrap();
+    m.clear();
+
+    // Onboarding offers no role with a staff power.
+    let staff = "900000000000000021";
+    m.guild.lock().unwrap().roles.push(json!({ "id": staff, "name": "Mods", "permissions": (1u64 << 40).to_string() }));
+    let offer = |role: &str| Some(json!({ "prompts": [{ "options": [{ "role_ids": [role] }] }] }));
+    let onboarding = format!("/guilds/{GUILD}/onboarding");
+    assert!(d.api("PUT", &onboarding, offer(staff), None).is_err());
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+    d.api("PUT", &onboarding, offer("900000000000000020"), None).unwrap();
+
+    d.set_paused(true).unwrap();
+    m.clear();
+    assert!(d.api("POST", &messages, Some(ping), None).unwrap_err().contains("paused"));
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+}
+
+#[test]
+fn a_game_brings_its_own_card_words() {
+    let m = mock();
+    let (d, dir) = client("words", &m);
+    std::fs::write(dir.join("discord/game.json"), json!({ "cards": {
+        "rules": "**Rules**\nOur own rules.", "links": "**Play**\nOur own link words.", "pings": "**Pings**\nOur own pings.",
+    } }).to_string()).unwrap();
+    d.apply(&discord::blueprint()).unwrap();
+    d.link_game_silent("123", "456").unwrap();
+    let said = m.guild.lock().unwrap().messages.iter().map(|x| x.to_string()).collect::<String>();
+    for ours in ["Our own rules.", "Our own link words.", "Our own pings.", "games/456"] {
+        assert!(said.contains(ours), "missing {ours}");
+    }
+    for builtin in ["You must be 13 or older", "Press Play below", "Tap to get one"] {
+        assert!(!said.contains(builtin), "still says {builtin}");
+    }
+    // A card Discord would refuse is caught before anything is sent.
+    std::fs::write(dir.join("discord/game.json"), json!({ "cards": { "rules": "x".repeat(2001) } }).to_string()).unwrap();
+    m.clear();
+    assert!(d.apply(&discord::blueprint()).unwrap_err().contains("2000"));
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+}
