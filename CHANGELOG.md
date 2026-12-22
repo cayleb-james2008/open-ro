@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Which store picture works, saved every day:** `scripts/roblox_art_stats.py` keeps Roblox's per-picture Home and ad numbers past the 30 days Roblox holds them, and builds one page that says how sure each rate is, what the traits hint at and what to keep or swap. It tests ten pictures in rounds of five, and `roblox_art_key.py` makes the game's own read-only key. Reading is proven on a real game; changing Home pictures has only run against a stand-in.
+
 - **Visit a live game with a real mouse and keyboard, one command at a time:** `scripts/live_visit.py` joins a place in a hidden desktop, clicks, walks, types and films part of the screen while the next commands run, for proving your own build or timing a reference. It never clicks on a purchase prompt. The hidden-client rig moved from the scout into `sober_rig.py` and `sober_launch.py`.
 
 - **Finish a game's Discord server for launch:** `openro-rs discord api` makes the setup calls on the connected server only (no deletes, bans, member edits, staff powers or pings), and each game's `discord/game.json` can now give its own words for the starter and role cards under `cards`.

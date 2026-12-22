@@ -18,6 +18,8 @@ import creator_hub_cdp as hub  # noqa: E402
 from cdp_quiet_tab import open_quiet_page  # noqa: E402
 
 SECRETS = Path.home() / ".config/openro-cloud/secrets"
+# The form's last button: "Create" since December 2026, "Save & Generate Key" before.
+SAVE = re.compile(r"^\s*(Create|Save\s*&\s*Generate Key)\s*$", re.I)
 
 
 def fill_key_form(page, name: str, system: str, operation: str, experiences: list) -> None:
@@ -62,7 +64,7 @@ def create_key(page, key_file: Path, name: str, system: str, operation: str, exp
     if key_file.exists():
         raise RuntimeError(f"{key_file} already exists; delete it first to make a new key")
     fill_key_form(page, name, system, operation, experiences)
-    page.get_by_role("button", name=re.compile(r"Save\s*&\s*Generate Key", re.I)).first.click(timeout=10000)
+    page.get_by_role("button", name=SAVE).first.click(timeout=10000)
     for _ in range(60):
         if blocker := hub.detect_blocker(page):
             raise RuntimeError(blocker.get("message") or "Creator Hub needs a person here")
