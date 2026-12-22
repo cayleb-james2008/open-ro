@@ -6,6 +6,7 @@ use super::*;
 /// Everything this may call. `{g}` is the connected server, `{c}` a channel or thread that belongs to it,
 /// `{id}` any id and `{e}` an emoji. Anything else is refused: bans, kicks, member edits, deletes (but for the
 /// bot's own reaction), bulk deletes, webhooks, invites, crossposts, follows and account changes.
+/// The list and the checks below: proposed(Mahoraga, 2026-12-22).
 const ROUTES: &[&str] = &[
     "GET guilds/{g}", "GET guilds/{g}/roles", "GET guilds/{g}/channels", "GET guilds/{g}/onboarding",
     "GET guilds/{g}/welcome-screen", "GET guilds/{g}/scheduled-events", "GET guilds/{g}/auto-moderation/rules",
