@@ -115,46 +115,11 @@ class Start(Case):
         self.world.plan_trouble("POST .*roles$", None)
         self.assertIn("Run the same command again", self.do("start", 1))
 
-    def test_the_age_is_asked_first(self):
-        self.world.add_server()
-        for old in ("", "13-17"):  # the second is from before there were four groups
-            store.save_person({"age": old})
-            said = self.do("start")
-            self.assertIn("ASK THE PERSON: are you under 13, 13 to 15, 16 or 17, or 18 or older?", said)
-            self.assertIn("./ro me --age under-13 (or 13-15, or 16-17, or 18+)", said)
-            self.assertNotIn("connect discord", said)
-        self.assertEqual(self.world.seen, [])
-        for age in ("under-13", "13-15", "16-17", "18+"):
-            cli.make_parser("me").parse_args(["me", "--age", age])
-
-    def test_the_way_in_depends_on_the_age(self):
-        """Roblox takes such a link from 16 years on. Somebody younger never even hears of that step."""
+    def test_the_way_in_is_the_link_on_the_game_page(self):
         self.world.add_server(community=True)
-        for age, page in (("13-15", False), ("16-17", True), ("18+", True)):
-            store.save_person({"age": age})
-            said = self.do("start")
-            with self.subTest(age=age):
-                self.assertIn("This link lets friends in and never runs out: https://discord.gg/skyhop1\n", said)
-                self.assertEqual("./ro page --game sky-hop set --discord https://discord.gg/skyhop1" in said, page)
-                self.assertEqual("only to players who are 16 or older and did it too" in said, page)
-                self.assertEqual("TELL THE PERSON: give it to your friends yourself.\n" in said, not page)
-                everything = said + self.do("run") + json.dumps(discord.todo("sky-hop", store.pick("sky-hop")[1]))
-                self.assertEqual("./ro page" in everything or "age-check" in everything, page)
-
-    def test_a_parent_has_to_agree_first_and_that_is_said_once(self):
-        words = "a parent has to agree to Discord's terms first: https://discord.com/terms"
-        for age, told in (("13-15", True), ("16-17", True), ("18+", False)):
-            store.save_person({"age": age})
-            slug = "for-" + age.strip("+")
-            store.save_game(slug, {"name": slug})
-            store.forget_key("discord")
-            first = self.do(f"start --game {slug}")
-            with self.subTest(age=age):
-                self.assertEqual(words in first, told)
-                self.assertEqual("A parent should also be the first to join your server." in first, told)
-                if told:
-                    self.assertLess(first.index(words), first.index("NEXT STEP"), "before they agree to anything")
-                self.assertNotIn("a parent", self.do(f"start --game {slug}").lower())
+        said = self.do("start")
+        self.assertIn("This link lets friends in and never runs out: https://discord.gg/skyhop1\n", said)
+        self.assertIn("./ro page --game sky-hop set --discord https://discord.gg/skyhop1", said)
 
     def test_what_nobody_does_is_said_at_the_end(self):
         self.world.add_server(community=True)
@@ -209,12 +174,6 @@ class Start(Case):
         self.assertIn("make the list of pings in there empty", self.do("start", 1))
         self.edit(lambda plan: plan.update(pings=[]))
         self.assertIn("DONE", self.do("start"))
-
-    def test_too_young_for_discord(self):
-        store.save_person({"age": "under-13"})
-        self.world.add_server()
-        self.assertIn("13 or older", self.do("start", 1))
-        self.assertEqual(self.world.seen, [])
 
     def test_they_do_not_want_community(self):
         self.world.add_server()

@@ -170,7 +170,7 @@ class Putting(StartPage):
     # ------------------------------------------------------------ too big, and an older key
 
     def test_a_file_that_is_too_big_for_the_start_page(self):
-        heavy = self.file("heavy.png", self.data("a") + b"0" * 3_000_000)
+        heavy = self.file("heavy.png", self.data("a").ljust(3_000_000, b"0"))  # just not "less than 3 MB"
         large = self.file("large.png", png(3840, 2160))
         said = self.do(f"page picture thumbnail {heavy} {self.shots('b')} {large} {self.shots('c')}")
         self.assertEqual((self.on_the_page(), self.active()), (["heavy", "b", "large", "c"], ["b", "c"]))

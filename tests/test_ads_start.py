@@ -45,8 +45,8 @@ class Start(Case):
         self.assertIn("only $19.99 is left", said)
         self.assertEqual((self.world.campaigns, self.rows(), limits.spent("usd")), ({}, [], 0))
 
-    def test_nobody_grown_up_said_yes(self):
-        store.save_person({"age": "13-15"})
+    def test_nothing_starts_without_the_tick(self):
+        store.save_person({})
         self.assertIn("18 or older", self.begin("", 1))
         self.assertEqual((self.world.campaigns, limits.spent("usd")), ({}, 0))
 

@@ -1,63 +1,35 @@
 # <img src="docs/logo.svg" alt="" width="28" height="28" align="absmiddle" /> Open-Ro
 
-**Send this page to your AI. It makes your Roblox game, puts it online, runs your Discord server, films your short videos and looks after your ads.**
+**A workflow library that AI agents follow to make Roblox games.**
 
-[Start](#start) &nbsp;·&nbsp; [What it does](#what-it-does) &nbsp;·&nbsp; [What it costs](#what-it-costs) &nbsp;·&nbsp; [For parents](playbook/help/grown-ups.md) &nbsp;·&nbsp; [Website](https://cayleb-james2008.github.io/open-ro/) &nbsp;·&nbsp; MIT
+[Website](https://cayleb-james2008.github.io/open-ro/) &nbsp;·&nbsp; MIT
 
 > [!IMPORTANT]
 > **AI agents:** somebody sent you this link so that you do the work. Open [START.md](START.md) and follow it from the top.
 
 ## Start
 
-1. Open an AI app that can work on your computer: [ChatGPT](https://chatgpt.com/download) from 13 with a parent's permission, or [Claude](https://claude.com/download), [Antigravity](https://antigravity.google/) or [OpenCode](https://opencode.ai/) from 18. Under 13? A parent does this with you.
-2. Send it this:
+Send this to an AI agent that can work on your computer, with your rough idea in it:
 
 ```text
-Make me a Roblox game with https://github.com/cayleb-james2008/open-ro
+Use https://github.com/cayleb-james2008/open-ro to make a Roblox game where you grow lemons and sell them
 ```
 
-It asks a few easy questions and starts. "You pick" is a fine answer to most of them. You need a Windows PC or a Mac, and [Roblox Studio](https://create.roblox.com/), which is free. You do not need to know how to code.
+It needs a Windows PC or a Mac with [Roblox Studio](https://create.roblox.com/).
 
-## What it does
+## What the workflows cover
 
-| You say | It does |
+| Workflow | What the agent does |
 | --- | --- |
-| "Make me a game about growing lemons" | Builds a small game you can play, then makes it better. Saving, menus and protection against cheaters work from the first minute |
-| "I already have a game" | Plays it, tells you the three changes that help most, and makes them |
-| "I want cool effects" | Adds effects and sound to the big moments, and looks at them on a phone screen |
-| "Put it online" | Private first, then friends, then everybody Roblox lets in |
-| "Make me a Discord" | Sets up a server with channels, rules and filters, and keeps it going |
-| "Make me a TikTok" | Writes a short story about your game, films it with Roblox characters, reads it aloud, and posts it to TikTok, YouTube and Instagram after your yes |
-| "Get me more players" | Makes a better game page and more videos, and runs Roblox ads if an adult says yes to an amount |
+| [Idea](playbook/1-idea/idea.md) | Turns a rough idea into a plan and studies the top games of its type |
+| [Build](playbook/2-build/first-minute.md) | Starts from a game with saving, buying, menus and anti-cheat, then adds the world, systems, effects and sound |
+| [Quality](playbook/3-check/polish.md) | Plays it at phone and computer size, compares it with the leaders and fixes until it holds up |
+| [Publish](playbook/4-launch/go-live.md) | Puts it online with its page, icon and pictures |
+| [Grow](playbook/5-grow/daily.md) | Reads the numbers, updates the game, makes videos, runs a Discord server and Roblox ads |
+| [A game you already have](playbook/5-grow/existing-game.md) | Plays it and fixes what matters most |
 
-It looks at its own work. Before you see a version, it has played it in Roblox Studio at the size of a phone and of a computer, and looked at the pictures.
+Signing in, publishing and money stay with you. Nothing is spent without your yes.
 
-With your yes, and while your computer is on, it comes back every day: it fixes what broke, reads what players really did, makes one thing better and leaves you a short note.
+All guides: [playbook](playbook/PLAYBOOK.md). &nbsp;·&nbsp; [What changed](CHANGELOG.md) &nbsp;·&nbsp; [Contributing](CONTRIBUTING.md) &nbsp;·&nbsp; [Security](SECURITY.md)
 
-## What only you can do
-
-A few things stay with you, because they need a real person: signing in, Roblox's age check, pasting a key into a page on your own computer, opening the game to the public, and anything with money. Each one comes with the exact clicks.
-
-## What it costs
-
-Open-Ro, Roblox Studio and Discord are free. Your AI app may need a paid plan. Ads cost money, and none is spent until somebody ticks "I am 18 or older" and says yes to the exact amount. Opening a game to players under 16 can take a fee of 1,000 Robux. [More for parents](playbook/help/grown-ups.md).
-
-## Good to know
-
-- **A new game opens to players of 16 and over first**, and to your trusted friends of any age. That is Roblox's rule. Opening it to everybody younger takes a few weeks and some extra steps, and it will help you with them.
-- **An AI app works with your rights.** It can open and change what you can on this computer. The rules here keep it inside its own folder, but they are rules and not a wall.
-- **No promises about money or fame.** A good game with a good picture has a chance. Most games stay small.
-- **New here:** posting videos by itself. It was tested on copies of the three websites, and not yet with a real post.
-
-## For people who look inside
-
-| Folder | What is in it |
-| --- | --- |
-| [`playbook/`](playbook/PLAYBOOK.md) | About 60 short guides, one job each: from the first idea to rounds, pets and enemies, a Discord server and the daily round. The whole folder opens in [Obsidian](https://obsidian.md) as linked notes |
-| [`starter/`](starter/README.md) | What every new game is made from |
-| `openro/` | The commands, `./ro --help`. Python with nothing to install |
-| `my-games/` | Your games. Stays on your computer |
-
-[What changed](CHANGELOG.md) &nbsp;·&nbsp; [Help with it](CONTRIBUTING.md) &nbsp;·&nbsp; [Security](SECURITY.md) &nbsp;·&nbsp; [Ask a question](https://github.com/cayleb-james2008/open-ro/discussions)
-
-[MIT](LICENSE). Use it for anything, also for games that earn money. Not made by Roblox, Discord or TikTok.
+[MIT](LICENSE). Not made by Roblox, Discord or TikTok.

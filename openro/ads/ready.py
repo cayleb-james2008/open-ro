@@ -18,14 +18,8 @@ def need(who: str, do: str, how: str, stops: bool = True) -> dict:
     return {"who": who, "do": do, "how": how, "stops": stops}
 
 
-def old_enough() -> None:
-    if store.person().get("age") == "under-13":
-        raise store.Stop("Ads are not for somebody under 13. More players come from friends: ./ro clicks friends")
-
-
 def look(slug: str, game: dict) -> dict:
     """Everything Roblox says about advertising this game."""
-    old_enough()
     found: dict = {"missing": _worth_it(slug), "credit": None, "account": "", "least": 0, "guess": False, "pictures": [],
                    "room": roblox.LONGEST, "universe": str(game.get("universeId") or ""), "public": None}
     _look(game, found)
@@ -74,7 +68,7 @@ def _look(game: dict, found: dict) -> None:
     if not accounts:
         missing.append(need("person", "Open the Roblox ads account. It is free.", STEPS))
     if money.left() < found["least"]:  # before everything that has to be paid: Robux never come back from ad credit
-        missing.append({**need("person", "Say how much may be spent. That takes a grown-up, also when it is paid with ad "
+        missing.append({**need("person", "Say how much may be spent. That takes your yes on the allow page, also when it is paid with ad "
                                f"credit. {money.say(money.left())} is left, and one day costs at least "
                                f"{money.say(found['least'])}.", "./ro ads plan (it prints the question to ask)"), "yes": True})
     if accounts:

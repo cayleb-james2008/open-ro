@@ -38,6 +38,15 @@ def machine() -> str:
     return f"{system}-{chip}"
 
 
+def version_of(pin: dict) -> str:
+    """The version for this computer. Now and then a project stops building for one kind, and that one stays behind."""
+    try:
+        file = pin["files"].get(machine()) or {}
+    except store.Stop:  # no version for this kind of computer at all
+        file = {}
+    return file.get("version") or pin["version"]
+
+
 def _program(name: str, version: str) -> Path:
     inside = (pins().get(name) or {}).get("program", name)
     ending = ".exe" if os.name == "nt" and not Path(inside).suffix else ""
@@ -47,8 +56,8 @@ def _program(name: str, version: str) -> Path:
 def find(name: str) -> str | None:
     """The pinned copy if it is there, else one already on this computer."""
     pin = pins().get(name)
-    if pin and _program(name, pin["version"]).is_file():
-        return str(_program(name, pin["version"]))
+    if pin and _program(name, version_of(pin)).is_file():
+        return str(_program(name, version_of(pin)))
     return None if pin and pin.get("keep") else shutil.which(name)
 
 
@@ -78,9 +87,9 @@ def install(name: str) -> str:
     data = fetch(file["url"], file["bytes"])
     if hashlib.sha256(data).hexdigest() != file["sha256"]:
         raise store.Stop(f"The {name} download does not match its known fingerprint, so it was thrown away.")
-    target = _program(name, pin["version"])
+    target = _program(name, version_of(pin))
     if pin.get("keep"):
-        unpack(data, pin["keep"], store.private_home() / "tools" / f"{name}-{pin['version']}")
+        unpack(data, pin["keep"], store.private_home() / "tools" / f"{name}-{version_of(pin)}")
         return str(target)
     with zipfile.ZipFile(io.BytesIO(data)) as box:
         inside = next((n for n in box.namelist() if Path(n).name.lower() == target.name.lower()
@@ -114,7 +123,7 @@ def unpack(data: bytes, keep: list[str], home: Path) -> None:
 
 def installed(name: str) -> bool:
     """The pinned version is here and it starts on this computer."""
-    program = _program(name, pins()[name]["version"])
+    program = _program(name, version_of(pins()[name]))
     try:
         return program.is_file() and subprocess.run([str(program), "--version"], capture_output=True,
                                                     timeout=30).returncode == 0

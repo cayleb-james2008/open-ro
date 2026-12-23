@@ -68,7 +68,7 @@ class Case(unittest.TestCase):
         self.patch(mock.patch.object(store, "now", lambda: self.world.now().astimezone().isoformat(timespec="seconds")))
         self.patch(mock.patch.object(store, "today", lambda: self.today().isoformat()))
         self.patch(mock.patch.object(limits, "dt", days_of(self.world)))
-        store.save_person({"age": "18+", "adult": True})
+        store.save_person({"adult": True})
         store.save_game(SLUG, {"name": "Lemon Island", "slug": SLUG, "universeId": 777, "placeId": 778})
         if self.ALLOWED:
             self.allow(self.ALLOWED)

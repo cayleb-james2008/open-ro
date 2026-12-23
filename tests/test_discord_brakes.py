@@ -196,7 +196,6 @@ class Brakes(AtTheGate):
     def test_9_every_command_that_changes_something_waits_for_the_lock(self):
         self.do("setup")
         self.world.seen.clear()
-        store.save_person({"age": "18+"})  # for somebody younger, start says something else first
         text = self.file("a.txt", "Hello")
         with mock.patch.object(ledger, "WAIT", 0.05), ledger.only_one("sky-hop"):
             for line in ("start", "setup", "setup --preview", "run", f"post --channel news --text-file {text}",

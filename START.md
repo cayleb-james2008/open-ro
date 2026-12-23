@@ -1,6 +1,16 @@
 # Start here
 
-This page is for the AI agent that was sent this link. Somebody wants a Roblox game. They have probably never written code. You do the work, they decide what they like.
+This page is for the AI agent that was sent this link with a rough game idea. Take the idea and build a Roblox game from it, as good as the best ones of its kind.
+
+**Do not interview them.** Decide the theme, the games to measure against and the characters yourself (made-up ones, unless they asked for others), write it in the game's `notes.md` and start. Ask only when a step cannot go on without them: a sign-in, a click in Studio, money, publishing. Ask at that moment, one thing at a time.
+
+| They want | Route |
+| --- | --- |
+| A game from an idea | All the steps below |
+| Work on a game that is on Roblox | Steps 1 to 3, then `./ro new --link "LINK"` and [your existing game](playbook/5-grow/existing-game.md) |
+| Work on a game in a folder on this computer | Steps 1 to 3, then `./ro new --folder "PATH"` (a copy; theirs stays as it is) and [your existing game](playbook/5-grow/existing-game.md) |
+| A Discord server | Bring the game in as above, then [Discord](playbook/4-launch/discord.md) |
+| Ads or more players | Bring the game in as above, then [Roblox ads](playbook/4-launch/roblox-ads.md). Read its part about money before you promise anything |
 
 ## 1. Check that you can do this from where you are
 
@@ -8,13 +18,7 @@ You need to run commands and change files on the person's own Windows PC or Mac.
 
 If you are a web chat, a phone app or a cloud workspace, say so and stop here. Do not pretend. Tell them:
 
-> I can plan your game here, but to build it I have to be on your computer. Get one of these apps, open it, and send it the same message.
-
-| They are | App |
-| --- | --- |
-| Under 13 | A parent uses one of these apps together with them |
-| 13 to 17 | The ChatGPT app for computers, with a parent's permission |
-| 18 or older | The Claude or ChatGPT app for computers, Antigravity, OpenCode, or any other app that can work in a folder |
+> To build your game I have to be on your computer. Get the ChatGPT or Claude app for computers, Antigravity, OpenCode or another app that can work in a folder, and send it the same message.
 
 ## 2. Get the folder
 
@@ -40,49 +44,35 @@ On Windows run it in PowerShell. It fetches the free tools, checks for Roblox St
 
 If Roblox Studio is missing, only the person can install it. Give them the steps from `./ro clicks studio`, then go on. You can plan and write the game while it downloads.
 
-## 4. Ask once
-
-Send one friendly message with these questions and no others. Leave out what they already told you.
-
-> 1. What should your game be about? One sentence is enough, and "you pick" is a fine answer.
-> 2. Is there a game you love that it should feel like?
-> 3. How old are you: under 13, 13 to 15, 16 or 17, or 18 or older? I only need this to know what you may use by yourself.
-> 4. Do you already have a game on Roblox? If you do, send me its link.
-> 5. If there are characters: made-up ones, or famous ones? Famous ones can get a game taken down by whoever owns them.
-
-Save the answers so nobody has to ask again:
-
-```sh
-./ro me --age 13-15 --characters own
-```
-
-The answer tells you what they may use. Too young for the app you run in (ChatGPT wants 13 and a parent's permission, Claude and Antigravity want 18)? Say so kindly and stop until a parent sits with them, or name an app they may use.
-
-They already have a game: go to [your existing game](playbook/5-grow/existing-game.md).
-
-They said "you pick": choose something small that is fun within ten seconds, tell them your pick in one sentence, and start.
-
-## 5. Build the first minute
+## 4. Take the idea and start
 
 ```sh
 ./ro new "Lemon Island" --idea "their own words, unchanged"
 ```
 
-Then follow [from idea to game](playbook/1-idea/idea.md) and [the first minute](playbook/2-build/first-minute.md). Do not come back with more questions. Make sensible choices and write them in the game's `notes.md`.
+No idea, or "you pick"? Choose something small that is fun within ten seconds. Then follow [from idea to game](playbook/1-idea/idea.md) and tell them your pick in one sentence, without waiting for an answer.
 
-See it the way a player does:
+## 5. Study the top games
+
+Find three of the best games of the same type and write down what they do in their first minute, what brings players back and how they look: [study the leaders](playbook/1-idea/study.md). They are the bar.
+
+## 6. Build the first minute
+
+Follow [the first minute](playbook/2-build/first-minute.md). See it the way a player does:
 
 ```sh
 ./ro play
 ```
 
-It plays the game on a phone screen and on a computer screen and brings back pictures, script errors and screen problems. Open every picture. Fix what is wrong and play again until you would show it to a friend.
+It plays the game on a phone screen and on a computer screen and brings back pictures, script errors and screen problems. Open every picture. Fix what is wrong and play again.
 
-Then keep going. A game that runs is a first draft. Follow [make it as good as the best](playbook/3-check/polish.md): compare with three top games of the same type, fix, compare again, until every line passes. Show the person early (step 6) so their taste steers you, but do not call it finished before the table passes.
+## 7. Make it as good as the best
 
-## 6. Show them
+A game that runs is a first draft. Follow [the quality loop](playbook/3-check/polish.md): compare with the three top games, change one thing, compare again, until every line passes.
 
-Show the best picture and say, in this order:
+## 8. Show them
+
+Show them early and often, without stopping work to wait. Show the best picture and say, in this order:
 
 1. what they can do in the game now
 2. what does not work yet
@@ -90,16 +80,16 @@ Show the best picture and say, in this order:
 
 They can try it themselves: in Roblox Studio, press **Play** at the top.
 
-## 7. Put it online
+## 9. Put it online
 
 Do this when they like it and [the score table](playbook/3-check/polish.md#score-it-against-the-best) passes. Each step is short, and the guide tells you what to say.
 
 1. [Go live](playbook/4-launch/go-live.md): private first, then friends, then everyone.
 2. [The game's page](playbook/4-launch/store-page.md): name, icon and pictures.
-3. [Discord](playbook/4-launch/discord.md), if they are old enough and want it.
-4. [Ads](playbook/4-launch/roblox-ads.md) come last, once players stay. Nothing is ever spent without a yes from an adult.
+3. [Discord](playbook/4-launch/discord.md), if they want it.
+4. [Ads](playbook/4-launch/roblox-ads.md) come last, once players stay. Nothing is ever spent without their yes.
 
-## 8. Come back by yourself
+## 10. Come back by yourself
 
 After the first time they play it, ask:
 

@@ -191,7 +191,8 @@ class EveryTime(Versions):
         self.assertEqual(self.world.writes("assets")[0]["kinds"]["fileContent"], "application/xml")
         self.assertIn("not a Roblox place", self.do(f"publish --file {self.file('notes.txt', 'hello')}", 1))
         self.assertIn("Build the game first", self.do("publish --file nothing.rbxl", 1))
-        self.assertIn("There is no file at ~somebody", self.do("publish --file ~somebody/game.rbxl", 1))
+        theirs = Path(os.path.expanduser("~somebody/game.rbxl"))  # Windows guesses a folder, the others leave it
+        self.assertIn(f"There is no file at {theirs}", self.do("publish --file ~somebody/game.rbxl", 1))
 
     def test_a_copy_that_is_open_in_another_program_is_no_reason_to_crash(self):
         move = os.replace

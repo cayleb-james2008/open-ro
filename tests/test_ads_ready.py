@@ -78,13 +78,13 @@ class Ready(Case):
         self.assertIn("how: https://www.roblox.com/support", said)
         self.assertNotIn("roblox-credit", said)
 
-    def test_a_grown_up_says_yes_before_anything_is_bought(self):
+    def test_the_person_says_yes_before_anything_is_bought(self):
         """Robux that became ad credit never come back. So the plan and the yes are first, and only then the credit."""
         self.world.credit = 0
         self.allow(0)
         said = self.missing()
         self.assertLess(said.index("Say how much may be spent"), said.index("Buy ad credit"))
-        self.assertIn("a grown-up, also when it is paid with ad credit", said)
+        self.assertIn("your yes on the allow page, also when it is paid with ad credit", said)
         self.assertIn("NEXT: the first one under MISSING", said)
 
     def test_somebody_elses_game(self):
@@ -127,13 +127,7 @@ class Ready(Case):
 
     def test_no_money_allowed(self):
         self.allow(0)
-        self.assertIn("Say how much may be spent. That takes a grown-up, also when it is paid with ad credit. $0.00 is left", self.missing())
-
-    def test_not_for_somebody_under_13(self):
-        store.save_person({"age": "under-13", "adult": True})
-        for line in ("ready", "plan", "start"):
-            self.assertIn("not for somebody under 13", self.do(line, 1))
-        self.assertEqual(self.world.asked, [])
+        self.assertIn("Say how much may be spent. That takes your yes on the allow page, also when it is paid with ad credit. $0.00 is left", self.missing())
 
     def test_a_key_without_a_permission(self):
         self.world.scopes["ad.billing"] = []

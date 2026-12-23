@@ -190,25 +190,6 @@ class Posting(unittest.TestCase):
         self.assertIn("finish this one in the browser window yourself", said)
         self.assertEqual(self.told(), {})
 
-    def test_from_13_to_15_only_youtube_is_filled_in(self):
-        store.save_person({"age": "13-15"})
-        code, said = self.ro("story.mp4", "--text", self.TEXT, "--yes")
-        self.assertEqual((code, set(self.told())), (0, {"youtube"}), said)
-        self.assertIn("uses YouTube only", said)
-
-    def test_another_site_is_used_when_it_is_named(self):
-        store.save_person({"age": "13-15"})
-        code, said = self.ro("story.mp4", "--text", self.TEXT, "--on", "tiktok")
-        self.assertEqual(code, 0, said)
-        self.assertIn("TikTok: ready to post", said)
-        self.assertIn("nobody they do not know", said)
-        self.assertIn('switch on "AI-generated content"', said)
-
-    def test_children_do_not_post(self):
-        store.save_person({"age": "under-13"})
-        code, said = self.ro("story.mp4", "--text", self.TEXT, "--yes")
-        self.assertEqual(code, 1)
-        self.assertIn("A parent can post", said)
 
 
 if __name__ == "__main__":

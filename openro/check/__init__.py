@@ -69,6 +69,10 @@ def problems(project_folder) -> list:
 
 # ---------------------------------------------------------------- the command
 
+def ours(game: dict, folder: Path) -> bool:
+    """Only code that was started here, with its own layout rules, is ever tidied."""
+    return not game.get("brought") and any((folder / name).is_file() for name in ("stylua.toml", ".stylua.toml"))
+
 def look(slug: str, game: dict) -> tuple:
     """(every problem, lines to say first)."""
     theirs, said, out = bool(game.get("theirs")), [], []
@@ -79,8 +83,10 @@ def look(slug: str, game: dict) -> tuple:
                              "./ro studio scripts")
     else:
         folder = build.project(slug)
-        changed, notes = tools.tidy(folder)
+        changed, notes = tools.tidy(folder) if ours(game, folder) else (0, [])
         out += notes
+        if not ours(game, folder):
+            said.append("No file of theirs was changed: this only reports.")
         if changed:
             said.append(f"Tidied {changed} file{'s' * (changed != 1)}.")
     code = [path for path in sorted(folder.rglob("*.luau")) if "build" not in path.relative_to(folder).parts]

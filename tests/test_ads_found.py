@@ -136,7 +136,7 @@ class Found(Case):
                 self.begin(SIZE)
                 shutil.rmtree(store.games_home())
                 (store.private_home() / "ads.json").unlink()
-                store.save_person({"age": "18+", "adult": True})
+                store.save_person({"adult": True})
                 self.kite()
                 self.assertNotIn("No ads of ours", self.do(verb))
                 self.assertEqual(self.on(), [])

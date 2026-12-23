@@ -1,6 +1,6 @@
 """`./ro allow`: ask the person for a spending limit, on a page only they can answer.
 
-There is no command that sets a limit directly. The agent can ask; a grown-up says yes on this computer.
+There is no command that sets a limit directly. The agent can ask; the person says yes on this computer.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def make_server(kind: str, total: float, until: dt.date, purpose: str):
         if fields.get("button") == "no":
             return "Nothing will be spent."
         if fields.get("adult") is not True:
-            raise store.Stop("Tick the box first. If you are under 18, ask a grown-up to do this with you.")
+            raise store.Stop("Tick the box first.")
         store.save_person({**store.person(), "adult": True})
         limits.allow(kind, total, until.isoformat())
         return f"Allowed: up to {amount} in total, until {until:%d %B %Y}."

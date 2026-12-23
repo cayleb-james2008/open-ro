@@ -54,13 +54,6 @@ class Show(Case):
                       "players cannot find it"):
             self.assertIn(words, said)
 
-    def test_a_server_is_only_spoken_of_when_roblox_takes_the_link(self):
-        self.change(discord={"guild": "1"})
-        for age, spoken_of in {"under-13": False, "13-15": False, "16-17": True, "18+": True}.items():
-            with self.subTest(age=age):
-                self.do(f"me --age {age}")
-                self.assertEqual("Discord" in self.do("page show"), spoken_of)
-
     def test_an_icon_that_roblox_made_by_itself_is_not_called_good(self):
         self.live["icon"] = "assets/1"
         self.assertIn("Roblox gives every new game an automatic one", self.do("page show"))

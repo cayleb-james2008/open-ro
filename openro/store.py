@@ -224,7 +224,8 @@ def pick(name: str | None) -> tuple[str, dict]:
         return slug, found[slug]
     if not found:
         raise Stop("No game can be used before that is repaired." if any(games_home().glob("*/game.json")) else
-                   "There is no game yet. Run: ./ro start")
+                   "There is no game yet. Run: ./ro start. A new one: ./ro new \"Name\" "
+                   "--idea \"their words\". They have one already: ./ro new --link LINK, or ./ro new --folder PATH")
     listed = ", ".join(one if slugify(str(data.get("name") or one)) == one else f"{one} ({data['name']})"
                        for one, data in found.items())
     if name:

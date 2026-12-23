@@ -29,8 +29,8 @@ class Money(Case):
         self.refused()
         store.save_person({"adult": True})
         self.refused()
-        store.save_person({"age": "13-15"})
         limits.allow("usd", 35)
+        store.save_person({})  # the tick is gone, so the limit alone pays for nothing
         self.assertIn("18 or older", self.refused())
 
     def test_the_total_holds(self):

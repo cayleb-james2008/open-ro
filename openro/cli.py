@@ -15,7 +15,7 @@ from . import VERSION, store
 COMMANDS = {
     # setting up
     "start": ("openro.start", "check this computer, fetch the free tools, and say what to do next"),
-    "me": ("openro.me", "what the person told you: age group, limits, how they like things"),
+    "me": ("openro.me", "what the person told you: limits, how they like things"),
     "connect": ("openro.connect", "connect Roblox, Discord or an ads account without a key ever touching the chat"),
     "clicks": ("openro.clicks", "exact clicks for the few things only a person can do"),
     "update": ("openro.update", "fetch the newest Open-Ro; games are never touched"),
@@ -77,7 +77,9 @@ def _refused(problem: OSError) -> str:
 def _finish() -> None:
     try:
         sys.stdout.flush()
-    except BrokenPipeError:  # whoever reads this has seen enough, as `head` does
+    except OSError as problem:  # whoever reads this has seen enough, as `head` does. Windows says "invalid" for that
+        if not (isinstance(problem, BrokenPipeError) or problem.errno == errno.EINVAL):
+            raise
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 

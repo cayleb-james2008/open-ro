@@ -119,25 +119,14 @@ def one(name: str, job: dict, args, slug: str, at: str) -> bool:
 
 
 def where(asked: list[str] | None) -> list[str]:
-    """The sites to use. From 13 to 15 only YouTube, unless another one was asked for by name."""
-    young = store.person().get("age") == "13-15"
-    if asked:
-        if young and "tiktok" in asked:
-            print("TELL THE PERSON: TikTok shows videos from people of 13 to 15 to nobody they do not know.")
-        return asked
-    if not young:
-        return list(SITES)
-    print("From 13 to 15 this uses YouTube only: TikTok shows their videos to nobody new, and Instagram keeps the account "
-          "private until a parent changes that. Another site only if they ask for it: --on NAME")
-    return ["youtube"]
+    """The sites to use: all of them, unless some were named."""
+    return asked or list(SITES)
 
 
 def run(args) -> int:
     if args.yes:  # the person's yes cannot be given while nobody is there
         rounds.refuse_in_round("posting")
     slug, _ = store.pick(args.game)
-    if store.person().get("age") == "under-13" and (args.video or args.sign_in):
-        raise store.Stop("These sites are for people of 13 and older. A parent can post the video from their own account: give them the file.")
     if args.sign_in:
         return sign_in(where(args.on))
     if not args.video:

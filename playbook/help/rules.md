@@ -31,7 +31,7 @@ A copy of a game that Roblox has banned can cost the whole account (reported).
 | Real brands, cars, logos | The same | Often nothing until the company complains. Reported | Make one up |
 | "Roblox" in the name | [Not allowed](https://en.help.roblox.com/hc/en-us/articles/115001708126-Roblox-Name-and-Logo-Community-Usage-Guidelines) | Old games went down for it in December 2026. Reported | Leave it out |
 | Luck for Robux | [Show every chance before paying](https://create.roblox.com/docs/production/monetization/paid-random-items), off in some countries | We found no game removed only for this. It still hurts: many players are children | [Show the chances](../2-build/selling.md) |
-| A server invite | [Only in the link field, from 16](https://create.roblox.com/docs/production/promotion/social-media-links) | None of the 300 links away from Roblox in its text. Seen | Under 16: [a group with a grown-up in it](../4-launch/discord.md) |
+| A server invite | [Only in the link field, from 16](https://create.roblox.com/docs/production/promotion/social-media-links) | None of the 300 links away from Roblox in its text. Seen | [Set it up](../4-launch/discord.md) |
 | Copying a small maker | [Not allowed](https://about.roblox.com/community-standards#repetitive-and-misleading-content) | Often stays up (reported). It hurts somebody like you | Do not |
 
 ## A license for a famous character
@@ -43,7 +43,6 @@ Anybody can look at [Roblox's catalog](https://create.roblox.com/explore/license
 - TikTok counts your own game as [advertising](https://www.tiktok.com/community-guidelines/en/accounts-features). Turn on "Disclose commercial content" and "Your brand", or the video may not be recommended. TikTok says the label costs no views (written).
 - AI pictures and voices that look or sound real need a label on [TikTok](https://www.tiktok.com/community-guidelines/en/integrity-authenticity), [YouTube](https://support.google.com/youtube/answer/14328491) and Instagram. Clips from the game need none.
 - Use only songs the app offers for advertising.
-- TikTok [does not recommend](https://www.tiktok.com/transparency/en/protecting-teens/) videos by anybody under 16. Instagram keeps their account private until a parent changes it.
 
 We found no video removed just for showing a Roblox game.
 
@@ -52,4 +51,4 @@ We found no video removed just for showing a Roblox game.
 1. Read the message together. Is it a picture, the game or the account?
 2. Do not upload it again or make a second account. Repeating costs accounts.
 3. Fix what the message names, then [appeal](https://www.roblox.com/report-appeals) once, short and polite. In the EU in 2025 one in three appeals about content helped, one in nine about accounts.
-4. A wrong copyright claim needs a [counter notice](https://create.roblox.com/docs/production/publishing/ip-guidelines). By the rule the game is back within 14 business days, but some waited longer. The other side gets your name and address, so a parent decides. Under 13 a parent must send it.
+4. A wrong copyright claim needs a [counter notice](https://create.roblox.com/docs/production/publishing/ip-guidelines). By the rule the game is back within 14 business days, but some waited longer. The other side gets your name and address, so the person decides.

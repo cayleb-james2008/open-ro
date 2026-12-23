@@ -53,7 +53,7 @@ Pick something you can finish, with systems the guides explain. Mix one from eac
 ## Names and characters
 
 - A good name says what you do: "Grow a Lemon Island", not "Citrus Legends X". Search Roblox for it first. Roblox shows a game less when its name and pictures look like another one. The word Roblox may not be in it.
-- Made-up characters are the safe choice. If they chose famous ones, say it once: some such games stay up for years, others are gone overnight with every save in them, and only the company behind the character decides which. For a few dozen names there is an [official license](../help/rules.md#a-license-for-a-famous-character). Then do what they decided.
+- Make up your own characters. If they asked for famous ones, say it once: some such games stay up for years, others are gone overnight with every save in them, and only the company behind the character decides which. For a few dozen names there is an [official license](../help/rules.md#a-license-for-a-famous-character). Then do what they decided.
 - Never copy another game's name, map, pictures or code. The same idea, built by you, is fine.
 
 ## What Roblox does not allow
@@ -70,4 +70,4 @@ Offer the closest idea that is fine instead of only saying no.
 
 The full rules: [Roblox Community Standards](https://about.roblox.com/community-standards). How they are kept in real life: [what is really allowed](../help/rules.md).
 
-**Next:** [find three top games](study.md) of this type, then [what the player does](core-loop.md) and [the first minute](../2-build/first-minute.md). When it runs, it is only a first draft: [make it as good as the best](../3-check/polish.md).
+**Next:** [find three top games](study.md) of this type, then [what the player does](core-loop.md) and [the first minute](../2-build/first-minute.md). When it runs, it is only a first draft: [make it as good as the best](../3-check/polish.md), then [go live](../4-launch/go-live.md).

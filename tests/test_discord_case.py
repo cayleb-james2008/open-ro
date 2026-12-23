@@ -88,7 +88,6 @@ class Case(unittest.TestCase):
             change.start()
             self.addCleanup(change.stop)
         store.save_key("discord", KEY)
-        store.save_person({"age": "16-17"})
         store.save_game("sky-hop", dict(self.GAME))
         self.home = store.game_dir("sky-hop") / "discord"
 

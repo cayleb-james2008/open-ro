@@ -67,6 +67,15 @@ class Fetching(unittest.TestCase):
             with mock.patch.object(toolbox, "fetch", lambda *_: right):
                 self.assertTrue(toolbox.install("voice").startswith(str(Path(temp) / "tools" / "voice-1")))
 
+    def test_each_computer_gets_the_version_its_download_is(self):
+        for name, pin in toolbox.pins().items():
+            for kind, file in pin["files"].items():
+                with self.subTest(name, kind=kind), mock.patch.object(toolbox, "machine", lambda: kind):
+                    version = toolbox.version_of(pin)
+                    self.assertEqual(version, file.get("version", pin["version"]))
+                    if name in ("rojo", "lune", "stylua", "selene"):  # their addresses say which version they are
+                        self.assertIn(f"/{version}/" if name == "selene" else f"/v{version}/", file["url"])
+
 
 if __name__ == "__main__":
     unittest.main()

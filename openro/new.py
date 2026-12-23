@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
-from . import build, existing, store
+from . import bring, build, existing, store
 
 STARTER = store.ROOT / "starter"
 TEXT = {".luau", ".json", ".md", ".toml", ".txt"}
@@ -34,6 +35,7 @@ def add_args(parser) -> None:
     parser.add_argument("name", nargs="?", help="the game's name")
     parser.add_argument("--idea", default="", help="what the person asked for, in their own words")
     parser.add_argument("--link", help="they already have a game on Roblox: the address of its page")
+    parser.add_argument("--folder", help="they already have a game as a folder on this computer: it is copied in")
     parser.add_argument("--game", help="give a game that is already listed its project folder")
 
 
@@ -57,7 +59,7 @@ def copy_starter(name: str, slug: str) -> None:
     fresh.rename(target)
 
 
-def start(name: str, idea: str) -> str:
+def start(name: str, idea: str, source=None) -> str:
     """Written down before anything else, so a run that is cut off can be finished. What is in the folder already stays."""
     if name.isascii() and not any(map(str.isalnum, name)):
         raise store.Stop("Give the game a name with at least one letter or number in it.")
@@ -66,10 +68,13 @@ def start(name: str, idea: str) -> str:
         raise store.Stop(f"There is already a game called {name}. Pick another name, or go on with it: ./ro today {there}")
     slug = store.new_slug(name)
     folder = store.game_dir(slug)
-    store.save_game(slug, {"name": name, "slug": slug, "idea": idea, "stage": "building", "made": store.today()})
-    if (folder / "project").exists():
+    there = (folder / "project").exists()
+    brought = str(source) if source else there  # not made here, so nothing may tidy or rewrite its code
+    store.save_game(slug, {"name": name, "slug": slug, "idea": idea, "stage": "building", "made": store.today(),
+                           **({"brought": brought} if brought else {})})
+    if there:
         print(f"There were files in {folder / 'project'} already, from a game without a game.json. They were kept.\n")
-    else:
+    elif not source:
         copy_starter(name, slug)
     if not (folder / "notes.md").exists():
         store.write_text(folder / "notes.md", NOTES.format(name=name, idea=idea or "(ask them)", day=store.today()))
@@ -79,10 +84,19 @@ def start(name: str, idea: str) -> str:
 def run(args) -> int:
     if args.link:
         return existing.adopt(args.link)
+    if args.folder:
+        source = bring.source_of(args.folder)
+        slug = start(" ".join((args.name or source.name).split()), args.idea, source)
+        bring.ready(slug, source, bring.copy(source, slug))
+        return 0
     if args.game:
         slug, game = store.pick(args.game)
         if game.get("theirs"):
             raise store.Stop(f"{slug} is kept on Roblox, so it needs no project folder. See it: ./ro play {slug}")
+        brought = game.get("brought")
+        if isinstance(brought, str) and not (store.game_dir(slug) / "project").exists():  # the copy was cut off
+            bring.ready(slug, Path(brought), bring.copy(bring.source_of(brought), slug))
+            return 0
         copy_starter(game.get("name") or slug, slug)
     else:
         if not args.name:

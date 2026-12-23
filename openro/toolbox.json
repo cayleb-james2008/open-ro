@@ -130,9 +130,11 @@
         "bytes": 3065748
       },
       "macos-x86_64": {
-        "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-macos.zip",
-        "sha256": "f320eede54718c3c64239c435aedbecf26bd76fc9841cd5fd5b77622057ac37d",
-        "bytes": 3277643
+        "version": "0.26.1",
+        "why": "Selene's Mac downloads after 0.26.1 only run on Apple chips",
+        "url": "https://github.com/Kampfkarren/selene/releases/download/0.26.1/selene-0.26.1-macos.zip",
+        "sha256": "f117b004df788932a7ee0aa02ff3e9af97c8609897a4fcdb910b7c8c6db82781",
+        "bytes": 3877331
       },
       "macos-aarch64": {
         "url": "https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-macos.zip",

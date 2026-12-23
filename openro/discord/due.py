@@ -21,8 +21,8 @@ def todo(slug: str, game: dict) -> list:
 
 def _todo(slug: str, game: dict) -> list:
     link = game.get("discord") or {}
-    if store.person().get("age") == "under-13" or ledger.paused(slug):
-        return []  # too young for Discord, or the person stopped it: then nobody is reminded of it
+    if ledger.paused(slug):
+        return []  # the person stopped it: then nobody is reminded of it
     no_key = not store.has_key("discord") or api.key_refused()
     if not link.get("guild"):
         # An empty server looks sad, so it waits until the game is open to people, unless they began with it already.

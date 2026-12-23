@@ -13,10 +13,10 @@
     "title": "Let me work in Roblox Studio",
     "why": "One switch in Studio lets me build, play and take pictures of your game. You only do this once.",
     "do": [
-      "In Roblox Studio, open **Baseplate** from the start page.",
+      "In Roblox Studio, open your game. No game yet? Open **Baseplate**, the empty one on the start page.",
       "Press **Assistant** at the top.",
       "In the Assistant window press the three dots **…**, then **Manage MCP Servers**.",
-      "Turn on **Enable Studio as MCP server**.",
+      "Turn on **Enable Studio as MCP server**. MCP is just the name of the plug that lets me work in Studio.",
       "Leave Studio open and tell me when it is on."
     ]
   },
@@ -25,8 +25,7 @@
     "why": "Roblox asks every creator for this before friends can join a game or it can go public. It is a face scan or an ID, done on Roblox's own site. I never see it.",
     "do": [
       "Open [your Roblox settings](https://www.roblox.com/my/account#!/info), then **Account info**. Under **Age Group** press **Continue with selfie**, or **Continue with ID** if you are 13 or older.",
-      "Follow the steps there. It takes a minute or two.",
-      "Under 13? Ask a parent to do this with you."
+      "Follow the steps there. It takes a minute or two."
     ]
   },
   "friends": {
@@ -66,7 +65,7 @@
     "why": "With this I can plan a small ad for your game, look at it every day and stop it when it does not work. Connecting is free, and nothing is bought here. An ad can only use up ad credit that you bought for it yourself.",
     "box": "Paste the key here",
     "do": [
-      "Roblox wants you to be 13 or older and to have a confirmed email address. [Your Roblox settings](https://www.roblox.com/my/account#!/info) show it under **Account Info**.",
+      "Roblox wants a confirmed email address. [Your Roblox settings](https://www.roblox.com/my/account#!/info) show it under **Account Info**.",
       "Open [Roblox's page for ads](https://create.roblox.com/advertise) and press **Start creating**, then **Create campaign**. Choose your time zone, read the terms and press **Save**. You can stop there, I make the ad later.",
       "Open [this page for a new key](https://create.roblox.com/dashboard/credentials?prefill=1&scope=ad.campaign%3A%3Aread%2Cwrite&scope=ad.billing%3A%3Aread&scope=universe.analytics%3A%3Aread) and give the key a name, for example Open-Ro ads. What it may do is filled in already. When it asks for a game, choose yours and press **Done**.",
       "Press **Save & Generate key** and copy the key. Paste it into the box on the page I opened for you, never into the chat."
@@ -76,7 +75,7 @@
     "title": "Buy ad credit",
     "why": "Ads are paid with ad credit that you buy with Robux. It is not a payment that goes on: when the credit is used up, the ads stop by themselves.",
     "do": [
-      "First a grown-up has to say yes to the plan, on the page I open for them. Nobody should buy anything before that.",
+      "First say yes to the plan on the page I open. Buy nothing before that.",
       "Open [Roblox's page for ads](https://create.roblox.com/advertise). Press **Billing & payments**, **Payment settings**, **Add Payment Method** and then **Robux Ad Credit**.",
       "Type the amount from the plan. Roblox shows how many Robux that costs. This can never be undone, and the credit only pays for ads, so stop here if it is more than you are happy to lose.",
       "Press **Buy**. Please do not save a card there, it is not needed.",
@@ -98,9 +97,9 @@
     "title": "A TikTok profile for the game",
     "why": "Every video comes from a profile. With one for the game, your own private one stays out of it.",
     "do": [
-      "TikTok wants you to be 13 or older. Younger than that? A parent can post the videos from their own profile. If you are under 16, TikTok does not suggest your videos to people you do not know, so YouTube is the better place for them.",
+      "",
       "Get the TikTok app and make a profile with the name of the game. Leave your real name, your school and photos of yourself out of it.",
-      "If you are under 18, a new profile starts as private, and then only people you let in can see the videos. Ask a parent if it may be public. Then tap **Profile**, the **Menu** with the three lines, **Settings and privacy**, **Privacy**, and turn **Private account** off.",
+      "A private profile shows the videos only to people you let in. To make it public, tap **Profile**, the **Menu** with the three lines, **Settings and privacy**, **Privacy**, and turn **Private account** off.",
       "Tell me when it is done. I open a window then, and you sign in there once."
     ]
   },

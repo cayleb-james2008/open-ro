@@ -8,7 +8,6 @@ A video costs nothing and shows what a picture cannot.
 ## Before the first one
 
 - You make each video and prepare the post. **It only goes out after the person's yes.**
-- **Under 13:** a parent posts. **13 to 15:** YouTube Shorts. TikTok does not recommend their videos to strangers, and Instagram keeps their account private until a parent changes it. **16 or older:** all three.
 - Nothing private in the picture: no face, no real name, no school, no names of other players, no chat.
 - Only what is in the game, and only numbers the game really showed.
 
@@ -60,7 +59,7 @@ Open the picture it makes, with a frame of every second. Can you read every word
 ./ro post hill.mp4 --text "I planted it on a hill. Lemon Hill on Roblox #roblox #lemonhill"
 ```
 
-It fills in everything on TikTok, YouTube and Instagram, and takes a picture of each. Show them. After a yes, the same command with `--yes`. The first time, `./ro post --sign-in` opens a window where the person signs in. From 13 to 15 it uses YouTube only, unless you name another site with `--on`. Made for children: `--kids`.
+It fills in everything on TikTok, YouTube and Instagram, and takes a picture of each. Show them. After a yes, the same command with `--yes`. The first time, `./ro post --sign-in` opens a window where the person signs in. Name sites with `--on` to post to only those. Made for children: `--kids`.
 
 - The text: one sentence and the exact name of the game, because people search for it on Roblox. Two or three hashtags.
 - One link for each video shows later which one brought players: `./ro clicks share-links`. It goes in their profile. TikTok gives small accounts no place for it. Then use a [gift code](../2-build/systems/tasks.md) for each video, counted with `core.log("code", session, "HILL")`.

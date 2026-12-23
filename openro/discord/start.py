@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .. import clicks, store
-from ..me import AGES
 from . import api, ledger, plan
 from .build import Build, carry_out, is_new, show
 from .digest import MAY_I
@@ -21,20 +20,10 @@ def _again(slug: str) -> str:
 
 def run(args) -> int:
     slug, game = store.pick(args.game)
-    name, age = game.get("name") or slug, store.person().get("age")
-    if age == "under-13":
-        raise store.Stop("NOT YET: Discord is only for people who are 13 or older. TELL THE PERSON that it has to "
-                         "wait, and that friends can play the game by invitation instead: ./ro clicks friends")
-    if age not in AGES:
-        print("NEXT STEP: Discord is only for people who are 13 or older. ASK THE PERSON: are you under 13, 13 to 15, "
-              "16 or 17, or 18 or older?\nSAVE IT: ./ro me --age under-13 (or 13-15, or 16-17, or 18+)\n"
-              f"THEN: {ro(slug, 'start')}")
-        return 0
+    name = game.get("name") or slug
     if ledger.says_paused(slug):
         return 0
     words = plan.load(slug, game)
-    if age != "18+":
-        _a_parent_first(slug)
     if not store.has_key("discord") or api.key_refused():
         old = store.has_key("discord")
         print(f"NEXT STEP: {'the saved key no longer works' if old else 'Discord is not connected yet'}.\n"
@@ -45,16 +34,6 @@ def run(args) -> int:
     with ledger.only_one(slug):
         server = _server(slug, game, args.server)
         return _finish(server, words) if server else 0
-
-
-def _a_parent_first(slug: str) -> None:
-    """Said once for every game, before the person agrees to anything on Discord."""
-    with ledger.only_one(slug):
-        state = ledger.state_of(slug)
-        if not state.get("parent"):
-            print("TELL THE PERSON: you are under 18, so a parent has to agree to Discord's terms first: "
-                  "https://discord.com/terms. A parent should also be the first to join your server.")
-            store.write_json(ledger.home(slug) / "state.json", {**state, "parent": True})
 
 
 def _server(slug: str, game: dict, wanted: str | None) -> Server | None:
@@ -176,10 +155,7 @@ def _finish(server: Server, words: dict) -> int:
 
 
 def _way_in(slug: str, invite: str) -> str:
-    """How players find the server. Roblox takes such a link only from somebody who is 16 or older."""
-    if store.person().get("age") == "13-15":
-        return "TELL THE PERSON: give it to your friends yourself.\nNOT ON ROBLOX: Roblox takes no such link from " \
-               "somebody under 16, so the game and its page do not mention a server."
+    """How players find the server."""
     return f"ONCE THE GAME IS ON ROBLOX: ./ro page --game {slug} set --discord {invite}\nThat is the only place on " \
            "Roblox for it, never the name, the description or a picture. Roblox takes it once the person did the age " \
            "check (./ro clicks age-check), and shows it only to players who are 16 or older and did it too."

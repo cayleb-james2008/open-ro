@@ -51,11 +51,6 @@ class Todo(Case):
         state.save(SLUG, {}, adsAsked=str(dt.date.today() - dt.timedelta(days=31)))
         self.assertEqual(len(self.todo()), 1)
 
-    def test_not_for_children(self):
-        self.row()
-        store.save_person({"age": "under-13"})
-        self.assertEqual(self.todo(), [])
-
     def test_right_after_the_start_there_is_nothing_to_do(self):
         self.begin("--budget 10 --days 2")
         self.assertEqual(self.todo(), [])

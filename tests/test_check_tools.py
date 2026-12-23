@@ -45,7 +45,7 @@ class Command(Case):
         store.save_game("hat-hill", {"name": "Hat Hill", **(about or {})})
         project = store.game_dir("hat-hill") / "project"
         if not project.is_dir():
-            self.game({"tests/run.luau": RUN.format(body='print("All 1 test files passed.")', code=0), **(files or {})},
+            self.game({"stylua.toml": "", "tests/run.luau": RUN.format(body='print("All 1 test files passed.")', code=0), **(files or {})},
                       **parts).rename(project)
         said = io.StringIO()
         with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):

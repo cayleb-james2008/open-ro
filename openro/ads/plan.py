@@ -54,7 +54,6 @@ def agreed(slug: str, game: dict, budget: int | None, days: int | None) -> dict:
 def row(slug: str, game: dict, budget: int | None, days: int | None) -> tuple[dict, str]:
     """(the campaign, what the person should hear) for flow.start. It has the amount and the days that the person saw last,
     never what is allowed or what Roblox suggests by now. Everything is there, and Roblox says it would take it."""
-    ready.old_enough()
     seen = agreed(slug, game, budget, days)
     found = ready.look(slug, game)
     if abs(book.age(seen["shown"])) > WEEK:  # Roblox has answered, so this is by its clock
@@ -210,7 +209,7 @@ def question(purpose: str, plan: dict) -> str:
     until = dt.date.today() + dt.timedelta(days=min(plan["days"] + 7, 90))
     amount = limits.spent("usd") + (lost + plan["total"]) / 100
     ask = state.command("allow", "--usd", f"{amount:.2f}", "--until", until, "--for", purpose)
-    return (f"\nFIRST A YES\nNothing should be bought or started before a grown-up allows it on their own page. "
+    return (f"\nFIRST A YES\nNothing should be bought or started before the person allows it on their own page. "
             f"{money.say(max(0, money.left() - lost))} is left now. Tell them the plan in one or two sentences, and that it is a test: all of "
             f"the money can be gone without it helping. If they still like it:\n{ask}")
 

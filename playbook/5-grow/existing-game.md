@@ -1,11 +1,20 @@
 # Somebody already has a game
 
-**Open this when** the person has a game on Roblox and wants it to be better.
+**Open this when** the person already has a game, on Roblox or in a folder, and wants it to be better.
 **Done when** you played it, they know the three changes that help most, and the first one is in the game.
 
 It is their game. Keep its style, its names and its rules. You are here to make it better, not different.
 
 ## 1. Look at it
+
+Is their game a folder of code on this computer, not a link?
+
+```sh
+./ro new --folder "Documents/their-game"
+./ro check
+```
+
+That copies it here. Their folder is never changed, and `check` only reports: it does not tidy or rewrite their files. Work in the copy and tell them so. Ask before anything goes back into their folder. The rest of this page is the same, apart from the link.
 
 One switch first, because tests in Studio can write into real saves. Ask the person to open the game in Studio, press **File**, **Experience Settings**, **Security** and switch off **Enable Studio Access to API Services** until you are done. Most games then start you like a new player, which is what you want to see. Studio gives the owner's login every pass, so you would play a richer game than a newcomer. Test on a copy with the passes off.
 

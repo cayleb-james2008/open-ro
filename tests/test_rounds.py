@@ -195,7 +195,8 @@ class Round(Case):
         self.agent("print('hi')")
         with mock.patch.object(schedule.sys, "platform", "darwin"), mock.patch.object(schedule, "turn_on") as on, \
                 mock.patch.object(schedule.Path, "home", lambda: self.home), \
-                mock.patch.object(store, "ROOT", self.home / "Downloads" / "open-ro"):
+                mock.patch.object(store, "ROOT", self.home / "Downloads" / "open-ro"), \
+                mock.patch.object(schedule, "found_agents", lambda: ["claude"]):  # Windows cannot look as a Mac
             said = self.ro("schedule", "--with", "claude")
         on.assert_not_called()
         self.assertEqual(self.code, 1)
@@ -203,8 +204,11 @@ class Round(Case):
         self.assertIn("home folder", said)
 
     def test_a_scheduler_that_says_no_leaves_nothing_behind(self):
+        asked = []
+
         def call(*words, may_fail=False):
-            if not may_fail and "enable" in words:
+            asked.append(words)
+            if not may_fail and ("enable" in words or "/Create" in words):  # the last step on Linux and on Windows
                 raise store.Stop("no")
         with mock.patch.object(schedule, "_call", call), mock.patch.object(schedule.sys, "platform", "linux"), \
                 mock.patch.object(schedule.shutil, "which", lambda name: name), \
@@ -212,6 +216,7 @@ class Round(Case):
             with self.assertRaises(store.Stop):
                 schedule.turn_on("17:00")
         self.assertEqual(list((self.home / "config").rglob("open-ro-daily*")), [])
+        self.assertTrue([words for words in asked if "/Delete" in words or "disable" in words], asked)
 
     def test_what_was_said_while_the_scheduler_was_set_up_stays(self):
         self.agent("print('hi')")

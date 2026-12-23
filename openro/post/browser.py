@@ -197,6 +197,7 @@ class Tab:
 
     def picture(self, out: Path) -> Path:
         out.parent.mkdir(parents=True, exist_ok=True)
+        self.wire.ask("Page.bringToFront")  # Chrome may never draw a tab that another one covers
         out.write_bytes(base64.b64decode(self.wire.ask("Page.captureScreenshot", format="png")["data"]))
         return out
 

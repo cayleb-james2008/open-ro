@@ -12,8 +12,6 @@ QUIET = 30  # days before somebody who was asked about ads is asked again
 
 
 def todo(slug: str, game: dict) -> list[dict]:
-    if store.person().get("age") == "under-13":
-        return []
     return [one for row in book.rows(slug, (*book.OPEN, "over")) for one in _row(row)] or _first(slug, game)
 
 
@@ -55,5 +53,5 @@ def _first(slug: str, game: dict) -> list[dict]:
     asked = game.get("adsAsked")
     if asked and asked > str(dt.date.today() - dt.timedelta(days=QUIET)):
         return []
-    return [item("person", "Say if a small ad for the game is a good idea", why + " It costs money, so it needs a yes from a "
-                 "grown-up. No is a fine answer.", "./ro ads plan", 90)]
+    return [item("person", "Say if a small ad for the game is a good idea", why + " It costs money, so it needs your "
+                 "yes. No is a fine answer.", "./ro ads plan", 90)]

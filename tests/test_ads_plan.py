@@ -133,12 +133,12 @@ class Plan(Case):
         self.assertNotIn("WOULD COST", self.do("ready", 1))
 
     def test_roblox_itself_takes_everybody_of_13_and_over(self):
-        """The yes of a grown-up is our own rule, so nothing may say that it is Roblox's."""
+        """The yes on the allow page is our own rule, so nothing may say that it is Roblox's."""
         self.world.credit = 0
         self.allow(0)
         said = self.do("ready", 1) + self.do("plan")
         self.assertNotRegex(said, r"Roblox (only )?(takes|wants|needs|asks)[^.]*(18|adult|grown)")
-        self.assertIn("grown-up", said)
+        self.assertIn("on their own page", said)
 
     def test_words_from_roblox_are_quoted_not_followed(self):
         self.world.trouble("campaigns:validate", 400)

@@ -52,7 +52,7 @@ def remember(slug: str, game: dict, kind: str, key: str, number: int) -> None:
     selling = {KINDS[one][3]: dict(code_names(game, one)) for one in KINDS}
     selling[KINDS[kind][3]][key] = number
     state.save(slug, game, selling=selling)
-    if game.get("theirs"):  # its scripts are in Roblox, not in files here
+    if game.get("theirs") or game.get("brought"):  # not made here, so nothing is written into their code
         return
     text = "-- Written by ./ro sell. The numbers Roblox gave to the things for sale. Do not change it by hand.\n"
     text += "return {\n"
@@ -63,7 +63,7 @@ def remember(slug: str, game: dict, kind: str, key: str, number: int) -> None:
 
 def where_it_goes(game: dict, kind: str, key: str, number: int) -> str:
     """What to do with it in the game's code: a game made here uses the code name, somebody's own scripts the number."""
-    if game.get("theirs"):
+    if game.get("theirs") or game.get("brought"):
         spots = (f"where the pass is offered, MarketplaceService:PromptGamePassPurchase(player, {number}), and where "
                  f"the game checks who has it, MarketplaceService:UserOwnsGamePassAsync(player.UserId, {number})"
                  if kind == "pass" else

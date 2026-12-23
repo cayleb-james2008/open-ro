@@ -215,8 +215,6 @@ class Talking(Case):
         self.assertEqual([(job["who"], job["rank"]) for job in discord.todo("new", new)], [("person", 40)])
         self.assertIn("./ro discord pause --game new", discord.todo("new", new)[0]["how"])
         self.assertEqual([job["rank"] for job in self.jobs()], [10], "this one has a server, but no key any more")
-        store.save_person({"age": "under-13"})
-        self.assertEqual(discord.todo("new", new) + self.jobs(), [])
 
     def test_todo_goes_on_where_a_first_try_stopped(self):
         store.save_game("sky-hop", dict(self.GAME))

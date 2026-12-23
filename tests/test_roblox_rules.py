@@ -61,15 +61,6 @@ class Words(Case):
         self.assertIn('The name of the file says "discord"', self.printed)
         self.assertEqual(self.world.asked, [])
 
-    def test_under_16_nobody_is_sent_to_a_link_roblox_refuses(self):
-        for age, told in (("under-13", False), ("13-15", False), ("16-17", True), ("18+", True)):
-            with self.subTest(age):
-                store.save_person({**store.person(), "age": age})
-                self.printed = ""
-                self.do("page set --name 'Lemon discord'", 1)
-                self.assertEqual("--discord LINK" in self.printed, told, self.printed)
-                self.assertEqual("Take it out." in self.printed, not told, self.printed)
-
     def test_words_that_only_look_like_a_link_are_fine(self):
         for words in ("Also play https://www.roblox.com/games/123/Lemon and roblox.com/games/5",
                       "Update 1.5. It is fun... Go!", "Join our community server. The link is on this page.",

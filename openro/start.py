@@ -57,8 +57,8 @@ def run(args) -> int:
     if failing:
         steps.append(f"Tell the person first: {failing} Then help with it: ./ro schedule")
     if missing == "studio":
-        steps.append("The person has to install Roblox Studio. Show them: ./ro clicks studio. Do not wait for it: ask "
-                     "about the game and start building meanwhile.")
+        steps.append("The person has to install Roblox Studio. Show them: ./ro clicks studio. Do not wait for it: plan "
+                     "and write the game meanwhile.")
     if missing == "wsl":
         steps.append("From here you can build and check a game, but not play it. Tell the person to open your app in Windows "
                      "itself, or its desktop version, and to send the same message there.")
@@ -66,8 +66,9 @@ def run(args) -> int:
         steps.append("Once Studio is open, one switch lets you work in it. Show them: ./ro clicks studio-link. "
                      "Then run ./ro start again.")
     if not games:
-        steps.append("Ask the questions in START.md, all in one friendly message. \"You pick\" is always a fine answer. "
-                     "Save the answers with ./ro me, then: ./ro new \"Name\" --idea \"their own words\"")
+        steps.append("No game is here yet. An idea is enough, so start now without questions: ./ro new \"Name\" --idea "
+                     "\"their own words\". They have a game on Roblox: ./ro new --link LINK. In a folder on this "
+                     "computer: ./ro new --folder PATH (a copy; theirs stays as it is). Then follow START.md.")
     else:
         steps.append("Do what is due, most important first: ./ro today")
     for number, step in enumerate(steps, 1):

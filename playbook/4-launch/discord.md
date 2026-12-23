@@ -5,7 +5,6 @@
 
 ## Is it the right moment?
 
-- They are 13 or older. In some countries Discord asks for 16. Under 18, a parent has to agree to [Discord's terms](https://discord.com/terms) and should be the first to join.
 - A server needs people. Fewer than about 50 visits a day: it will be empty, and an empty server looks sad. Finish the game first, unless they want a place for their friends.
 
 ## Set it up
@@ -29,10 +28,7 @@ You do the rest: channels, rules, safety texts, filters against spam and scams, 
 
 **A server that people already use** is safe. `./ro discord start` first shows everything it would add, and it waits for the person's yes. Nothing is ever deleted or renamed. The most it changes about a channel that is there: in one meant for reading, such as #rules, members can no longer write. `./ro discord setup --preview` shows the list again.
 
-Then the way in. It depends on their age:
-
-- **16 or older, with Roblox's age check done:** `./ro page set --discord LINK` puts the invite on the game's page. Only players who are 16 or older and did the check see it. In the game itself you may say "Join our community server. The link is on our game's page", nothing more. Never give a reward in the game for joining.
-- **Younger:** Roblox takes no such link from them alone. When the game belongs to a Roblox group and a parent or another grown-up in that group has done the age check, the game's page may have the link. That is only honest when this grown-up is in the server too and looks after it. Without one they give the invite to friends themselves, and the game does not mention a server.
+Then the way in. `./ro page set --discord LINK` puts the invite on the game's page. Roblox takes it once their account has done its age check, and says so if it has not. In the game itself you may say "Join our community server. The link is on our game's page", nothing more. Never give a reward in the game for joining. Without the link on the page they give the invite to friends themselves.
 
 Tell them two things: "Only you can throw somebody out, I cannot. And between my rounds nobody reads what people write, only the filters are awake."
 
@@ -69,7 +65,7 @@ Ask the person once if you may read the open channels. Then the same command als
 | Does not stop | `./ro discord moderate timeout --message LINK --minutes 60 --reason "kept insulting others"` |
 | Throwing somebody out | Only the person does that, in Discord |
 | Everything is going wrong | `./ro discord pause` |
-| Somebody says they are in danger or want to hurt themselves | Do not answer as the bot. Tell the person before anything else in this round, and an adult if they are young. Report it to Discord. If the danger is now, they call the emergency number |
+| Somebody says they are in danger or want to hurt themselves | Do not answer as the bot. Tell the person before anything else in this round. Report it to Discord. If the danger is now, they call the emergency number |
 
 The search for danger looks for certain words, mostly English. If people write in another language, add its words under `danger` in `server.json`. It never finds everything, so read the summary yourself too.
 

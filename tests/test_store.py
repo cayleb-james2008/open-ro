@@ -66,8 +66,8 @@ class Games(Case):
         for data in (text.encode("utf-8-sig"), text.encode("utf-16"), text.encode("cp1252"), text.replace("\n", "\r\n").encode()):
             self.file.write_bytes(data)
             self.assertEqual(store.games()["lemon-island"]["name"], "Größe")
-        (store.games_home() / "me.json").write_bytes(b'\xef\xbb\xbf{"age": "18+"}')
-        self.assertIn("Age group: 18+", self.ro("me"))
+        (store.games_home() / "me.json").write_bytes(b'\xef\xbb\xbf{"callMe": "Sam"}')
+        self.assertIn("Call them: Sam", self.ro("me"))
         (store.games_home() / "me.json").write_text("[]")
         self.assertIn("me.json is damaged", self.ro("me"))
 

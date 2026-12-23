@@ -19,7 +19,7 @@ PICTURES = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"), (b"GIF8", 
 BIGGEST = 10 * 1024 * 1024
 KEPT = ("content", "attachments", "embeds", "components", "sticker_items", "poll")  # what somebody put in a message
 NOT_YET = ("NOT DELETED YET: Discord does not show the bot what is in this message, so no copy can be kept. TELL THE "
-           "PERSON: if this can matter later, for a report or for a parent, take a picture of it first. Then run the "
+           "PERSON: if this can matter later, for a report, take a picture of it first. Then run the "
            "same command again with --no-copy")
 
 

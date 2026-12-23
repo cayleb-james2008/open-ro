@@ -41,7 +41,10 @@ def remember(place: Path) -> None:
 
 def copies(place: Path) -> list[Path]:
     """The copies that were put aside, newest first."""
-    return sorted(home(place).glob("*.rbxl"), key=lambda one: one.stem, reverse=True)
+    def when(one: Path) -> list:  # by number, so the tenth copy of one second comes after the ninth
+        return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", one.stem)]
+
+    return sorted(home(place).glob("*.rbxl"), key=when, reverse=True)
 
 
 def free_spot(place: Path) -> tuple[Path, str]:

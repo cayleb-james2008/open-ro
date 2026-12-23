@@ -30,10 +30,10 @@ class Steps(unittest.TestCase):
         for name in ("roblox-credit", "share-links", "tiktok-profile", "tiktok-video"):
             self.assertNotIn("box", clicks.steps(name), "nothing is pasted for this one")
 
-    def test_nothing_is_paid_before_a_grown_up_said_yes(self):
+    def test_nothing_is_paid_before_the_person_said_yes(self):
         self.assertNotIn("**Buy**", " ".join(clicks.steps("roblox-ads")["do"]))
         first, *others = clicks.steps("roblox-credit")["do"]
-        self.assertIn("a grown-up has to say yes", first)
+        self.assertIn("First say yes to the plan", first)
         self.assertIn("**Buy**", " ".join(others))
 
     def test_videos_are_posted_and_never_become_paid_ads(self):

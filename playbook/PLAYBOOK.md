@@ -49,7 +49,6 @@ Do not read it all. Run `./ro today`, do what it says and open the guide it name
 
 - [When you are stuck](help/stuck.md)
 - [What is really allowed](help/rules.md)
-- [For grown-ups](help/grown-ups.md)
 - [Words](help/words.md): how to say it without jargon
 
 ## Things to copy
