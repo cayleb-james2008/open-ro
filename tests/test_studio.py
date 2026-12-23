@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from openro import store  # noqa: E402
 from openro import studio as studio_cli  # noqa: E402
-from openro.studio import link, play, session, where  # noqa: E402
+from openro.studio import link, play, screens, session, where  # noqa: E402
 
 HELPER = '''
 import json, sys, time
@@ -205,6 +205,42 @@ class Cli(unittest.TestCase):
                         contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(studio_cli.run(args), 0)
                 pick.assert_called_once_with(expected)
+
+    def test_small_phone_view_size(self):
+        self.assertEqual(screens.VIEWS["small-phone"], ("Phone", 667, 375))
+
+    def test_clean_picture_hides_and_restores_hud_even_on_failure(self):
+        class CleanStudio(session.Studio):
+            def __init__(self, fail_capture):
+                self.fail_capture, self.calls = fail_capture, []
+
+            def playing(self):
+                return True
+
+            def luau(self, code, place=session.EDIT, seconds=120):
+                self.calls.append(("luau", place, "g.Enabled = false" in code, "g.Enabled = was" in code))
+                return "ok"
+
+            def tool(self, name, seconds=120, **arguments):
+                self.calls.append(("tool", name))
+                if self.fail_capture:
+                    raise store.Stop("capture failed")
+                return {"content": [{"type": "image", "mimeType": "image/jpeg", "data": base64.b64encode(b"img").decode()}]}
+
+        with tempfile.TemporaryDirectory() as temp:
+            ok = CleanStudio(False)
+            saved = ok.picture(Path(temp) / "clean", clean=True)
+            self.assertEqual(saved.read_bytes(), b"img")
+            self.assertEqual([c[0] for c in ok.calls], ["luau", "tool", "luau"])
+            self.assertTrue(ok.calls[0][2])
+            self.assertTrue(ok.calls[2][3])
+
+            bad = CleanStudio(True)
+            with self.assertRaisesRegex(store.Stop, "capture failed"):
+                bad.picture(Path(temp) / "clean2", clean=True)
+            self.assertEqual([c[0] for c in bad.calls], ["luau", "tool", "luau"])
+            self.assertTrue(bad.calls[0][2])
+            self.assertTrue(bad.calls[2][3])
 
 
 if __name__ == "__main__":

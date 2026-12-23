@@ -30,8 +30,8 @@ local function light(clock, brightness, exposure, ambient, outdoor, top)
 		ColorShift_Top = top,
 	}
 end
-local function air(density, haze, glare, color, decay)
-	return { Density = density, Offset = 0.15, Haze = haze, Glare = glare, Color = color, Decay = decay }
+local function air(density, haze, glare, color, decay, offset)
+	return { Density = density, Offset = offset or 0.15, Haze = haze, Glare = glare, Color = color, Decay = decay }
 end
 local function sky(stars, sun, moon)
 	return { StarCount = stars, SunAngularSize = sun, MoonAngularSize = moon, CelestialBodiesShown = sun + moon > 0 }
@@ -52,8 +52,8 @@ end
 return {
 	mood(
 		"sunny",
-		light(14, 2.4, -0.05, rgb(70, 78, 98), rgb(104, 114, 134), rgb(255, 244, 214)),
-		air(0.26, 1.2, 0.2, rgb(199, 221, 245), rgb(106, 148, 214)),
+		light(14, 2.5, 0, rgb(96, 108, 128), rgb(132, 146, 168), rgb(255, 246, 220)),
+		air(0.32, 2.2, 0.25, rgb(212, 232, 252), rgb(168, 206, 246), 0),
 		sky(0, 14, 9),
 		bloom(0.35, 1.7),
 		color(0.02, 0.08, 0.22, rgb(255, 253, 246)),
@@ -73,7 +73,7 @@ return {
 	mood(
 		"night",
 		light(0.4, 2, 0.35, rgb(54, 62, 100), rgb(80, 92, 144), rgb(150, 176, 255)),
-		air(0.3, 1, 0, rgb(66, 84, 146), rgb(22, 30, 66)),
+		air(0.32, 1.5, 0, rgb(76, 94, 156), rgb(46, 58, 108), 0.05),
 		sky(5000, 0, 16),
 		bloom(0.8, 1.1),
 		color(0.02, 0.1, 0.1, rgb(222, 230, 255)),

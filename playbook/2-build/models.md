@@ -58,7 +58,9 @@ Fix the three biggest differences and take the picture again, two to four times.
 
 ## Before you keep it
 
-- It uses the colors and shapes of this world. A realistic rock in a cartoon garden is a mistake.
+- It uses the colors and shapes of this world. A realistic rock in a cartoon garden is a mistake, and so is mixing flat pastel blobs with textured detailed meshes — keep one consistent material and saturation style across every model.
+- Late-game upgrades look dramatically richer than minute 1: giant or glowing mutated crops, upgraded buildings or towers, and visible particles so late saves read as real progress at a glance.
+- World `BillboardGui`s sit cleanly above model canopies so labels and timers are never sliced by trees, roofs, or top HUD bars.
 - It stands still on the ground.
 - Small things nobody bumps into have `CanCollide`, `CanTouch`, `CanQuery` and `CastShadow` off.
 - Triangles: under 5,000 for something small, 3,000 to 6,000 for a house, up to 10,000 for the one big thing everybody remembers. More than 20,000 is too heavy for anything.

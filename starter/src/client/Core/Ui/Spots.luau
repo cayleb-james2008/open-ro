@@ -48,16 +48,17 @@ local function arrange()
 	local side = if phone then 140 else 170
 
 	-- Top: in the middle, or as far to the right as the chat asks for.
-	local wide = math.clamp(screen.X - corner.X - side - 36, 200, 340)
-	put("top", wide, 0.5, 0, UDim2.fromOffset(math.max(screen.X / 2, corner.X + 8 + wide / 2), 8))
+	local topCap = if phone then 220 else 340
+	local wide = math.clamp(screen.X - corner.X - side - 36, 180, topCap)
+	put("top", wide, 0.5, 0, UDim2.fromOffset(math.max(screen.X / 2, corner.X + 8 + wide / 2), if phone then 4 else 8))
 	-- A phone has little height. One thin thing goes up into Roblox's strip, so the game stays free to see.
 	local from, to, strip = Strip.free()
 	local thick = spots.top.AbsoluteSize.Y
-	if phone and from and thick > 0 and thick <= strip - 6 and to - from >= 200 * scale then
+	if phone and from and thick > 0 and thick <= strip - 6 and to - from >= 180 * scale then
 		local middle = (from + to) / 2 - gui.AbsolutePosition.X
 		put(
 			"top",
-			math.min(340, (to - from) / scale),
+			math.min(topCap, (to - from) / scale),
 			0.5,
 			0,
 			UDim2.fromOffset(middle / scale, -(strip + thick) / 2 / scale)

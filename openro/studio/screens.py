@@ -8,6 +8,7 @@ from .. import store
 from .session import CLIENT, EDIT, Studio
 
 VIEWS = {  # name: kind of device, then the screen size to look for
+    "small-phone": ("Phone", 667, 375),
     "phone": ("Phone", 844, 390),
     "tablet": ("Tablet", 1180, 820),
     "computer": ("Desktop", 1920, 1080),
