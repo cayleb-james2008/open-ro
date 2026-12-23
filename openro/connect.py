@@ -67,7 +67,8 @@ def run(args) -> int:
             return 1
         print(f"CONNECTED: {checker(name)(store.key(name))}")
         return 0
-    page.open_for_person(["connect", name])
+    url = page.open_for_person(["connect", name])
+    print(f"Local page: {url}")
     print(f"TELL THE PERSON: a page just opened in your browser. It shows what to click to connect {title}. Paste the "
           "key there, not here in the chat, and tell me when it says Connected.")
     print(f"When they say it is done: ./ro connect {name} --check")

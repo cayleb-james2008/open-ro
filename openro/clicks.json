@@ -11,10 +11,10 @@
   },
   "studio-link": {
     "title": "Let me work in Roblox Studio",
-    "why": "One switch in Studio lets me build, play and take pictures of your game. You only do this once.",
+    "why": "One switch in Studio lets me build, play, edit and take pictures of your game inside Studio (not read-only). It never publishes to real players, and you can turn it off anytime. You only do this once.",
     "do": [
       "In Roblox Studio, open your game. No game yet? Open **Baseplate**, the empty one on the start page.",
-      "Press **Assistant** at the top.",
+      "Press **Assistant** at the top right toolbar (the sparkle-chat icon).",
       "In the Assistant window press the three dots **…**, then **Manage MCP Servers**.",
       "Turn on **Enable Studio as MCP server**. MCP is just the name of the plug that lets me work in Studio.",
       "Leave Studio open and tell me when it is on."
@@ -121,7 +121,8 @@
     "do": [
       "Open [the page for a new bot](https://discord.com/developers/applications?new_application=true) and sign in to Discord. Everyone in your server will see the name you give it, so pick something like Sky Helper.",
       "Tick the box about Discord's terms and press **Create**. If it asks whether you are a human, answer that yourself.",
-      "Open [the Bot page](https://discord.com/developers/applications/select/bot). If it asks which one, pick the bot you just made.",
+      "Open [the Bot page](https://discord.com/developers/applications/select/bot). If it lands on your list of apps instead, click the bot you just made, then **Bot** on the left.",
+      "Leave all the toggle switches on that Bot page turned off for now.",
       "Under **Token**, press **Reset Token**, then **Yes, do it!** Discord may ask for your password or a code.",
       "Press **Copy**. Discord shows this key only once. It is the bot's password: whoever has it can speak as your bot.",
       "Paste it in the box below and nowhere else, not even in our chat."
@@ -144,7 +145,7 @@
     "do": [
       "Open the link I give you.",
       "Under **Add to server**, pick your server and press **Continue**.",
-      "Leave every box ticked and press **Authorize**. Without one of them, a part of the server cannot be made.",
+      "Leave every box ticked and press **Authorize**. Those boxes only let the bot make channels, post rules, manage spam and scam filters, and time out rule-breakers. It never gets kick, ban, or admin. Without one of them, a part of the server cannot be made.",
       "If it asks whether you are a human, answer that yourself. Then tell me it is done."
     ]
   },
@@ -155,7 +156,7 @@
       "On a computer, open your server and press its name at the top left, then **Server Settings**.",
       "On the left press **Enable Community**, then **Get Started**.",
       "Tick the two safety boxes if they are not ticked yet: a checked email address, and scanning pictures from everyone. Press **Next**.",
-      "For the rules channel pick **#rules**. For community updates pick **#staff**. Press **Next**.",
+      "For the rules channel pick **#rules**. For community updates (where Discord sends server news, visible only to you) pick **#staff**. Press **Next**.",
       "Read the last page, tick the box if you agree, and press **Finish Setup**. Then tell me it is done."
     ]
   },
