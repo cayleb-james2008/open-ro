@@ -50,7 +50,23 @@ Save it as `media/last-lemon.json` in the game's folder:
 }
 ```
 
-A shot is as long as its sentence. `*Stars*` make a word orange, two or three in the whole video. `"seconds": 0.6` without words is a pause.
+A shot is as long as its sentence. Add `"style"` (`"storybook-knit"`, `"vinyl-toy"`, or `"comic-block"`) to render 3D blocky-character shorts directly in Blender without opening Studio; omitting `"style"` keeps the default `"studio"` stage. Setting a Blender `"style"` automatically enables `"captions": "story"`:
+
+- `*word*` makes a word **ALL CAPS lime green** stacked underneath the beat (2-4 words at a time, centered at `Y ~ 1320`).
+- `!word!` makes a word **ALL CAPS danger red**.
+- `?word?` makes a word **ALL CAPS warm gold**.
+
+Paired tags are stripped before the voice reads the line so normal sentence punctuation stays natural. Override a plan's style at any time with `./ro video story.json --style comic-block`.
+
+`"seconds": 0.6` without words is a pause.
+
+### Three blocky 3D styles (Blender EEVEE)
+
+| Style | Look |
+| --- | --- |
+| `storybook-knit` | Soft beveled R6 (`0.08`), procedural knit/corduroy/wood bump, warm pastel daylight GI, subtle subsurface skin, 3D rounded nose, dreamy indigo night lanterns |
+| `vinyl-toy` | Crisper R6 bevels (`0.03`), glossy-satin ABS plastic with clearcoat, punchy saturated colors, stronger 3-point studio key and cool/warm rim |
+| `comic-block` | Classic R6 bevels (`0.04`), 3-band cel shading with warm contrast, crisp dark ink outlines around characters and hero props |
 
 ## 3. What a scene can have
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import array
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import wave
@@ -23,12 +24,20 @@ VOICES = {  # the number of the voice in the file, and how it speaks
 }
 LEXICON = {"us": "lexicon-us-en.txt", "gb": "lexicon-gb-en.txt"}
 PLAIN = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": ",", "\u2014": ",", "\u2026": "...", "*": None})
+PAIRED_TAG = re.compile(r"([!?])([^\s!?][^\s]*?)\1")
 QUIET = 250  # of 32768; below this it is a pause
+
+
+def strip_tags(said: str) -> str:
+    """Remove emphasis markers (*word*, !WORD!, ?WORD?) while keeping normal sentence punctuation."""
+    text = said.translate(PLAIN)
+    text = PAIRED_TAG.sub(r"\2", text)
+    return " ".join(text.split())
 
 
 def read(said: str, name: str, speed: float, folder: Path) -> tuple[Path, float, float]:
     """The sound file, and where in it the voice begins and ends."""
-    text = said.translate(PLAIN).strip().lstrip("-")
+    text = strip_tags(said).lstrip("-")
     out = folder / f"{hashlib.sha256(f'{name} {speed:g} {text}'.encode()).hexdigest()[:20]}.wav"
     if not out.is_file():
         speak(text, name, speed, out)

@@ -9,14 +9,17 @@ from .. import store
 from . import about, is_picture, voice, words
 
 SHORTEST, LONGEST = 5, 180  # Shorts and Reels end at three minutes
-CARD, BREATH = 2.5, 0.1  # seconds: the last card, and the pause after a line that was read
+CARD, BREATH, STORY_BREATH = 2.5, 0.1, 0.04  # seconds: the last card, and the pause after a line that was read
+STYLE = {"studio", "storybook-knit", "vinyl-toy", "comic-block"}
+CAPTIONS = {"default", "story"}
 EXAMPLE = '{"shots": [{"clip": "roll.mp4", "at": 6, "seconds": 2, "say": "I planted it on a hill"}]}'
 SCENE = {"in", "light", "weather", "who", "things", "effects", "camera"}
 WHO = {"is", "at", "to", "does", "face", "faces", "talks", "head", "up"}
 THING = {"is", "image", "name", "at", "to", "up", "high", "shape", "color", "tint", "text", "turn", "does", "held"}
 EFFECT = {"is", "on", "from", "color"}
 CAMERA = {"shot", "on", "from", "height", "moves"}
-LOOKS = {"skin", "hair", "hair color", "shirt", "pants", "hat", "hat color", "wears", "glasses", "eyes", "glow", "high"}
+LOOKS = {"skin", "hair", "hair color", "shirt", "pants", "hat", "hat color", "wears", "glasses", "eyes", "glow", "high",
+         "beard", "coat", "scarf", "freckles", "blush", "flame", "sweater", "plaid"}
 
 
 def number(of: dict, name: str, low: float, high: float, standard: float, where: str) -> float:
@@ -26,13 +29,21 @@ def number(of: dict, name: str, low: float, high: float, standard: float, where:
     return float(value)
 
 
-def read(path: Path) -> dict:
+def read(path: Path, style_override: str | None = None) -> dict:
     try:
         plan = json.loads(path.read_text(encoding="utf-8"))
         shots = plan["shots"]
         assert isinstance(shots, list) and shots and all(isinstance(shot, dict) for shot in shots)
     except (ValueError, KeyError, TypeError, AssertionError):
         raise store.Stop(f"{path.name} is not a plan. It looks like this: {EXAMPLE}") from None
+    style = style_override or plan.get("style", "studio")
+    if style not in STYLE:
+        raise store.Stop(f"There is no style {style!r}. There are: {', '.join(sorted(STYLE))}.")
+    plan["style"] = style
+    captions = plan.get("captions") or ("story" if style != "studio" else "default")
+    if captions not in CAPTIONS:
+        raise store.Stop(f"There is no captions mode {captions!r}. There are: {', '.join(sorted(CAPTIONS))}.")
+    plan["captions"] = captions
     for name in ("picture", "sound", "font"):
         if plan.get(name):
             plan[name] = (path.parent / str(plan[name])).resolve()
@@ -140,9 +151,10 @@ def aloud(shot: dict, where: str, plan: dict, speed: float, folder: Path) -> Non
     """The line as a sound file, and a shot that is long enough for it."""
     if not shot["said"]:
         return
+    breath = STORY_BREATH if plan.get("captions") == "story" else BREATH
     shot["voice"], shot["from"], shot["to"] = voice.read(shot["said"], plan["voice"], speed, folder)
-    needs = shot["to"] - shot["from"] + BREATH
-    if shot.get("given") and shot["seconds"] < needs - BREATH:
+    needs = shot["to"] - shot["from"] + breath
+    if shot.get("given") and shot["seconds"] < needs - breath:
         raise store.Stop(f"{where}: reading \"{shot['said']}\" takes {needs:.1f} seconds, but the shot has only {shot['seconds']:g}. "
                          "Leave \"seconds\" out, or say less.")
     if "given" not in shot:  # the last card stays a moment after the name was read

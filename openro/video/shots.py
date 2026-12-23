@@ -32,8 +32,11 @@ def one(shot: dict, n: int, plan: dict, folder: Path) -> str:
     long, talks, name = shot["frames"] / 30, bool(shot.get("voice")), f"shot-{n:03}.mov"
     inputs = [] if shot["still"] else ["-ss", f"{shot['at']:g}", "-t", f"{long + 0.2:.3f}"]
     inputs += ["-i", str(shot["file"])]
-    said = words.spoken(shot["said"], shot["to"] - shot["from"], folder, str(n)) if talks and not shot["lines"] \
-        else words.draw(shot["lines"], folder, str(n))
+    if talks and not shot["lines"]:
+        mode = words.story if plan.get("captions") == "story" else words.spoken
+        said = mode(shot["said"], shot["to"] - shot["from"], folder, str(n))
+    else:
+        said = words.draw(shot["lines"], folder, str(n))
     flow = [f"[0:v]{look(shot)},setsar=1,{said},{COLORS}[v]"]
     if shot["sound"] and plan.get("game_sound", True):
         flow.append(f"[0:a]{STEREO},volume={0.3 if talks else 1},apad,atrim=0:{long:.4f}[game]")
@@ -62,7 +65,8 @@ def make(plan: dict, folder: Path) -> Path:
         inputs += ["-stream_loop", "-1", "-t", f"{plan['long']:.3f}", "-i", str(plan["sound"])]
         flow.append(f"[1:a]{STEREO},volume={0.18 if plan.get('voice') else 0.6}[song];[0:a][song]amix=inputs=2:duration=first:normalize=0[mix]")
         last = "mix"
-    flow.append(f"[{last}]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
+    lra = 5 if plan.get("captions") == "story" else 11
+    flow.append(f"[{last}]loudnorm=I=-14:TP=-1.5:LRA={lra},aresample=48000[a]")
     ffmpeg("-v", "error", "-y", *inputs, "-filter_complex", ";".join(flow), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
            "-b:a", "192k", "-movflags", "+faststart", "-metadata", f"comment={MARK}", "-t", f"{plan['long']:.3f}", "video.mp4", folder=folder)
     return folder / "video.mp4"
