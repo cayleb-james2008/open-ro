@@ -25,7 +25,7 @@ Already have a game? Say that instead, and give the agent its Roblox link or the
 
 ### What you need
 
-| | |
+| You need | Details |
 | --- | --- |
 | **An AI agent** that can run commands and edit files | For example the ChatGPT or Claude desktop apps, Antigravity or OpenCode. A web chat or a phone app cannot do this |
 | **A Windows PC or a Mac** | Roblox Studio does not run anywhere else |
