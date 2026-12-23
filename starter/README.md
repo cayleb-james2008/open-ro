@@ -107,7 +107,7 @@ Themes: `bubble`, `jungle`, `space`, `spooky`, `blocks`. Set one in `GameConfig.
 
 Icons: `coin gem star heart bolt gear bag close plus minus check lock arrow up trophy gift music sound clock person map info leaf sword shield flame`. The number of a picture on Roblox works too.
 
-Everything is named after its words: `./ro studio click LocalPlayer.PlayerGui.Hud.Buttons.Shop`, then `LocalPlayer.PlayerGui.Menus.Shop.Body.vip.Buy`.
+Everything is named after its words: `./ro studio click LocalPlayer.PlayerGui.Hud.Buttons.Shop`, then `Menus.Shop.vip.Buy`.
 
 ## Effects, sounds and light
 
