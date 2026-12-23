@@ -1,0 +1,17 @@
+name: An idea
+description: Something Open-Ro should be able to do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to do?
+      description: Say what you want for your game, not how it should work inside.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+    validations:
+      required: false

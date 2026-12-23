@@ -1,0 +1,58 @@
+#!/bin/sh
+# Runs Open-Ro:  ./ro start
+# It uses the Python on this computer. When there is none it fetches its own copy into ~/.openro/python, checked against
+# a known fingerprint. Nothing else is installed, and deleting that folder removes it. On Windows ro.cmd does the same.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+home=${OPENRO_HOME:-$HOME/.openro}
+version=3.13.18
+build=20261215
+
+# An update that was cut off at the wrong moment left the program in the folder of the version before.
+[ -d "$here/openro" ] || [ ! -d "$here/.version-before/openro" ] || mv "$here/.version-before/openro" "$here/openro"
+
+usable() {
+  found=$(command -v "$1" 2>/dev/null) || return 1
+  # On a Mac without Apple's developer tools this file only opens an install window, so it is left alone there.
+  if [ "$found" = /usr/bin/python3 ] && [ "$(uname -s)" = Darwin ]; then
+    xcode-select -p >/dev/null 2>&1 || return 1
+  fi
+  "$found" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+}
+
+# Git Bash on Windows. It does not go through ro.cmd, because that would read signs such as & in a text as commands.
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*)
+  home=$(cygpath -u "${OPENRO_HOME:-$USERPROFILE/.openro}")
+  for name in "$home/python/python.exe" python3 python; do
+    if usable "$name"; then exec "$found" "$here/openro" "$@"; fi
+  done
+  if py -3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then exec py -3 "$here/openro" "$@"; fi
+  unset PSModulePath  # a newer PowerShell leaves it behind, and the older one cannot work with it
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$here/openro/get-python.ps1" "$(cygpath -w "$home")" || exit 1
+  exec "$home/python/python.exe" "$here/openro" "$@" ;;
+esac
+
+for name in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 "$home/python/bin/python3"; do
+  if usable "$name"; then exec "$found" "$here/openro" "$@"; fi
+done
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) chip=aarch64-apple-darwin sum=d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8 ;;
+  Darwin-x86_64) chip=x86_64-apple-darwin sum=f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0 ;;
+  Linux-x86_64) chip=x86_64-unknown-linux-gnu sum=ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7 ;;
+  Linux-aarch64) chip=aarch64-unknown-linux-gnu sum=6ba18019c976442543df14609e3c8d32943a85dff417900cea3fc9290a61748d ;;
+  *) echo "Open-Ro needs Python 3.9 or newer: https://www.python.org/downloads/" >&2; exit 1 ;;
+esac
+
+echo "Getting Open-Ro its own copy of Python. This happens once and takes about a minute." >&2
+mkdir -p "$home" && temp=$(mktemp -d "$home/new-python.XXXXXX") || exit 1
+trap 'rm -rf "$temp"' EXIT
+from=https://github.com/astral-sh/python-build-standalone/releases/download
+curl -fsSL --retry 3 -o "$temp/python.tar.gz" "$from/$build/cpython-$version%2B$build-$chip-install_only_stripped.tar.gz" || {
+  echo "Python could not be downloaded. Check the internet connection and run this again." >&2; exit 1; }
+got=$({ shasum -a 256 "$temp/python.tar.gz" 2>/dev/null || sha256sum "$temp/python.tar.gz"; } | cut -d' ' -f1)
+if [ "$got" != "$sum" ]; then
+  echo "The Python download does not match its known fingerprint, so it was thrown away." >&2; exit 1
+fi
+tar -xzf "$temp/python.tar.gz" -C "$temp" && rm -rf "$home/python" && mv "$temp/python" "$home/python" || exit 1
+rm -rf "$temp"
+exec "$home/python/bin/python3" "$here/openro" "$@"

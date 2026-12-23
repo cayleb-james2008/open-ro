@@ -1,0 +1,81 @@
+{
+  "name": "__GAME_SLUG__",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$path": { "optional": "assets/Workspace" },
+      "$properties": {
+        "StreamingEnabled": true,
+        "StreamingMinRadius": 64,
+        "StreamingTargetRadius": 1024,
+        "StreamingIntegrityMode": "PauseOutsideLoadedArea",
+        "StreamOutBehavior": "Opportunistic",
+        "ModelStreamingBehavior": "Improved",
+        "SignalBehavior": "Deferred",
+        "GlobalWind": [7, 0, 3]
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$path": { "optional": "assets/Lighting" },
+      "$properties": {
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true,
+        "ClockTime": 14,
+        "Brightness": 3,
+        "Ambient": [0.33, 0.36, 0.44],
+        "OutdoorAmbient": [0.5, 0.54, 0.62],
+        "EnvironmentDiffuseScale": 0.7,
+        "EnvironmentSpecularScale": 1,
+        "ShadowSoftness": 0.15
+      },
+      "ColorGrading": {
+        "$className": "ColorGradingEffect",
+        "$properties": { "TonemapperPreset": "Default" }
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$path": { "optional": "assets/ReplicatedStorage" },
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$path": { "optional": "assets/ServerStorage" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": { "$path": "src/client" }
+      }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$path": { "optional": "assets/StarterGui" },
+      "$properties": { "ScreenOrientation": "LandscapeSensor" }
+    },
+    "SoundService": {
+      "$className": "SoundService",
+      "$properties": { "DefaultListenerLocation": "Camera" }
+    },
+    "TextChatService": {
+      "$className": "TextChatService",
+      "$properties": { "ChatVersion": "TextChatService" },
+      "ChatWindowConfiguration": {
+        "$className": "ChatWindowConfiguration",
+        "$properties": {
+          "HorizontalAlignment": "Left",
+          "VerticalAlignment": "Top",
+          "WidthScale": 0.75,
+          "HeightScale": 0.75
+        }
+      }
+    }
+  }
+}

@@ -1,37 +1,19 @@
-# Build output
-/target
-/demo-dist
-/web-dist
-dist/
-node_modules/
+# A person's games, notes and pictures stay on their own computer
+/my-games/
 
-# Python
+# Kept by ./ro update
+/.version-before/
+/.version-new/
+
+# Obsidian: only the shared setting is part of this folder
+/.obsidian/*
+!/.obsidian/app.json
+
 __pycache__/
 *.pyc
-.pytest_cache/
-.venv/
-
-# Environment and secrets
-.env
-.env.*
-
-# Local agent working state, run output and captures (never published)
-graphify-out/
-.harness/
-verify/
-docs/JOB.md
-docs/ROLE-COVERAGE.md
-tools/hunyuan-voxel/
-tools/voxel-viewer/
-
-# Obsidian vault (shared config committed; per-machine state ignored)
-.obsidian/workspace*.json
-.obsidian/graph.json
-.obsidian/cache
-.obsidian/plugins/*/data.json
-.obsidian/plugins/*/binaries/
-.trash/
-
-# OS and editor
+.ruff_cache/
 .DS_Store
 Thumbs.db
+*.rbxl.lock
+*.rbxlx.lock
+/starter/build/

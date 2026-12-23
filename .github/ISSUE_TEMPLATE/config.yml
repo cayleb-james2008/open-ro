@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Security Vulnerability Report
+  - name: A question
+    url: https://github.com/cayleb-james2008/open-ro/discussions/categories/q-a
+    about: How do I do this? What does that mean? Ask here.
+  - name: Something about safety, keys or money
     url: https://github.com/cayleb-james2008/open-ro/security/advisories/new
-    about: Privately report security vulnerabilities instead of opening a public issue.
+    about: Only we can read this.

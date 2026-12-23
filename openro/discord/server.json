@@ -1,0 +1,226 @@
+{
+  "read_me": [
+    "This is the list of what the Discord server of a game should have. Change it so it fits the game, then run: ./ro discord start",
+    "Say only what the game really has. Keep it short, friendly and safe for 13 year olds.",
+    "{game} becomes the name of the game. Leave it like that, then a new name is changed everywhere.",
+    "who: everyone = all members can write. read = only the team writes. staff = members cannot see it.",
+    "In a card, {#rules} becomes a link to that channel and {play} the link to the game. A line with {play} stays out until the game is open to everyone. A line with {reads} is only shown while the person allows reading the chat, and without such a line the chat is never read.",
+    "New words for a card, a filter or the text about a channel are changed on the server too. Taking something out of this list deletes nothing there: only a person does that. What a person took away on the server stays away.",
+    "invite: false means that no invite link is made.",
+    "alert_only: the message stays, and the team is only told about it.",
+    "danger: words that can mean somebody is in danger, in the language of your players. The English ones are built in."
+  ],
+  "invite": true,
+  "danger": [],
+  "pings": [
+    {"name": "Updates", "about": "The game got something new"},
+    {"name": "Codes", "about": "There is a new code"},
+    {"name": "Events", "about": "Something special is about to start"}
+  ],
+  "ping_question": "What do you want to get a ping for?",
+  "groups": [
+    {
+      "name": "START HERE",
+      "who": "read",
+      "channels": [
+        {"name": "welcome", "about": "New here? Start with this."},
+        {"name": "rules", "about": "What keeps this a good place for everyone."},
+        {"name": "news", "about": "What is new in {game}."},
+        {"name": "codes", "about": "Codes for {game}, when there are any."}
+      ]
+    },
+    {
+      "name": "COMMUNITY",
+      "channels": [
+        {"name": "general", "about": "Say hello and talk about {game}.", "digest": "questions"},
+        {"name": "show-off", "about": "Your best pictures, clips and moments from {game}."},
+        {"name": "off-topic", "about": "Everything that is not about {game}."}
+      ]
+    },
+    {
+      "name": "FEEDBACK AND HELP",
+      "channels": [
+        {"name": "ideas", "about": "What do you want to see in {game}? One idea per message, so others can react to it.", "digest": "ideas"},
+        {"name": "bugs", "about": "Something broken? Say what you did, what happened, and what you play on.", "digest": "bugs"},
+        {"name": "help", "about": "Stuck? Ask here.", "digest": "help"}
+      ]
+    },
+    {
+      "name": "STAFF",
+      "who": "staff",
+      "channels": [
+        {"name": "staff", "about": "Only for the team."},
+        {"name": "alerts", "about": "What the word filters stopped, for the team to look at."}
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "id": "welcome",
+      "channel": "welcome",
+      "title": "Welcome to {game}",
+      "text": [
+        "Good to have you here. This is the place to talk about {game}, get help, and say what you want to see next.",
+        "",
+        "**Look around**",
+        "{#rules} is short. Please read it first.",
+        "{#news} tells you what is new in the game.",
+        "{#codes} has the codes, when there are any.",
+        "{#general} is for saying hello.",
+        "",
+        "**Make the game better**",
+        "{#ideas} is for things you want to see.",
+        "{#bugs} is for things that are broken.",
+        "{#help} is for when you are stuck.",
+        "",
+        "**Play:** {play}"
+      ]
+    },
+    {
+      "id": "pings",
+      "channel": "welcome",
+      "needs_pings": true,
+      "title": "Pick your pings",
+      "text": [
+        "You only get a ping for what you choose. Pick here, and change it whenever you like: <id:customize>"
+      ]
+    },
+    {
+      "id": "rules",
+      "channel": "rules",
+      "title": "Rules",
+      "text": [
+        "**1. Be kind.** No bullying, no hate, no threats.",
+        "**2. Keep it clean.** Nothing sexual, bloody or made to upset people.",
+        "**3. Do not spam.** No flooding the chat and no pinging people over and over.",
+        "**4. No ads.** That includes links to other servers and selling things.",
+        "**5. No cheats, exploits or account trading.** Do not ask for them either.",
+        "**6. Keep private things private.** Yours and everyone else's.",
+        "**7. Be old enough.** Discord is for people who are 13 or older. In some countries it is older than that.",
+        "",
+        "If you break a rule, your message can be removed and you can be timed out. The owner can also remove you from the server.",
+        "Discord's own rules count here too: https://discord.com/guidelines",
+        "{reads}Our helper bot reads the open channels, so your ideas and bug reports reach the team."
+      ]
+    },
+    {
+      "id": "safety",
+      "channel": "rules",
+      "title": "Stay safe online",
+      "text": [
+        "**Never share** your password, your real name, your school, your address, your phone number or pictures of yourself. Not even with someone who has been nice for weeks.",
+        "**Nobody gives away free Robux.** Links and apps that promise it are made to steal accounts.",
+        "**Strangers sending you adverts or offers?** Press the server's name, then Privacy Settings, and turn off direct messages from this server.",
+        "**The team never asks for your password** and never asks you to pay in a message.",
+        "**If someone makes you feel uncomfortable,** stop answering. Block them, report the message to Discord, and tell a grown-up you trust. You are not in trouble."
+      ]
+    },
+    {
+      "id": "codes",
+      "channel": "codes",
+      "title": "Codes",
+      "text": [
+        "When {game} has a code, it is posted below. Nothing below this card means there is no code right now.",
+        "Codes can run out, so try a new one soon.",
+        "Real codes are only posted here. They are always free."
+      ]
+    },
+    {
+      "id": "help",
+      "channel": "help",
+      "title": "How to get help",
+      "text": [
+        "**Stuck in the game?** Write what you want to do and what happens instead. A picture helps a lot.",
+        "**Found something broken?** Post it in {#bugs}. Say what you did, what happened, and if you play on a phone, tablet, computer or console.",
+        "**Is someone breaking the rules?** Do not argue with them. Report the message to Discord, and tell the team here without naming the person.",
+        "",
+        "An answer can take a while. Please do not ping people to get one faster."
+      ]
+    }
+  ],
+  "filters": [
+    {"name": "Spam", "stops": "spam", "say": "That looked like spam, so it was not posted."},
+    {"name": "Too many pings", "stops": "pings", "most": 5, "timeout_minutes": 10, "say": "That message pings too many people at once."},
+    {"name": "Slurs, sexual words and swearing", "stops": "bad words", "lists": ["slurs", "sexual", "swearing"], "allow": [], "say": "Please say that with other words."},
+    {
+      "name": "Links to other servers",
+      "stops": "words",
+      "words": ["*discord.gg/*", "*discord.com/invite/*", "*discordapp.com/invite/*", "*dsc.gg/*"],
+      "say": "Links to other servers are not allowed here."
+    },
+    {
+      "name": "Free Robux tricks",
+      "stops": "words",
+      "patterns": [
+        "(?is)free\\s+(?:robux|nitro)\\b.{0,80}https?://",
+        "(?is)https?://\\S+.{0,80}\\bfree\\s+(?:robux|nitro)\\b"
+      ],
+      "say": "A link together with free Robux or Nitro is not posted here, because it is nearly always a trick. Say it without the link."
+    },
+    {
+      "name": "Scam links",
+      "stops": "words",
+      "timeout_minutes": 60,
+      "patterns": [
+        "(?i)https?://[^\\s/]*(?:robux|(?:free|gift|claim)[^\\s/]*nitro|nitro[^\\s/]*(?:free|gift|claim))",
+        "(?i)https?://[^\\s/]*rob[l1i]ox[^\\s/]*\\.(?:xyz|top|ru|cc|click|link|gift|shop|online|site|fun|icu|live)\\b"
+      ],
+      "say": "That looked like a scam link, so it was not posted. Nobody gives away free Robux. If it was sent to you, do not open it."
+    },
+    {
+      "name": "Ads, selling and cheats",
+      "stops": "words",
+      "words": [
+        "*commissions open*", "*open for commissions*", "*dm me for*", "*join my server*", "*grow your server*",
+        "*selling account*", "*selling my account*", "*paypal*", "*cashapp*",
+        "*dupe script*", "*auto farm script*", "*script executor*", "*roblox executor*"
+      ],
+      "say": "Adverts, selling, trading accounts and cheats are not allowed here."
+    },
+    {
+      "name": "Possible under-13",
+      "stops": "words",
+      "alert_only": true,
+      "patterns": ["(?i)\\b(?:i am|i'm|im) (?:[5-9]|1[0-2])\\b"]
+    }
+  ],
+  "starters": {
+    "channel": "general",
+    "before_launch": [
+      "What kind of game do you wish there was more of on Roblox?",
+      "What is the first thing you want to try in {game} when it is out?",
+      "What makes you stay in a new game longer than five minutes?",
+      "Do you like playing alone or with friends? Why?",
+      "What is a small thing in another game that you really love?",
+      "What sound or song should {game} have when you win something?",
+      "What do you play on most: phone, tablet, computer or console?"
+    ],
+    "questions": [
+      "What was the best moment you had in {game} so far?",
+      "If you could add one thing to {game} tomorrow, what would it be?",
+      "What is one tip you would give to someone who plays {game} for the first time?",
+      "Show us what you are proud of in {game}. Pictures go in {#show-off}.",
+      "What is the funniest thing that happened to you in {game}?",
+      "What did you not understand in {game} at first?",
+      "What is your goal in {game} right now?",
+      "Which small thing in {game} do you like that nobody talks about?",
+      "Do you play {game} alone or with friends?",
+      "What do you play {game} on: phone, tablet, computer or console?",
+      "If {game} had one more place to go to, what should it look like?",
+      "Which song fits {game} best?",
+      "What was the hardest part of {game} for you?",
+      "What would you change in {game} if you were in charge for a day?",
+      "How did you find {game}?",
+      "What is something you found out in {game} by accident?",
+      "What would you put on a {game} T-shirt?",
+      "Which other game should fans of {game} try, and why?",
+      "What do you do first when you join {game}?",
+      "If {game} had a mascot, what would it be?"
+    ]
+  },
+  "cheers": {
+    "channel": "news",
+    "visits": "{game} just reached {count} visits on Roblox. Thank you to everyone who plays!",
+    "likes": "{game} just reached {count} likes on Roblox. Thank you, that really helps!"
+  }
+}

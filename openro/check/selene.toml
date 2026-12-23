@@ -1,0 +1,2 @@
+# How ./ro check asks Selene. Everything about Roblox is fetched by Selene itself, once in a while.
+std = "roblox"

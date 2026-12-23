@@ -1,9 +1,0 @@
-# Saves what Roblox says about a game's store pictures and rebuilds the report (playbook/workflows/47-art-testing.md).
-# Reads only. Shipped disabled. The instance is the game's folder under ~/Desktop/Open-Ro/games.
-[Unit]
-Description=Open-Ro store picture stats for %i
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 %h/Desktop/Open-Ro/open-ro/scripts/roblox_art_stats.py daily %h/Desktop/Open-Ro/games/%i/listing.json
-TimeoutStartSec=15min

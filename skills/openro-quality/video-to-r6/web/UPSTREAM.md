@@ -1,1 +1,0 @@
-retarget.js, roblox.js and capture.js are copied unchanged from https://github.com/aprendizrbx-sys/RoAnime at commit a470638 (MIT, see LICENSE), read on 2026-12-14. Nothing else of that project is used: no local server, no installer, no downloader of theirs.

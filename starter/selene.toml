@@ -1,0 +1,5 @@
+std = "roblox"
+exclude = ["tests/*"]
+
+[lints]
+mixed_table = "allow" # Icons.luau: { 50, 60, 15, 38, 0, 0.6, "light", over = true }
