@@ -34,7 +34,7 @@ Code on a player's device waits for the parts of a character with `WaitForChild`
 
 ## Animals, pets and monsters
 
-A simple creature made of a few round or square parts often looks better than a detailed one that moves badly. Give it one thing people remember: huge ears, one eye, a tail that glows. Two eyes and a small bounce already make it alive.
+People and creatures a player looks at come from `./ro studio make` (name the pieces that move with `--moving`) or from a checked store model. A simple round shape that moves well beats a detailed one that moves badly. Give it one thing people remember: huge ears, one eye, a tail that glows. Two eyes and a small bounce already make it alive.
 
 - **A family.** Creatures that belong together share the same body, and one big thing is different on each. Would you know every one of them as a black shape?
 - **Covered.** Give a creature fur, armor or a piece of cloth. One that looks undressed can cost the account some days: seen in December 2026.

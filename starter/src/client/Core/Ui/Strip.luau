@@ -51,6 +51,16 @@ local function arrange()
 	end
 end
 
+-- The free stretch in the middle of the strip, as left and right in pixels of the whole screen. nil when the numbers
+-- had to go below.
+function Strip.free()
+	if Strip.below > 0 then
+		return nil
+	end
+	local from = gui.AbsolutePosition.X
+	return from + width(numbers) + GAP, from + gui.AbsoluteSize.X - width(buttons) - GAP, HIGH
+end
+
 function Strip.watch(run)
 	table.insert(listeners, run)
 	run()

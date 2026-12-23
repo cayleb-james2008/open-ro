@@ -145,7 +145,7 @@ person.press("Menus.Hats.red.Buy")
 world.step(1)
 check.same(world.session(person).save.coins, 10, "a hat costs 50")
 
-person.ask("buyHat", { "red" }) -- a cheater sends whatever they like
+person.ask("buyHat", "red") -- a cheater sends whatever they like
 world.step(1)
 check.same(world.session(person).save.coins, 10, "nonsense changes nothing")
 check.quiet(world, "no error and no warning")

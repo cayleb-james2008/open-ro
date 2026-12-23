@@ -58,7 +58,7 @@ Find three of the best games of the same type and write down what they do in the
 
 ## 6. Build the first minute
 
-Follow [the first minute](playbook/2-build/first-minute.md). See it the way a player does:
+Follow [the first minute](playbook/2-build/first-minute.md). Every hero thing, building, character and prop is a made [model](playbook/2-build/models.md), not a pile of parts: make them with `./ro studio make` or take checked ones from the store, in one style. See it the way a player does:
 
 ```sh
 ./ro play

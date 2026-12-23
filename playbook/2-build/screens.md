@@ -15,7 +15,7 @@ The number that matters, the goal, and at most five buttons. Three kinds of mone
 
 | Place | Use it for |
 | --- | --- |
-| Top | Numbers and menu buttons |
+| Top | Numbers and menu buttons. On a phone at most one thin line below them (`ui.place("top")`, up to 30 high, about 200 wide): it then sits in Roblox's strip. Anything taller covers the game. An empty label takes room too: hide it with `Visible = false` |
 | Middle | Nothing. That is the game |
 | Bottom left | Nothing. A thumb walks there |
 | Bottom right | Nothing. The jump button is there |
@@ -67,7 +67,7 @@ These give away a menu that nobody designed. Take them out:
 
 ## Check it
 
-`./ro play` only sees the first screen, so open every menu yourself:
+`./ro play` only sees the first screen (with `--save NAME` also a later one, see [look and fix](../3-check/look.md)), so open every menu yourself:
 
 ```sh
 ./ro studio view phone
@@ -77,7 +77,7 @@ These give away a menu that nobody designed. Take them out:
 ./ro studio screen
 ```
 
-`./ro studio screen` lists what is cut off, too small to read, too small to press, or under a thumb. Fix all of it.
+`./ro studio screen` lists what is cut off, too small to read, too small to press, or under a thumb, and price labels in the world that sit in the ground or behind a button. Fix all of it.
 
 Then open the picture and write down everything that is wrong: cut off, on top of each other, an empty half, a wall of text. Fix it and take the picture again until the list is empty. A test can look at a smaller phone for you: `world.join(1001, { device = "small" })`, then `check.screen`.
 

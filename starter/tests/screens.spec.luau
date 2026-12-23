@@ -75,6 +75,28 @@ do -- Roblox's own buttons take more room, as with voice chat: the numbers go be
 	end
 end
 
+do -- a phone: one thin thing at the top goes into Roblox's strip and leaves the game free to see
+	local UDim2 = require("@lune/roblox").UDim2
+	for _, device in { "phone", "small", "computer" } do
+		local pill
+		local world, person = open(device, {
+			build = function(ui)
+				ui.counter({ icon = "coin", value = 50 })
+				local panel = ui.panel(ui.place("top"), { name = "Goal", size = UDim2.fromOffset(200, 30) })
+				ui.text(panel, { text = "Big jug 0 / 15", look = "small" })
+				pill = panel
+			end,
+		})
+		world.step(0.5)
+		check.screen(person, `{device}: a thin goal`)
+		check.same(pill.AbsolutePosition.Y < 0, device ~= "computer", `{device}: in the strip on a phone only`)
+		pill.Size = UDim2.fromOffset(200, 120) -- a whole card does not fit there
+		world.step(0.5)
+		check.that(pill.AbsolutePosition.Y >= 0, `{device}: something tall stays below the strip`)
+		check.quiet(world, `{device}: a thin goal`)
+	end
+end
+
 do -- the window gets another size
 	local world, person = open("computer", { build = full })
 	for _, size in { { 1024, 600 }, { 2560, 1440 }, { 1280, 1024 } } do

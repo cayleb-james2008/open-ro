@@ -46,7 +46,13 @@ return function(person)
 
 	-- What a finger touches here: the topmost thing that takes a press.
 	function person.at(x, y)
-		local layers = person.gui:GetChildren()
+		-- Signs and rising numbers in the world (BillboardGui) are no layer of the screen: they take no press.
+		local layers = {}
+		for _, layer in person.gui:GetChildren() do
+			if layer:IsA("ScreenGui") then
+				table.insert(layers, layer)
+			end
+		end
 		table.sort(layers, function(a, b)
 			return a.DisplayOrder > b.DisplayOrder
 		end)
@@ -223,10 +229,10 @@ return function(person)
 			local isText = data(object).class.kinds.TextFits and object.Text ~= "" and object.TextTransparency < 0.9
 			local isButton = object:IsA("GuiButton") and object.Active and object.Interactable
 			local rect = if isText or isButton then { seen(object) } else {}
-			if not rect[1] then
+			local layer = object:FindFirstAncestorWhichIsA("LayerCollector")
+			if not rect[1] or not layer:IsA("ScreenGui") then
 				continue
 			end
-			local layer = object:FindFirstAncestorWhichIsA("LayerCollector")
 			local entry = { object = object, rect = rect, order = layer.DisplayOrder }
 			if rect[1] < left - 2 or rect[2] < top - 2 or rect[3] > right + 2 or rect[4] > bottom + 2 then
 				problem(object, "is partly off the screen")

@@ -129,6 +129,95 @@ for _, gui in root:GetChildren() do
 	end
 end
 
+-- Labels in the world (a price over a thing): behind one of the buttons, or sunk into the ground.
+local camera = workspace.CurrentCamera
+local NEAR = 60 -- studs; farther labels pass behind buttons as the player turns, which is no fault
+local bodies = {}
+for _, player in Players:GetPlayers() do
+	table.insert(bodies, player.Character)
+end
+
+local function spot(billboard)
+	local on = billboard.Adornee or billboard.Parent
+	local at
+	if on and on:IsA("Attachment") then
+		at = on.WorldPosition
+	elseif on and on:IsA("BasePart") then
+		at = on.Position
+	elseif on and on:IsA("Model") then
+		at = on:GetPivot().Position
+	else
+		return nil
+	end
+	return at + billboard.StudsOffsetWorldSpace + camera.CFrame:VectorToWorldSpace(billboard.StudsOffset), on
+end
+
+local function sunk(point, on)
+	local params = OverlapParams.new()
+	params.FilterDescendantsInstances = { on, table.unpack(bodies) }
+	for _, part in workspace:GetPartBoundsInRadius(point, 0.05, params) do
+		if part.Anchored and part.CanCollide and part.Transparency < 0.5 then
+			return part.Name
+		end
+	end
+	local ground = RaycastParams.new()
+	ground.FilterType = Enum.RaycastFilterType.Include
+	ground.FilterDescendantsInstances = { workspace.Terrain }
+	return if workspace:Raycast(point + Vector3.yAxis * 30, Vector3.yAxis * -30, ground) then "Terrain" else nil
+end
+
+local signs = {}
+for _, home in { root, workspace } do
+	for _, item in home:GetDescendants() do
+		if item:IsA("BillboardGui") and item.Enabled then
+			table.insert(signs, item)
+		end
+	end
+end
+for _, sign in signs do
+	local label
+	for _, child in sign:GetDescendants() do
+		if child:IsA("TextLabel") and child.Visible and child.Text ~= "" and child.TextTransparency < 0.9 then
+			label = child
+			break
+		end
+	end
+	local point, on = spot(sign)
+	if not label or not point then
+		continue
+	end
+	local middle, ahead = camera:WorldToScreenPoint(point)
+	local far = (point - camera.CFrame.Position).Magnitude
+	if not ahead or far > math.min(NEAR, sign.MaxDistance) then
+		continue
+	end
+	local where, words = sign:GetFullName(), label.Text:sub(1, 40)
+	if not sign.AlwaysOnTop then
+		local foot = point - Vector3.yAxis * sign.Size.Y.Scale * 0.4
+		local inside = sunk(foot, on)
+		if inside and #problems < 40 then
+			table.insert(
+				problems,
+				{ kind = "label sunk in the ground", where = where, detail = `{words}: inside {inside}` }
+			)
+		end
+	end
+	local half = sign.AbsoluteSize / 2
+	local rect = {
+		min = Vector2.new(middle.X, middle.Y) - half,
+		max = Vector2.new(middle.X, middle.Y) + half,
+	}
+	for _, button in buttons do
+		if overlap(rect, button) > sign.AbsoluteSize.X * sign.AbsoluteSize.Y * 0.25 and #problems < 40 then
+			table.insert(
+				problems,
+				{ kind = "label behind a button", where = where, detail = `{words}: behind {path(button.item)}` }
+			)
+			break
+		end
+	end
+end
+
 local function related(a, b)
 	return a:IsDescendantOf(b) or b:IsDescendantOf(a)
 end

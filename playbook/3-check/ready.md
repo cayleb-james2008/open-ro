@@ -29,6 +29,7 @@ All three end without an error, and you opened the pictures. A test that did not
 
 ## It is clear
 
+- [ ] Every building, character, prop and hero thing is a made [model](../2-build/models.md) in one style. `./ro play` does not call it blocks.
 - [ ] The first picture shows what to do.
 - [ ] There is one goal on the screen, eight words at most.
 - [ ] No text is cut off, tiny or on top of other text.

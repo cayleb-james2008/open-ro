@@ -189,4 +189,25 @@ do -- something that cannot be saved does not stop the rest
 	check.warned(world, "save.level cannot be saved", "the maker is told where the mistake is")
 end
 
+do -- a prepared save, for pictures of the middle and the end of the game. Only in Studio, and it is never written
+	for _, studio in { true, false } do
+		local rules = {
+			newSave = function()
+				return { coins = 0, level = 1 }
+			end,
+		}
+		local world = World.new({ rules = rules, studio = studio })
+		world.game:GetService("Workspace"):SetAttribute("OpenRoSave", '{"coins":9000}')
+		local person = world.join(ID)
+		world.step(1)
+		local session = world.session(person)
+		check.same(session.save.coins, if studio then 9000 else 0, "only Studio takes a prepared save")
+		check.same(session.save.level, 1, "what it leaves out is as for a new player")
+		session.save.coins = 9999
+		world.leave(person)
+		world.step(1)
+		check.same(world.saved(ID) == nil, studio, "a prepared save is never written")
+	end
+end
+
 return check.finish()

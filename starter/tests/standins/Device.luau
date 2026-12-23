@@ -152,8 +152,10 @@ local function area(device)
 		local width, height, safe, bar = device[1], device[2], device.safe, device.bar
 		local free, high = width - safe[1] - safe[2], height - safe[3]
 		if screen.ClassName == "BillboardGui" then
-			local size = get(screen, "Size")
-			return 0, 0, size.X.Offset, size.Y.Offset
+			local size = get(screen, "Size") -- a share is counted in studs, here 50 pixels each
+			return 0, 0, size.X.Scale * 50 + size.X.Offset, size.Y.Scale * 50 + size.Y.Offset
+		elseif screen.ClassName == "SurfaceGui" then
+			return 0, 0, 800, 600
 		end
 		local kind = get(screen, "ScreenInsets").Name
 		if kind == "None" then

@@ -7,6 +7,7 @@ own game, where nobody else ever sees them.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -123,6 +124,37 @@ def page(one: dict, why: str) -> str:
     return "\n\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------- somebody playing
+
+def frames(source: str, home: Path) -> list[Path]:
+    """Pictures of the game being played: three moments of a YouTube video, or twelve of a recording on this computer."""
+    link = re.search(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|shorts/))([\w-]{11})", source)
+    home.mkdir(parents=True, exist_ok=True)
+    if link:
+        made = []
+        for n in (1, 2, 3):  # YouTube keeps a picture from a quarter, half and three quarters of every video
+            for size in ("maxres", "hq"):
+                try:
+                    data = toolbox.fetch(f"https://i.ytimg.com/vi/{link[1]}/{size}{n}.jpg", 4_000_000)
+                except store.Stop:
+                    continue
+                made.append(home / f"{link[1]}-{n}.jpg")
+                made[-1].write_bytes(data)
+                break
+        if not made:
+            raise store.Stop("That video gave no pictures. Take another one.")
+        return made
+    file = Path(source)
+    if not file.is_file():
+        raise store.Stop(f"Give a YouTube link or a video file on this computer, not {source}.")
+    from . import video
+    every = max(1, round(video.about(file)["seconds"] / 12))
+    out = home / f"{store.slugify(file.stem)}.png"
+    video.ffmpeg("-v", "error", "-y", "-i", str(file.resolve()), "-vf", f"fps=1/{every},scale=480:-2,tile=3x4",
+                 "-frames:v", "1", str(out))
+    return [out]
+
+
 # ---------------------------------------------------------------- keeping it
 
 def keep(home: Path, one: dict, why: str) -> Path:
@@ -160,13 +192,24 @@ def sheet(folders: list[Path], out: Path) -> Path | None:
 
 
 def add_args(parser) -> None:
-    parser.add_argument("what", nargs="+", help='the link of a game, or words from the names of such games: garden farm "grow a"')
+    parser.add_argument("--video", action="append", default=[], metavar="LINK_OR_FILE",
+                        help="pictures of somebody playing: a YouTube link or a screen recording (repeatable)")
+    parser.add_argument("what", nargs="*", help='the link of a game, or words from the names of such games: garden farm "grow a"')
     parser.add_argument("--game", help="which of your games it is for; leave out for the one you worked on last")
     parser.add_argument("--many", type=int, default=3, choices=range(1, 7), metavar="N", help="how many games, 3 if left out")
 
 
 def run(args) -> int:
     slug, _ = store.pick(args.game)
+    videos = getattr(args, "video", None) or []
+    for source in videos:
+        for one in frames(source, store.game_dir(slug) / "bar" / "video"):
+            print(f"OPEN and look at it: {one}")
+    if videos and not args.what:
+        print("These pictures are for looking only. They never go into a game or online.")
+        return 0
+    if not args.what:
+        raise store.Stop("Say which games: a link, or words from their names. Or --video with a video of one being played.")
     now = dt.datetime.now(dt.timezone.utc)
     linked = [word for word in args.what if "roblox.com/" in word or word.isdigit()]
     chosen = [("the one you named", existing.universe_of(link)) for link in linked] or leaders(args.what, args.many, now.date())
@@ -186,5 +229,7 @@ def run(args) -> int:
     print(f"\n{STRANGERS}\n\nNEXT")
     print(f"1. Open {seen}: one row for each game, its icon and then its pictures." if seen else "1. Open the pictures in those folders.")
     print("2. Read each facts.md and go on with playbook/1-idea/study.md: what to write down, and how to put yours next to theirs.")
+    print("3. Store pictures are painted. Find a video of somebody playing the best one (search the web for its name and "
+          "\"gameplay\", or ask the person for a screen recording), then: ./ro study --video LINK_OR_FILE")
     print("These pictures are for looking only. They never go into a game or online.")
     return 0

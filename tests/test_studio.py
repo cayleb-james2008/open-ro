@@ -150,6 +150,9 @@ class Fake:
         self.step("picture")
         return target
 
+    def data(self, code, place):  # the question about how much is made of plain parts
+        return {}
+
 
 class Crashes(unittest.TestCase):
     def look(self, *crashes):

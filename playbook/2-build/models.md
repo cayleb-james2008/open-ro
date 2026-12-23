@@ -7,15 +7,17 @@
 
 Find two or three pictures of it, from the front and from the side. Write down three to six features that make it this thing. A lighthouse: tall, narrow at the top, red and white rings, a light. Then write its size in studs. A player is five studs high. Leave out everything that is not on the list.
 
-## Where to get one
+## Real art is not optional
 
-Stop at the first that fits.
+Everything a player looks at is a made model: every hero thing, building, character and prop. Plain parts are only for the ground, paths, fences, walls you stand against and hidden collision. A game built from blocks looks like a test, and `./ro play` says NOT READY when more than 7 of 10 things in view are plain parts.
+
+Make the models before you write the code that places them. List them first: the thing the player works at, each upgrade step, the people, the buildings around, trees and props.
 
 | From | Good for | How |
 | --- | --- | --- |
-| Your own code | Anything built from simple shapes: fences, houses, signs, crystals | A few parts in `src/server/Game`, or build it once and keep it |
-| Roblox's store | Ordinary things with a lot of detail | `./ro find model palm tree` |
-| Roblox's generator | Something special that nobody else has | `./ro studio make` |
+| Roblox's generator | Hero things, buildings, characters. Try this first | `./ro studio make` |
+| Roblox's store | Ordinary things such as trees, lamps and benches. Check each one in a picture | `./ro find model palm tree` |
+| Blender | A thing neither of the two gets right, if Blender is on this computer. Export FBX and import it in Studio | your own tools |
 
 ```sh
 ./ro find model palm tree
@@ -27,13 +29,13 @@ Stop at the first that fits.
 ```
 
 - `--at` is where it stands, `--size` how wide, high and deep it may be, `--moving` the pieces that move by themselves.
-- Ask the generator for one thing at a time, in simple words, with the same style words for the whole game.
+- Ask for one thing at a time, in simple words. Write one style sentence in `notes.md` (for example "cartoon style, chunky round shapes, bright warm colors") and end every request with it. Store models that do not fit that style stay out.
 - For the square toy look, say "low poly, faceted, blocky". "Voxel" gives you hundreds of tiny cubes.
-- Not good? Delete it and try better words. After three tries, make it from parts.
+- Not good? Delete it and try better words, then the store. Do not fall back to a pile of parts.
 
 ## Shapes that look made by hand
 
-For everything you build from parts:
+For the structure you do build from parts, and when you ask for a model:
 
 - **Thick.** Rails, window frames and roof edges are two to three times as thick as real ones. Thin ones vanish from a distance.
 - **Few.** Half as many planks, bars and tiles as the real thing, each one bigger.

@@ -50,6 +50,19 @@ local function arrange()
 	-- Top: in the middle, or as far to the right as the chat asks for.
 	local wide = math.clamp(screen.X - corner.X - side - 36, 200, 340)
 	put("top", wide, 0.5, 0, UDim2.fromOffset(math.max(screen.X / 2, corner.X + 8 + wide / 2), 8))
+	-- A phone has little height. One thin thing goes up into Roblox's strip, so the game stays free to see.
+	local from, to, strip = Strip.free()
+	local thick = spots.top.AbsoluteSize.Y
+	if phone and from and thick > 0 and thick <= strip - 6 and to - from >= 200 * scale then
+		local middle = (from + to) / 2 - gui.AbsolutePosition.X
+		put(
+			"top",
+			math.min(340, (to - from) / scale),
+			0.5,
+			0,
+			UDim2.fromOffset(middle / scale, -(strip + thick) / 2 / scale)
+		)
+	end
 	put("bottom", math.min(420, screen.X - 24), 0.5, 1, UDim2.new(0.5, 0, 1, -12 - toolbar()))
 
 	lists.left.HorizontalAlignment = Enum.HorizontalAlignment[if phone then "Right" else "Left"]
@@ -78,6 +91,7 @@ Device.watch(arrange)
 Strip.watch(arrange)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
 spots.right:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
+spots.top:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
 if chat then
 	for _, key in { "AbsoluteSize", "AbsolutePosition", "Enabled" } do
 		chat:GetPropertyChangedSignal(key):Connect(arrange)

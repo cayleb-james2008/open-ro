@@ -17,12 +17,15 @@ One sentence. "A sunny farm with round shapes." "A shop menu on a phone." "A che
 | One certain game | `./ro study LINK` |
 | A place, a building, a creature, a mood | Image search: the thing plus "stylized" or "low poly". For shapes, photos of the real thing |
 | A menu or buttons | The leading games of the type, seen on a phone. [Game UI Database](https://www.gameuidatabase.com/) sorts screens by kind |
+| How a game really looks while it is played | A gameplay video: `./ro study --video LINK` (YouTube) takes three moments from it, a screen recording gives twelve |
 | An effect or a movement | A video of somebody playing. Stop it every tenth of a second |
 | What the person has in mind | Ask for one picture or link: "Send me something that looks the way you want." |
 
 You cannot see pictures on the web from here? The person can: "Please play this game for ten minutes and send me five screenshots: the start, the shop, the best moment, and two you like."
 
 For a type of game take the biggest one, a new one that grows fast, and one that people love. For a look take three that would fit into the same game.
+
+Store pictures are painted to sell the game. Judge your own against pictures of the game being played.
 
 Save each picture in `my-games/<game>/bar/`, with one line about where it is from.
 

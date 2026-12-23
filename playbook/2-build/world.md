@@ -50,7 +50,7 @@ Make the area around the spawn completely finished: ground, light, plants, detai
 
 ## 5. Then the rest
 
-Trees, houses and props: [models](models.md). Words, boards and prompts: [signs](signs.md). Land, hills and water: Roblox's own generator makes a whole piece of landscape from one sentence.
+Trees, houses, people and props are made models, never stacks of parts: [models](models.md). Words, boards and prompts: [signs](signs.md). Land, hills and water: Roblox's own generator makes a whole piece of landscape from one sentence.
 
 ```sh
 ./ro studio make Bay "a sunny bay with low cliffs and a sandy beach, round friendly shapes, empty in the middle" --scene --at 0 0 -120 --size 200 60 160

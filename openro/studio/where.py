@@ -102,6 +102,9 @@ def launch(place: Path | None = None) -> None:
     """Open a place file in Studio the same way as double-clicking it. Without one, Studio shows its start page."""
     if not installed():
         raise store.Stop("Roblox Studio is not on this computer yet. Show the person: ./ro clicks studio")
+    if os.name != "nt" and sys.platform != "darwin" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise store.Stop("There is no screen for Studio to open on here (nothing is set as the display). This is not a "
+                         "sign-in problem. Run this from a terminal on the computer's own desktop.")
     if os.name == "nt":
         newest = max((_windows_home() / "Versions").glob("*/RobloxStudioBeta.exe"), key=lambda path: path.stat().st_mtime)
         os.startfile(str(place or newest))  # noqa: S606 - a file this tool just built, or Studio itself

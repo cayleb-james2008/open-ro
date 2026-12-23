@@ -9,7 +9,7 @@ The person said it looks bad? Show them your newest picture and ask: "What bothe
 
 ## One round
 
-1. `./ro play` and open every picture. Take more where they matter: `./ro studio shot --camera X Y Z --look X Y Z`. Write the numbers down, so the next picture is from the same spot.
+1. `./ro play` and open every picture. Also see the middle and the end of the game: write `project/saves/middle.json` and `late.json` (what a player has by then, such as `{"coins": 5000}`), then `./ro play --save middle --save late`. Take more where they matter: `./ro studio shot --camera X Y Z --look X Y Z`. Write the numbers down, so the next picture is from the same spot.
 2. [Find a good example](../1-idea/study.md) and put the two next to each other. Where does yours look worse? Be honest and exact: "the ground is one flat green", not "could be nicer".
 3. Write down the three worst things. Fix those three and leave the rest.
 4. Take the same pictures again and compare. Better? Next round. Not better? Undo it.
@@ -25,7 +25,7 @@ Look at it the way a player does: at the size of a phone, from where they stand.
 | It looks flat | Lower the sun a little, let things cast shadows, make near things darker and far things lighter |
 | Too dark, or a gray fog | Start with `core.look.set("sunny")` |
 | Things look like they were dropped anywhere | Groups of three to five, turned a little, different in size |
-| Boxes that look like boxes | A roof, a frame, a step, a rounded edge. Or a better [model](../2-build/models.md) |
+| Boxes that look like boxes, people made of blocks | Replace them with made [models](../2-build/models.md). More parts do not help. `./ro play` counts this |
 | Two styles in one picture | Choose one and change the other |
 | Something floats or flickers | Put it on the ground. Move surfaces a quarter of a stud apart |
 | Text you have to search for | Bigger, with a dark edge, and less of it. See [signs](../2-build/signs.md) |

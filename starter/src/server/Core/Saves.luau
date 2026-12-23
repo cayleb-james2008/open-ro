@@ -2,6 +2,7 @@
 -- One visit owns a save at a time: it writes its own mark into it, and only the owner may write.
 -- A save that somebody else has, that cannot be read or that cannot be reached is never written.
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local Defaults = require(game:GetService("ReplicatedStorage").Shared.Core.Defaults)
@@ -62,6 +63,16 @@ end
 -- Takes the save for this visit and fills session.save. Returns nil when it may be written back,
 -- or the reason why not. `waiting` runs while another server still has it.
 function Saves.open(session, rules, waiting)
+	-- ./ro play --save NAME puts a prepared save here, so the middle and the end of a game can be photographed.
+	local prepared = if RunService:IsStudio() then workspace:GetAttribute("OpenRoSave") else nil
+	if prepared then
+		local save = read(HttpService:JSONDecode(prepared), rules)
+		if save then
+			session.save, session.kept, session.canSave, session.prepared = save, tidy(nil), true, true
+			return nil
+		end
+		warn("The prepared save could not be read")
+	end
 	local failures, since = 0, os.clock()
 	local reason
 	while not session.closed and not reason do
@@ -117,6 +128,9 @@ end
 -- Writes the save. True only when Roblox confirmed it and this visit still owned it.
 -- `release` gives it free in the same write, for the next server.
 function Saves.write(session, release)
+	if session.prepared then
+		return true -- never over a real save
+	end
 	while session.writing do
 		task.wait()
 	end
