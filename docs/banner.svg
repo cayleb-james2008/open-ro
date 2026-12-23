@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200" role="img" aria-label="A rough idea, then study, build, quality and publish">
+  <style>.bg{fill:#fdf2f7}.box{fill:#fff;stroke:#b81a6e;stroke-width:2}.first{fill:#b81a6e}.t{font:600 20px system-ui,sans-serif;fill:#3a0f26;text-anchor:middle}.w{fill:#fff}.s{font:14px system-ui,sans-serif;fill:#7a3a5c;text-anchor:middle}.a{stroke:#b81a6e;stroke-width:2;fill:none}</style>
+  <rect class="bg" width="960" height="200" rx="16"/>
+  <rect class="first" x="28" y="58" width="152" height="84" rx="12"/>
+  <text class="t w" x="104" y="96">Rough idea</text><text class="s w" x="104" y="122" style="fill:#fff">one sentence</text>
+  <path class="a" d="M186 100h24m-7-6 7 6-7 6"/>
+  <rect class="box" x="216" y="58" width="152" height="84" rx="12"/>
+  <text class="t" x="292" y="96">Study</text><text class="s" x="292" y="122">the top games</text>
+  <path class="a" d="M374 100h24m-7-6 7 6-7 6"/>
+  <rect class="box" x="404" y="58" width="152" height="84" rx="12"/>
+  <text class="t" x="480" y="96">Build</text><text class="s" x="480" y="122">system by system</text>
+  <path class="a" d="M562 100h24m-7-6 7 6-7 6"/>
+  <rect class="box" x="592" y="58" width="152" height="84" rx="12"/>
+  <text class="t" x="668" y="96">Quality</text><text class="s" x="668" y="122">score, fix, repeat</text>
+  <path class="a" d="M750 100h24m-7-6 7 6-7 6"/>
+  <rect class="box" x="780" y="58" width="152" height="84" rx="12"/>
+  <text class="t" x="856" y="96">Publish</text><text class="s" x="856" y="122">then grow</text>
+</svg>
