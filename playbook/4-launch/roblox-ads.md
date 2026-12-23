@@ -21,11 +21,14 @@ A usual test is a week at 5 dollars a day, so 35 dollars of ads. They have less?
 
 Say this before they spend anything. **20 dollars in cash does not become 20 dollars of ads this way.**
 
+- **Ad credit** is prepaid ad money bought with Robux (1 ad credit = 1 dollar of ads, and it never renews by itself).
+- **Spending limit** is the cap Open-Ro enforces across all campaigns after the person says yes.
+
 1. Open-Ro pays only with **ad credit**, and ad credit is bought with Robux. So the cash has to become Robux first, bought on roblox.com. Roblox [gives up to 25% more Robux on the website](https://en.help.roblox.com/hc/en-us/articles/203313200-Ways-to-Get-Robux) than in the phone app.
-2. Then Robux become ad credit in [Roblox's page for ads](https://create.roblox.com/docs/production/promotion/ads-manager). One ad credit pays for one dollar of ads. This can never be undone.
+2. Then Robux become ad credit on [Roblox's page for ads](https://create.roblox.com/advertise) (see also [Roblox's ads guide](https://create.roblox.com/docs/production/promotion/ads-manager)). One ad credit pays for one dollar of ads. This can never be undone.
 3. In December 2026 [Roblox's price list](https://www.roblox.com/upgrades/robux) showed 2,000 Robux for 19.99 US dollars, and Roblox had [announced 263 Robux for one ad credit](https://devforum.roblox.com/t/ads-for-creators-rdc-recap-and-what%E2%80%99s-next/3929106). That makes about **7 dollars of ads for 20 dollars of cash**: too little for the test above. Prices differ by country and change, so believe what Roblox shows before anybody presses Buy.
 
-They can instead pay Roblox by card and run the ad themselves on Roblox's page. Then Open-Ro's spending limit and daily checks do not cover it, and Open-Ro never pays by card. With 20 dollars the honest advice is usually to keep it and do the free things first: [videos](videos.md) and [the page](store-page.md).
+They can instead pay Roblox by card and run the ad themselves on [create.roblox.com/advertise](https://create.roblox.com/advertise) (turn auto-reload off). Then Open-Ro's spending limit and daily checks do not cover it, and Open-Ro never pays by card. With 20 dollars the honest advice is usually to keep it and do the free things first: [videos](videos.md) and [the page](store-page.md).
 
 ## In this order, so nobody pays too early
 

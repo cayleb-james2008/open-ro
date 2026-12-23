@@ -8,7 +8,7 @@ A video costs nothing and shows what a picture cannot.
 ## Before the first one
 
 - You make each video and prepare the post. **It only goes out after the person's yes.**
-- Nothing private in the picture: no face, no real name, no school, no names of other players, no chat.
+- Nothing private in the picture: no face, no real name, no school, and hide the Roblox chat box before recording so no chat messages or other players' handles appear.
 - Only what is in the game, and only numbers the game really showed.
 
 ## One idea in one sentence
@@ -24,7 +24,7 @@ A video costs nothing and shows what a picture cannot.
 ./ro studio video --seconds 10
 ```
 
-It can also be a screen recording by the person, or Roblox's own recorder: the Roblox menu while playing, then **Captures**. Put the files in `my-games/<game>/media/`.
+It can also be a screen recording by the person — on Windows, press **Win+Alt+R** to record a clip (it saves to **Videos/Captures**), or use Roblox's own recorder: the Roblox menu while playing, then **Captures**. Put the video files (`.mp4`, not screenshots) in `my-games/<game>/media/`.
 
 **2. Write the plan.** Save it next to the clips as `hill.json`:
 
