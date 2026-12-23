@@ -54,6 +54,7 @@ class IsolatedSoberRig(DesktopWatch):
         allow_shared_account: bool = False,
         fps: int = CAPTURE_FPS,
         native: bool = False,
+        launch_data: str | None = None,
     ) -> None:
         self.place_id = int(place_id)
         self.slug = slug
@@ -62,6 +63,7 @@ class IsolatedSoberRig(DesktopWatch):
         self.allow_shared_account = allow_shared_account
         self.fps = fps
         self.native = native
+        self.launch_data = launch_data
         self.rt_dir = SCRATCH_ROOT / f"{slug}-{os.getpid()}-rt"
         self.sway_sock: str | None = None
         self.xdisp: str | None = None
@@ -178,6 +180,7 @@ class IsolatedSoberRig(DesktopWatch):
             xdisp=self.xdisp,
             isolated_data_dir=self.isolated_data_dir,
             wayland_sock=self.wayland_socket() if self.native else None,
+            launch_data=self.launch_data,
         )
         # The game plays into a silent sink of its own, so a recording never holds the desktop's sound.
         loaded = (pactl("load-module", "module-null-sink", f"sink_name={self.sink}") or "").strip()

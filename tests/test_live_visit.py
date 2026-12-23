@@ -176,6 +176,22 @@ def test_native_launch_carries_the_hidden_socket_and_nothing_of_the_desktop(desk
                           "org.vinegarhq.Sober", "roblox://placeId=7"]
 
 
+def test_launch_data_travels_in_the_link_and_cannot_change_the_rest_of_it(desktop, tmp_path, monkeypatch):
+    rigs = []
+
+    class Kept(sober_rig.IsolatedSoberRig):
+        def start(self):
+            rigs.append(self)
+            super().start()
+            raise RuntimeError("far enough")
+
+    monkeypatch.setattr(live_visit.scout, "IsolatedSoberRig", Kept)
+    with pytest.raises(RuntimeError, match="far enough"):
+        live_visit.main(["7", str(tmp_path / "visit"), "--launch-data", "visit:lv9&placeId=8 x"])
+    assert client(desktop).cmd[-1] == "roblox://placeId=7&launchData=visit%3Alv9%26placeId%3D8%20x"
+    assert rigs[0].place_id == 7
+
+
 def test_native_launch_keeps_a_separate_accounts_data_folder(tmp_path):
     cmd, env = sober_launch.sober_launch(7, rt_dir=tmp_path, xdisp=":57", wayland_sock=tmp_path / "wayland-1",
                                          isolated_data_dir=tmp_path / "data", environ=DESKTOP)

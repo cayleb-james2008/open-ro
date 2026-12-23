@@ -72,6 +72,11 @@ after ours is gone, and only if his has ended, his own command is started again,
 line of `driver.log` says which happened. It needs what the scout needs, plus `xkbcli`. Use a new output folder for
 each visit.
 
+A visit plays on the signed-in account, so on your own game it plays on that account's real save. Give visits a save of
+their own: `--launch-data visit:<name>` reaches the server as `Player:GetJoinData().LaunchData`, and a server that sees
+it from the game's owner keeps that session in a separate data store under that name and off the leaderboards. Refuse
+the session, never fall back to the real save, when the server cannot tell who is asking.
+
 A worked visit, from join to stop:
 
 ```bash
