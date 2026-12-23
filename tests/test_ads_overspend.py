@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +26,10 @@ RUNNER = "import sys; from openro import cli; from openro.ads import roblox; " \
          "roblox.HOSTS.update(apis=sys.argv[1], games=sys.argv[1] + '/games-host'); sys.exit(cli.main(sys.argv[2:]))"
 
 
+# Hundreds of starts against the stand-in. Windows runs out of network ports partway and every test after it fails.
+HEAVY = unittest.skipIf(os.name == "nt", "runs on Linux and Mac: too many connections for Windows")
+
+
 class NoWayToOverspend(Case):
     def start(self, code: int | None = 0) -> str:
         """Once more, or after a pause. The first time is self.begin: a plan, and then the start."""
@@ -41,6 +46,7 @@ class NoWayToOverspend(Case):
         self.assertEqual(len(self.rows("running")), 1)
 
     # ------------------------------------------------ crashes
+    @HEAVY
     def test_the_computer_goes_off_at_any_moment_of_a_start(self):
         for moment in itertools.count(1):
             for wait, line in THEN:
@@ -62,6 +68,7 @@ class NoWayToOverspend(Case):
                 break
         self.assertGreater(moment, 20, "it hardly did anything")
 
+    @HEAVY
     def test_the_computer_goes_off_at_any_moment_of_a_stop(self):
         for moment in itertools.count(1):
             with self.subTest(moment=moment):
@@ -74,6 +81,7 @@ class NoWayToOverspend(Case):
             if not crashed:
                 break
 
+    @HEAVY
     def test_the_computer_goes_off_at_any_moment_of_the_last_check(self):
         for moment in itertools.count(1):
             with self.subTest(moment=moment):
