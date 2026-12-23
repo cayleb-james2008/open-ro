@@ -63,7 +63,7 @@ class Making(unittest.TestCase):
         store.save_game("lemon", {"name": "Lemon", "slug": "lemon"})
         cls.media = store.game_dir("lemon") / "media"
         cls.media.mkdir(parents=True, exist_ok=True)
-        make = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i"]
+        make = [FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i"]
         subprocess.run([*make, "testsrc2=s=640x360:r=30:d=6", "-f", "lavfi", "-i", "sine=440:d=6", "-shortest",
                         str(cls.media / "wide clip.mp4")], check=True)
         subprocess.run([*make, "testsrc2=s=360x640:r=30:d=6", str(cls.media / "silent.mp4")], check=True)
@@ -116,7 +116,7 @@ class Making(unittest.TestCase):
 
     def test_a_story_of_pictures_and_clips_is_read_aloud(self):
         line = self.media / "line.wav"  # stands in for the voice: 1.6 seconds that can be heard, with quiet around them
-        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=300:d=1.6:r=24000", "-af", "adelay=300,apad=pad_dur=0.4",
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=300:d=1.6:r=24000", "-af", "adelay=300,apad=pad_dur=0.4",
                         "-ac", "1", str(line)], check=True)
         said = []
 
@@ -127,7 +127,7 @@ class Making(unittest.TestCase):
         plan = {"voice": "woman", "speed": 1.25, "end": "Lemon Hill", "picture": "wide.png", "shots": [
             {"clip": "photo.jpg", "say": "In this town, nobody opens the \u2018door\u2019."}, {"clip": "wide clip.mp4", "at": 1, "say": "*Nobody.*"},
             {"clip": "wide.png", "say": "Then it knocked, three times."}]}
-        subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(self.media / "wide.png"), str(self.media / "photo.jpg")], check=True)
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-i", str(self.media / "wide.png"), str(self.media / "photo.jpg")], check=True)
         with mock.patch.object(video.voice, "speak", speak):
             code, out = self.plan("story.json", **plan)
             self.assertEqual(code, 0, out)
@@ -154,7 +154,7 @@ class Making(unittest.TestCase):
     def test_a_shot_too_short_for_its_words_is_refused(self):
         def speak(text, name, speed, out):
             out.parent.mkdir(exist_ok=True)
-            subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=300:d=3:r=24000", "-ac", "1", str(out)], check=True)
+            subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=300:d=3:r=24000", "-ac", "1", str(out)], check=True)
         said = io.StringIO()
         with mock.patch.object(video.voice, "speak", speak), redirect_stderr(said):
             code, _ = self.plan("tight.json", voice="man", shots=[{"clip": "wide.png", "seconds": 1, "say": "Far too many words"}] * 3)

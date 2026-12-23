@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from openro import store  # noqa: E402
+from openro import studio as studio_cli  # noqa: E402
 from openro.studio import link, play, session, where  # noqa: E402
 
 HELPER = '''
@@ -182,6 +183,28 @@ class Crashes(unittest.TestCase):
         with self.assertRaises(link.Gone):
             self.look("play", "play", "play")
         self.assertEqual(self.opened, 2)
+
+
+class Cli(unittest.TestCase):
+    def test_tools_fails_fast_when_studio_is_closed(self):
+        with mock.patch.object(where, "running", lambda: False), \
+                mock.patch.object(link, "open_link", side_effect=AssertionError("should not launch helper")):
+            with self.assertRaisesRegex(store.Stop, "Studio is not open"):
+                studio_cli._tools()
+
+    def test_open_accepts_positional_or_flag_game_name(self):
+        import argparse
+        for argv, expected in ((["open", "lemonade-grove"], "lemonade-grove"),
+                               (["--game", "lemonade-grove", "open"], "lemonade-grove")):
+            with self.subTest(argv=argv):
+                parser = argparse.ArgumentParser()
+                studio_cli.add_args(parser)
+                args = parser.parse_args(argv)
+                with mock.patch.object(store, "pick", return_value=(expected, {})) as pick, \
+                        mock.patch.object(play, "open_fresh", return_value=Fake([])), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(studio_cli.run(args), 0)
+                pick.assert_called_once_with(expected)
 
 
 if __name__ == "__main__":
