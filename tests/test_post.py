@@ -92,19 +92,25 @@ class Posting(unittest.TestCase):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
-        cls.browser = subprocess.Popen([headless(), "--headless", "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}", f"--user-data-dir={cls.home.name}/profile",
+        cls.browser = subprocess.Popen([headless(), "--headless", "--no-sandbox", "--disable-gpu", "--no-first-run",
+                                        "--password-store=basic", "--use-mock-keychain", "--disable-dev-shm-usage", f"--remote-debugging-port={port}", f"--user-data-dir={cls.home.name}/profile",
                                         "about:blank"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.at = f"http://127.0.0.1:{port}"
-        for _ in range(100):
+        for _ in range(300):  # its first start on a fresh computer can take most of a minute
             with contextlib.suppress(OSError):
                 urllib.request.urlopen(f"{cls.at}/json/version", timeout=2).close()
-                break
+                return
             time.sleep(0.2)
+        cls.tearDownClass()
+        raise unittest.SkipTest("the browser here never started to listen")
 
     @classmethod
     def tearDownClass(cls):
         cls.browser.terminate()
-        cls.browser.wait(10)
+        try:
+            cls.browser.wait(10)
+        except subprocess.TimeoutExpired:
+            cls.browser.kill()
         cls.server.shutdown()
         cls.server.server_close()
         with contextlib.suppress(OSError):
