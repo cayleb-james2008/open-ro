@@ -2,10 +2,11 @@
 local Props = script.Parent.props
 local field = require(script.Parent.Field)
 local make = require(script.Parent.Make)
+local Night = require(script.Parent.Night)
 local rays = require(script.Parent.Rays)
 
 local new, turn, vec, rgb = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
-local WHITE, PANE, WARM = rgb(252, 250, 244), rgb(140, 214, 248), rgb(255, 214, 130)
+local WHITE, WARM = rgb(252, 250, 244), rgb(255, 214, 130)
 local CYLINDER, BALL = Enum.PartType.Cylinder, Enum.PartType.Ball
 
 local Town = { places = {} }
@@ -33,21 +34,15 @@ local HOUSES = {
 	{ rgb(140, 104, 186), rgb(244, 232, 252) },
 }
 
-local function lit(house)
-	for _, part in house:GetDescendants() do
-		if part:IsA("BasePart") and part.Color == PANE then
-			part.Color, part.Material = WARM, Enum.Material.Neon
-		end
-	end
-end
-
 local function row(home, side, dark, snow)
 	for index = 0, 5 do
 		local z, colors = 34 - index * 27, HOUSES[(index * 2 + (side > 0 and 1 or 3)) % #HOUSES + 1]
 		local roof = if snow then rgb(244, 248, 255) else colors[1]
 		local house = put(home, "small-house", side * 38, z, side * 90, 1.55, { color = roof, walls = colors[2] })
 		if dark then
-			lit(house)
+			Night.lit(house)
+			Night.string(home, vec(side * 29, 10.5, z - 9), vec(side * 29, 10.5, z + 9), 12)
+			Night.pool(home, vec(side * 14, 3, z), if index % 2 == 0 then rgb(178, 96, 255) else rgb(255, 176, 104))
 		end
 		local tree = if snow then "tree-pine" else "tree-round"
 		put(home, tree, side * 27, z - 13.5, index * 70, 1.05, { snow = snow })
@@ -66,7 +61,7 @@ end
 
 function Town.places.street(home, dark, snow)
 	local ground = {}
-	local grass = if snow then rgb(236, 243, 252) else rgb(120, 188, 92)
+	local grass = if snow and dark then rgb(104, 118, 160) elseif snow then rgb(236, 243, 252) else rgb(120, 188, 92)
 	table.insert(ground, make(home, vec(700, 4, 700), new(0, -2.06, -100), grass))
 	table.insert(
 		ground,
@@ -82,7 +77,7 @@ function Town.places.street(home, dark, snow)
 				home,
 				vec(9, 1.4, 190),
 				new(side * 17.4, -0.35, -28),
-				if snow then rgb(226, 234, 246) else rgb(206, 204, 200)
+				if snow and dark then rgb(122, 134, 178) elseif snow then rgb(226, 234, 246) else rgb(206, 204, 200)
 			)
 		)
 		make(home, vec(0.9, 1.5, 190), new(side * 12.8, -0.3, -28), rgb(238, 236, 230))
@@ -95,7 +90,7 @@ function Town.places.street(home, dark, snow)
 			home,
 			vec(1.2, 74, 74),
 			new(0, -0.3, -150) * turn(0, 0, math.pi / 2),
-			if snow then rgb(222, 230, 244) else rgb(216, 206, 188),
+			if snow and dark then rgb(118, 130, 174) elseif snow then rgb(222, 230, 244) else rgb(216, 206, 188),
 			{ shape = CYLINDER }
 		)
 	)
@@ -124,7 +119,7 @@ function Town.places.street(home, dark, snow)
 			{ color = if snow then rgb(244, 248, 255) else HOUSES[index][1], walls = HOUSES[index][2] }
 		)
 		if dark then
-			lit(house)
+			Night.lit(house)
 		end
 	end
 	for index = 1, 9 do

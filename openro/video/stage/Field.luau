@@ -1,5 +1,6 @@
 -- Open land outside the town: grass and trees, or snow and tall ice. Good for a fight, a journey or a camp.
 local make = require(script.Parent.Make)
+local Night = require(script.Parent.Night)
 
 local new, turn, vec, rgb = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local BALL, CYLINDER, NEON = Enum.PartType.Ball, Enum.PartType.Cylinder, Enum.Material.Neon
@@ -11,14 +12,14 @@ end
 
 -- put(home, name, x, z, degrees, size, options) places a model of the props folder.
 return function(home, put, dark, snow)
-	local grass = if snow then rgb(224, 234, 248) else rgb(118, 186, 90)
+	local grass = if snow and dark then rgb(104, 118, 160) elseif snow then rgb(224, 234, 248) else rgb(118, 186, 90)
 	local ground =
 		{ make(home, vec(4, 620, 620), new(0, -2, 0) * turn(0, 0, math.pi / 2), grass, { shape = CYLINDER }) }
 	make(
 		home,
 		vec(4.1, 30, 30),
 		new(0, -2, 0) * turn(0, 0, math.pi / 2),
-		if snow then rgb(198, 216, 240) else rgb(206, 184, 132),
+		if snow and dark then rgb(84, 96, 138) elseif snow then rgb(198, 216, 240) else rgb(206, 184, 132),
 		{ shape = CYLINDER, shadow = false }
 	)
 	for index = 1, 13 do -- hills far away
@@ -44,6 +45,23 @@ return function(home, put, dark, snow)
 			1 + dice(index, 3) * 0.7,
 			{ snow = snow }
 		)
+		if dark and snow and index % 2 == 0 then
+			Night.tree(home, x, z, 1 + dice(index, 3) * 0.7)
+		end
+	end
+	if dark and snow then -- a village behind: lit windows, strings of lights, lamps and colour on the snow
+		for index, x in { -30, -11, 11, 30 } do
+			local house = put(home, "small-house", x, -44 - index % 2 * 5, 180, 1.3, { color = rgb(236, 242, 255) })
+			Night.lit(house)
+			local z = -36.5 - index % 2 * 5
+			Night.string(home, vec(x - 8, 11, z), vec(x + 8, 11, z), 11)
+		end
+		for _, side in { -1, 1 } do
+			put(home, "street-lamp", side * 10, -15, 0, 1)
+			Night.pool(home, vec(side * 9, 3, 2), rgb(255, 176, 104))
+			Night.pool(home, vec(side * 14, 3, -22), rgb(178, 96, 255), 30)
+		end
+		return ground
 	end
 	for index = 1, 9 do -- near ones, low, so that nobody disappears behind them
 		local side = if index % 2 == 0 then 1 else -1

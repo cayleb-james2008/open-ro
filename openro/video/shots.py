@@ -10,7 +10,7 @@ from . import ffmpeg, words
 WIDE, HIGH = 1080, 1920
 GROW = 0.035  # a still picture gets this much closer while it is shown, or it looks like a mistake
 # Pictures and clips store colors in different ways. All become the one way that phones expect, or the video changes in the middle.
-COLORS = "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+COLORS = "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709:chroma_location=left"
 FILL = "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{focus:g}:(ih-oh)/2"
 WHOLE = ("split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.12[c];"
          "[b]scale={w}:{h}:force_original_aspect_ratio=decrease[d];[c][d]overlay=(W-w)/2:(H-h)/2")

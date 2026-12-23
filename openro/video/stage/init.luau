@@ -6,6 +6,7 @@ local Storage = game:GetService("ServerStorage")
 local Air = require(script.Air)
 local Cast = require(script.Cast)
 local light = require(script.Light)
+local make = require(script.Make)
 local Moves = require(script.Moves)
 local thing = require(script.Things)
 local Town = require(script.Town)
@@ -90,7 +91,14 @@ function Stage.set(text)
 			people[about.is], dressed = person, true
 		end
 		person.model.Parent = workspace
+		local key -- at night a warm light in front of the face, or everybody is blue. Who glows has a light of their own.
+		if DARK[scene.light] and not looks.glow then
+			key = make(now.props, Vector3.one * 0.1, CFrame.new(), Color3.new(), { clear = 1, shadow = false })
+			local glow = Instance.new("PointLight")
+			glow.Color, glow.Brightness, glow.Range, glow.Parent = Color3.fromRGB(255, 208, 172), 0.28, 8 * person.size, key
+		end
 		table.insert(now.all, {
+			key = key,
 			name = about.is,
 			person = person,
 			model = person.model,
@@ -192,6 +200,10 @@ function Stage.show(t, angle)
 			local does = about.does or (about.to and "walk" or "stand")
 			Moves.pose(one.person, does, one.at, yaw(one, turned), t, one.gone / one.person.size, about.head)
 			one.person.face:show(about.face or "neutral", t, about.talks)
+			if one.key then
+				local head = one.model.Head.CFrame
+				one.key.Position = head.Position + (head.LookVector * 3.6 + Vector3.new(0, 1, 0)) * one.person.size
+			end
 		elseif one.about.held then
 			local holder = named(one.about.held)
 			local at = hand(holder, "Right Arm")

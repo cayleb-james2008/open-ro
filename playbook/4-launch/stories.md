@@ -96,6 +96,6 @@ A step, a knock, a bang makes a scene real: `"hear": [{ "file": "door.ogg", "fro
 
 ## 7. Before the person sees it
 
-Open `last-lemon-look.png`, a frame of every second. Then give it to a fresh agent: "What happens here? What looks wrong?" Fix what it finds. Usual mistakes: a word over a face, two shots that look the same, a joke nobody gets without knowing the game.
+Open `last-lemon-look.png`, a frame of every second. Put it next to the frames of a video that worked and compare one thing at a time: how dark the sky is, whether the light comes from lamps and windows, whether faces are warm and big, and whether any word covers a face. Then give it to a fresh agent: "What happens here? What looks wrong?" Fix what it finds. Usual mistakes: a word over a face, two shots that look the same, a joke nobody gets without knowing the game.
 
 [Post it](videos.md) when the person says yes.
