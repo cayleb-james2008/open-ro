@@ -60,6 +60,11 @@ def running() -> bool:
         return True
 
 
+def running_inside() -> bool:
+    """Is this command part of a round's own work, with nobody there?"""
+    return bool(os.environ.get("OPENRO_ROUND"))
+
+
 def refuse_in_round(what: str) -> None:
     if running():
         raise store.Stop(f"A daily round is working right now, and {what} is only done with the person there. Write what "

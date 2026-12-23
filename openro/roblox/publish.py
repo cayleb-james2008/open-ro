@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .. import build, store
+from .. import build, rounds, store
 from . import api, first, page, placefile, restart, state, versions
 from .answers import Refused, Unsure, whole
 
@@ -176,6 +176,8 @@ def add_args(parser) -> None:
 
 
 def run(args) -> int:
+    if args.replace:  # only the person can say that their game may be replaced
+        rounds.refuse_in_round("replacing a game on Roblox")
     slug, game = state.pick(args.game)
     if not args.restart or args.undo or args.file or args.found:  # only moving people replaces nothing
         kept_there(game, args.undo)

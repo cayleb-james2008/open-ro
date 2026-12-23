@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from .. import store
+from .. import rounds, store
 from . import browser
 from .sites import SITES
 
@@ -133,6 +133,8 @@ def where(asked: list[str] | None) -> list[str]:
 
 
 def run(args) -> int:
+    if args.yes:  # the person's yes cannot be given while nobody is there
+        rounds.refuse_in_round("posting")
     slug, _ = store.pick(args.game)
     if store.person().get("age") == "under-13" and (args.video or args.sign_in):
         raise store.Stop("These sites are for people of 13 and older. A parent can post the video from their own account: give them the file.")

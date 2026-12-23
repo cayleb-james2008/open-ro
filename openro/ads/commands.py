@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .. import limits, store
+from .. import limits, rounds, store
 from ..roblox import state
 from . import book, daily, flow, money, plan, ready
 
@@ -33,6 +33,8 @@ def add_args(parser) -> None:
 def run(args) -> int:
     if not args.verb:
         return overview()
+    if args.verb == "start":  # it would end a pause of the person
+        rounds.refuse_in_round("starting an ad")
     if args.verb in ALL_GAMES:
         return getattr(daily, args.verb)(_which(args.game) if args.game else None)
     slug, game = state.pick(args.game or (book.last_plan().get("slug") if args.verb == "start" else None))
