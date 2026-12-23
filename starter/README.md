@@ -105,7 +105,7 @@ Far parts are only on a player's device when they come near, so use `WaitForChil
 
 Themes: `bubble`, `jungle`, `space`, `spooky`, `blocks`. Set one in `GameConfig.theme`.
 
-Icons: `coin gem star heart bolt gear bag close plus minus check lock arrow up trophy gift music sound clock person map info`. The number of a picture on Roblox works too.
+Icons: `coin gem star heart bolt gear bag close plus minus check lock arrow up trophy gift music sound clock person map info leaf sword shield flame`. The number of a picture on Roblox works too.
 
 Everything is named after its words: `./ro studio click LocalPlayer.PlayerGui.Hud.Buttons.Shop`, then `LocalPlayer.PlayerGui.Menus.Shop.Body.vip.Buy`.
 
