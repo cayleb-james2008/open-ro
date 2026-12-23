@@ -84,7 +84,7 @@ def film(slug: str, plan: dict, folder: Path) -> None:
     print(f"Rendering {len(todo)} shots in Blender ({plan.get('style')}, {res_w}x{res_h} -> 1080x1920, {samples} samples)...", flush=True)
     for where, shot, act in todo:
         start = time.monotonic()
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
             tmp = Path(temp)
             frames_dir = tmp / "frames"
             frames_dir.mkdir()
@@ -97,7 +97,7 @@ def film(slug: str, plan: dict, folder: Path) -> None:
                    "-vf", "scale=1080:1920:flags=lanczos,format=yuv420p",
                    "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-video_track_timescale", "30000",
                    "-frames:v", str(shot["frames"]), str(clip))
-            os.replace(clip, shot["file"])
+            shutil.move(str(clip), str(shot["file"]))
         print(f"  {where}: {shot['frames'] / FRAMES:.1f}s rendered in {time.monotonic() - start:.1f}s", flush=True)
 
 
