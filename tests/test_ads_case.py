@@ -48,6 +48,10 @@ def days_of(world) -> SimpleNamespace:
     return SimpleNamespace(date=Day, timedelta=dt.timedelta)
 
 
+# Hundreds of starts against the stand-in. Windows runs out of network ports partway and every test after it fails.
+HEAVY = unittest.skipIf(os.name == "nt", "runs on Linux and Mac: too many connections for Windows")
+
+
 class Case(unittest.TestCase):
     ALLOWED = 50.0
 

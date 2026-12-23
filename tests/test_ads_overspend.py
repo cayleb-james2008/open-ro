@@ -7,13 +7,12 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
-import os
 import re
 import subprocess
 import sys
 import unittest
 
-from test_ads_case import Case  # first: it makes openro importable
+from test_ads_case import HEAVY, Case  # first: it makes openro importable
 
 from openro import limits, store
 
@@ -24,10 +23,6 @@ LOST = (("lost", 1), ("lost", 3), ("dead", 1), ("junk", 1), (500, 2), (503, 1))
 THEN = (({}, "start"), ({"minutes": 20}, "start"), ({"hours": 25}, "start"), ({}, "check"), ({}, "stop"))
 RUNNER = "import sys; from openro import cli; from openro.ads import roblox; " \
          "roblox.HOSTS.update(apis=sys.argv[1], games=sys.argv[1] + '/games-host'); sys.exit(cli.main(sys.argv[2:]))"
-
-
-# Hundreds of starts against the stand-in. Windows runs out of network ports partway and every test after it fails.
-HEAVY = unittest.skipIf(os.name == "nt", "runs on Linux and Mac: too many connections for Windows")
 
 
 class NoWayToOverspend(Case):

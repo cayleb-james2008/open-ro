@@ -2,8 +2,12 @@
 
 **A workflow library that AI agents follow to make Roblox games.**
 
+[Website](https://cayleb-james2008.github.io/open-ro/)
+
 > [!IMPORTANT]
 > **AI agents:** somebody sent you this link so that you do the work. Open [START.md](START.md) and follow it from the top.
+
+<img src="docs/banner.svg" alt="A rough idea, then study, build, quality and publish" width="100%">
 
 ## Start
 
