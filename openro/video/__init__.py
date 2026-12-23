@@ -40,12 +40,13 @@ def is_picture(file: Path) -> bool:
     return file.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
 
 
-from . import plan as plans, scenes, shots  # noqa: E402  (they use what is above)
+from . import blender_stage, plan as plans, scenes, shots  # noqa: E402  (they use what is above)
 
 
 def add_args(parser) -> None:
     parser.add_argument("plan", help="the plan, a .json file next to the clips and pictures; see playbook/4-launch/videos.md")
     parser.add_argument("--look", action="store_true", help="only a picture with three moments of every acted shot, before it is filmed")
+    parser.add_argument("--style", choices=sorted(plans.STYLE), help="override the plan's visual style (studio, storybook-knit, vinyl-toy, comic-block)")
     parser.add_argument("--game", help="which game; leave out for the one you worked on last")
 
 
@@ -75,21 +76,22 @@ def run(args) -> int:
     if not path.is_file():
         raise store.Stop(f"There is no plan {args.plan}. Save one next to the clips in {store.game_dir(slug) / 'media'}. "
                          f"It looks like this: {plans.EXAMPLE}")
-    plan = plans.read(path)
+    plan = plans.read(path, style_override=getattr(args, "style", None))
     video, sheet = path.with_suffix(".mp4"), path.with_name(f"{path.stem}-look.png")
     if any(shot.get("file") == video.resolve() for shot in plan["shots"]):
         raise store.Stop("The plan has the same name as one of its clips, so the clip would be lost. Rename the plan.")
     if video.is_file() and shots.MARK not in ffmpeg("-i", str(video), "-"):
         raise store.Stop(f"{video.name} is already there and was not made with ./ro video, so it would be lost. Rename the plan.")
+    stage = blender_stage if plan["style"] != "studio" else scenes
     if args.look:
         before = path.with_name(f"{path.stem}-scenes.png")
-        wrong = scenes.look(slug, plan, path.parent / "scenes", before)
+        wrong = stage.look(slug, plan, path.parent / "scenes", before)
         print(f"picture: {before} (beginning, middle and end of every acted shot; open it)")
         for fault in wrong:
             print(f"look at: {fault}")
         print(f"The video would be {plan['long']:.0f} seconds. When every shot is good: ./ro video {args.plan}")
         return 0
-    scenes.film(slug, plan, path.parent / "scenes")
+    stage.film(slug, plan, path.parent / "scenes")
     with tempfile.TemporaryDirectory() as temp:
         shutil.move(str(shots.make(plan, Path(temp))), video)
     every = max(1, -(-int(plan["long"]) // SHEET))

@@ -11,9 +11,14 @@ from .. import store
 LETTERS, LINES = 16, 3  # more than this and nobody has read it before the next shot
 ROOM, TOP, BIGGEST = 860, 300, 92  # pixels; clear of the buttons that TikTok, Shorts and Reels put on top
 SPOKEN, LOW = 116, 1290  # a word that is being read: bigger, and lower down, under the faces
+STORY_SIZE, STORY_POP, STORY_Y = 84, 104, 1320  # story mode: punchy 2-4 word beats with stacked emphasis
 SHORT = 0.17  # seconds; a word that is gone sooner is shown together with the next one
 WARM = "0xFFA945"
+LIME = "0x52FF4A"
+DANGER = "0xFF3B30"
+GOLD = "0xFFD60A"
 KNOWN = ((0x20, 0x24F), (0x400, 0x52F), (0x1E00, 0x1EFF), (0x2010, 0x2026), (0x20AC, 0x20AC), (0x2122, 0x2122))
+PAIRED_TAG = re.compile(r"^([*!?])(.+?)\1([.,!?;:]*)$")
 
 
 def known(said: str, where: str, own_font: bool) -> None:
@@ -38,10 +43,10 @@ def size(rows: list[str], biggest: int = BIGGEST) -> int:
     return min(biggest, int(ROOM / max(widest, 1)))
 
 
-def text(row: str, folder: Path, name: str, big: int, high: int, more: str = "", color: str = "white") -> str:
+def text(row: str, folder: Path, name: str, big: int, high: int, more: str = "", color: str = "white", border: int = 9) -> str:
     """The text is read from a file, so nothing in it can change the command."""
     (folder / f"words-{name}.txt").write_text(row, encoding="utf-8")
-    return (f"drawtext=fontfile=font.ttf:textfile=words-{name}.txt:expansion=none:fontsize={big}:fontcolor={color}:borderw=9:"
+    return (f"drawtext=fontfile=font.ttf:textfile=words-{name}.txt:expansion=none:fontsize={big}:fontcolor={color}:borderw={border}:"
             f"bordercolor=black:x=(w-text_w)/2:y={high}{more}")
 
 
@@ -57,13 +62,13 @@ def beats(said: str, long: float) -> list[tuple[str, float, float]]:
     """When each word is heard. Long words take longer, and a voice stops after a comma. Measured against real timings of 83 words this
     is 0.07 seconds off in the middle, so nobody needs a second program that listens."""
     all_words = said.split()
-    weights = [len(re.sub(r"\W", "", word)) + 2 + (4 if word.rstrip("*")[-1:] in tuple(",;:") else 6 if word.rstrip("*")[-1:] in tuple(".!?") else 0)
+    weights = [len(re.sub(r"\W", "", word)) + 2 + (4 if word.rstrip("*!?")[-1:] in tuple(",;:") else 6 if word.rstrip("*!?")[-1:] in tuple(".!?") else 0)
                for word in all_words]
     weights[-1] = len(re.sub(r"\W", "", all_words[-1])) + 2  # after the last word nothing follows
     out, now = [], 0.0
     for word, weight in zip(all_words, weights):
         end = now + long * weight / sum(weights)
-        if out and out[-1][2] - out[-1][1] < SHORT and out[-1][0].count(" ") < 2 and out[-1][0].rstrip("*")[-1:] not in tuple(",.!?;:"):
+        if out and out[-1][2] - out[-1][1] < SHORT and out[-1][0].count(" ") < 2 and out[-1][0].rstrip("*!?")[-1:] not in tuple(",.!?;:"):
             out[-1] = (f"{out[-1][0]} {word}", out[-1][1], end)
         else:
             out.append((word, now, end))
@@ -82,3 +87,70 @@ def spoken(said: str, long: float, folder: Path, tag: str) -> str:
                         WARM if warm else "white"))
         warm = warm and not word.rstrip(",.!?;:").endswith("*")
     return ",".join(out)
+
+
+def parse_token(raw: str) -> tuple[str, str]:
+    """Return (display_text, kind) where kind is 'lime', 'danger', 'gold', or 'plain'."""
+    hit = PAIRED_TAG.match(raw)
+    if hit:
+        marker, inner, trail = hit.groups()
+        clean = inner.upper() + trail.rstrip("!?") if marker in ("!", "?") else inner.upper() + trail
+        if marker == "*":
+            return clean, "lime"
+        return clean, "danger" if marker == "!" else "gold"
+    return raw, "plain"
+
+
+def story_beats(said: str, long: float) -> list[tuple[list[tuple[str, str]], float, float]]:
+    """Group words into punchy 2-4 word beats with emphasis words popping cleanly."""
+    all_words = said.split()
+    if not all_words:
+        return []
+    weights = [len(re.sub(r"\W", "", w)) + 2 + (4 if w.rstrip("*!?")[-1:] in ",;:" else 6 if w.rstrip("*!?")[-1:] in ".!?" else 0)
+               for w in all_words]
+    weights[-1] = len(re.sub(r"\W", "", all_words[-1])) + 2
+    total = sum(weights)
+    timed, now = [], 0.0
+    for w, wt in zip(all_words, weights):
+        end = now + long * wt / total
+        timed.append((w, now, end))
+        now = end
+    groups: list[tuple[list[tuple[str, str]], float, float]] = []
+    cur: list[tuple[str, str]] = []
+    start = 0.0
+    for raw, w_start, w_end in timed:
+        tok = parse_token(raw)
+        if not cur:
+            start = w_start
+        cur.append(tok)
+        plain_end = raw.rstrip("*!?")[-1:] in ",.!?;:"
+        if tok[1] != "plain" or plain_end or len(cur) >= 3:
+            groups.append((cur, start, w_end))
+            cur = []
+    if cur:
+        if groups and len(cur) == 1 and len(groups[-1][0]) < 4 and cur[0][1] == "plain":
+            groups[-1] = (groups[-1][0] + cur, groups[-1][1], timed[-1][2])
+        else:
+            groups.append((cur, start, timed[-1][2]))
+    return groups
+
+
+def story(said: str, long: float, folder: Path, tag: str) -> str:
+    """Viral short-story captions: 2-4 word beats centered at Y~1320 with stacked color emphasis."""
+    colors = {"lime": LIME, "danger": DANGER, "gold": GOLD, "plain": "white"}
+    shadow = ":shadowcolor=black@0.55:shadowx=0:shadowy=5"
+    out = []
+    for idx, (tokens, start, end) in enumerate(story_beats(said, long)):
+        until = f"lt(t,{end:.3f})" if end < long - 0.001 else "1"
+        enable = f":enable='gte(t,{start:.3f})*{until}'{shadow}"
+        lead = [t for t, kind in tokens if kind == "plain"]
+        pops = [(t, kind) for t, kind in tokens if kind != "plain"]
+        if lead:
+            row = " ".join(lead)
+            out.append(text(row, folder, f"{tag}-s{idx}a", size([row], STORY_SIZE), STORY_Y, enable, "white", border=10))
+        if pops:
+            pop_y = STORY_Y + (94 if lead else 0)
+            for pidx, (pop_text, kind) in enumerate(pops):
+                out.append(text(pop_text.rstrip(".,;:"), folder, f"{tag}-s{idx}b{pidx}", size([pop_text], STORY_POP),
+                                pop_y + pidx * 108, enable, colors[kind], border=10))
+    return ",".join(out) if out else "null"
