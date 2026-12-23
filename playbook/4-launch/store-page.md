@@ -28,7 +28,7 @@ Set up the scene in Studio with the game's own things, close by and a little fro
 ./ro studio shot --camera 6 3 10 --look 0 5 0
 ```
 
-Change the camera, the character and the light, and take ten. If your app can make pictures, the best shot is the example it stays true to. Then run [would somebody pick it](#would-somebody-pick-it). The person chooses.
+Change the camera, the character and the light, and take ten HUD-free shots with `./ro studio shot --clean --camera X Y Z --look X Y Z`. If your app can make pictures, the best shot is the example it stays true to. Then run [would somebody pick it](#would-somebody-pick-it). The person chooses.
 
 | Picture | Size | How many |
 | --- | --- | --- |

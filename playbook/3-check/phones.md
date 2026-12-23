@@ -20,7 +20,7 @@ Measure at the fullest place and the busiest moment: every plot built, every pet
 
 ## Every window on a small screen
 
-Look at every window, shop and message at 667 x 375 and at 844 x 390: nothing cut off, nothing covered. `./ro play` measures the first screen only, so open the others yourself: [screens](../2-build/screens.md).
+Look at every window, shop and message at 667 x 375 and at 844 x 390: nothing cut off, nothing covered. Start with `./ro play --view small-phone --view phone --view computer`; `./ro play` measures the first screen only, so open the others yourself: [screens](../2-build/screens.md).
 
 ## On a real phone
 

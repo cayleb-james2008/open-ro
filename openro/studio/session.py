@@ -121,10 +121,31 @@ class Studio:
         if self.playing():
             self.tool("start_stop_play", 60, is_start=False)
 
-    def picture(self, target: Path, camera: list | None = None, look: list | None = None) -> Path:
+    def picture(self, target: Path, camera: list | None = None, look: list | None = None, clean: bool = False) -> Path:
         view = CLIENT if self.playing() else EDIT
-        extra = {"camera_position": camera, "look_at_position": look} if camera and look else {}
-        answer = self.tool("screen_capture", 60, capture_id="ScreenCapture_1", datamodel_type=view, **extra)
+        hide = clean and view == CLIENT
+        if hide:
+            self.luau(
+                "local pg = game:GetService('Players').LocalPlayer:FindFirstChildOfClass('PlayerGui')\n"
+                "local saved = {}\n"
+                "if pg then for _, g in pg:GetChildren() do if g:IsA('ScreenGui') then "
+                "saved[g] = g.Enabled; g.Enabled = false end end end\n"
+                "_G._openroCleanGuis = saved\nreturn 'hidden'",
+                CLIENT,
+            )
+        try:
+            extra = {"camera_position": camera, "look_at_position": look} if camera and look else {}
+            answer = self.tool("screen_capture", 60, capture_id="ScreenCapture_1", datamodel_type=view, **extra)
+        finally:
+            if hide:
+                try:
+                    self.luau(
+                        "for g, was in (_G._openroCleanGuis or {}) do if g.Parent then g.Enabled = was end end\n"
+                        "_G._openroCleanGuis = nil\nreturn 'restored'",
+                        CLIENT,
+                    )
+                except store.Stop:
+                    pass
         image = next((part for part in answer.get("content", []) if part.get("type") == "image"), None)
         if not image:
             raise store.Stop("Studio took no picture. Its window must be open and not minimized.")

@@ -130,6 +130,30 @@ local ICONS = {
 		{ 50, 60, 15, 38, 0, 0.6, "light", over = true },
 		color = "main",
 	},
+	leaf = {
+		{ 52, 46, 62, 62, -45, 0.65 },
+		{ 30, 74, 34, 12, -45, 0.8 },
+		{ 50, 49, 10, 46, 45, 0.8, "light", over = true },
+		color = "good",
+	},
+	sword = {
+		{ 60, 40, 20, 66, 45, 0.35 },
+		{ 36, 64, 48, 14, -45, 0.4, "gold" },
+		{ 24, 76, 16, 28, 45, 0.4, "dark" },
+		color = "pale",
+	},
+	shield = {
+		{ 50, 36, 68, 48, 0, 0.3 },
+		{ 50, 58, 48, 48, 45, 0.2 },
+		{ 50, 48, 16, 38, 0, 0.5, "light", over = true },
+		color = "sky",
+	},
+	flame = {
+		{ 50, 62, 62, 62, 0, 1 },
+		{ 50, 40, 44, 54, 45, 0.3 },
+		{ 50, 66, 34, 36, 0, 1, "gold", over = true },
+		color = "bad",
+	},
 }
 ICONS.star.color = "gold"
 table.insert(ICONS.star, { 39, 44, 8, 17, 40, 1, "light", over = true })

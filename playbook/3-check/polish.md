@@ -28,6 +28,16 @@ Before you make anything prettier, go through [is it ready?](ready.md). A no the
 
 Then work on the lines that say not yet, one change at a time, as below. Start with the main action and the first minute: nothing else saves a dull one. After each round, fill the table again with a **new** fresh agent, and keep the old table so you can see movement.
 
+## Before asking a fresh judge
+
+Gather this evidence first so every row can be graded honestly instead of "cannot tell":
+
+- **Screens and saves:** `./ro play --view small-phone --view phone --view computer --save middle --save late --save yesterday` (confirm returning-player growth or the Welcome Back banner stays visible after the 6s settle).
+- **Main action and feel:** `./ro studio video --seconds 5` while performing the main action via `walk`/`press`/`click` (if Studio video returns no file, take a rapid 3–5 shot action sequence showing particles, floating reward text, and state change), plus measured `first reward (s)` and `first purchase (s)` in `notes.md` beside the three `bar/` games.
+- **Together:** `./ro play --players 2` verifying per-player plots or roles, a 1-tap Invite Friend button, and a visible multiplayer bonus on the HUD.
+- **Store pictures:** `./ro studio shot --clean` for a HUD-free wide thumbnail and clean icon composition, placed small beside `bar/look.png`.
+- **Shop (pre-publish):** 3 fair items in `GameConfig.shop`, passing offline shop tests, zero popups in the first minute, and the whole game playable without paying (live prices load once `ProductIds` are created on Roblox).
+
 A line still not yet after three rounds: change the approach, not the details. If it truly cannot pass, for example because nobody can listen to it, write why and tell the person in plain words. Never mark it pass.
 
 Tell the person what is better and show pictures. Nobody can promise how many players will come, so do not.

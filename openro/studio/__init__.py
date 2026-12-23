@@ -26,6 +26,7 @@ def add_args(parser) -> None:
     shot = verbs.add_parser("shot", help="take a picture of what Studio shows now")
     shot.add_argument("--camera", nargs=3, type=float, metavar=("X", "Y", "Z"), help="stand here")
     shot.add_argument("--look", nargs=3, type=float, metavar=("X", "Y", "Z"), help="and look there")
+    shot.add_argument("--clean", action="store_true", help="hide the screen HUD while taking the picture")
     view = verbs.add_parser("view", help="show the game as another device does")
     view.add_argument("device", choices=[*screens.VIEWS, "normal"])
     verbs.add_parser("screen", help="list what is cut off, too small or in the way on the player's screen now")
@@ -147,7 +148,7 @@ def _in_studio(args, slug: str, game: dict) -> int:
             for row in play.troubles(studio) if studio.playing() else []:
                 print(f"{row['kind']} on the {row['side']}, {row['times']} times: {row['say']}")
         elif args.verb == "shot":
-            print(f"OPEN and look at it: {studio.picture(_picture_name(slug), args.camera, args.look)}")
+            print(f"OPEN and look at it: {studio.picture(_picture_name(slug), args.camera, args.look, args.clean)}")
         elif args.verb == "view":
             if args.device == "normal":
                 screens.restore(studio, "default")
