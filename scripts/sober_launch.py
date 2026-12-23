@@ -11,6 +11,7 @@ import os
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from urllib.parse import quote
 
 import sober_owner
 
@@ -120,11 +121,13 @@ def sober_launch(
     isolated_data_dir: Path | None = None,
     wayland_sock: Path | None = None,
     environ: Mapping[str, str] | None = None,
+    launch_data: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """The command and environment that open the client on the hidden desktop only.
 
     By default it runs in the private Xwayland display `xdisp`. With `wayland_sock` it runs natively on that hidden
-    Wayland desktop, which keeps the mouse working once a game locks it.
+    Wayland desktop, which keeps the mouse working once a game locks it. `launch_data` is what the game reads as
+    `Player:GetJoinData().LaunchData`.
     """
     # flatpak mounts the X socket of its own DISPLAY, whatever --env says inside: with the desktop's the game
     # opened on the owner's screen (16 Dec 2026). So the launcher itself gets only the private one.
@@ -144,5 +147,8 @@ def sober_launch(
                "--unset-env=DISPLAY", "--unset-env=HYPRLAND_INSTANCE_SIGNATURE"]
     if isolated_data_dir is not None:
         cmd += [f"--filesystem={isolated_data_dir}", f"--env=XDG_DATA_HOME={isolated_data_dir}"]
-    cmd += ["org.vinegarhq.Sober", f"roblox://placeId={place_id}"]
+    link = f"roblox://placeId={place_id}"
+    if launch_data:
+        link += f"&launchData={quote(launch_data, safe='')}"
+    cmd += ["org.vinegarhq.Sober", link]
     return cmd, env

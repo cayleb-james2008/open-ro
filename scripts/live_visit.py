@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A real visit to a Roblox place with a real mouse and keyboard, one command at a time.
 
-    python3 scripts/live_visit.py PLACE_ID OUTDIR [MAX_MINUTES]      (default 12 minutes)
+    python3 scripts/live_visit.py PLACE_ID OUTDIR [MAX_MINUTES] [--launch-data TEXT]     (default 12 minutes)
+
+TEXT reaches the game as `Player:GetJoinData().LaunchData`: a game can use it to give our visits a save of their own.
 
 The client runs natively on a hidden Wayland desktop (never the owner's), so the mouse keeps working once a game locks
 it. Use a new OUTDIR for each visit. Append one JSON object per line to OUTDIR/cmd.jsonl (each line ends with a newline). Places are 0..1 of the screen.
@@ -195,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("place_id", type=int)
     ap.add_argument("out", type=Path, help="output folder; cmd.jsonl in it is emptied")
     ap.add_argument("minutes", type=float, nargs="?", default=12.0, help="time limit (default 12)")
+    ap.add_argument("--launch-data", help="what the game reads as the player's LaunchData")
     args = ap.parse_args(argv)
     out = args.out.expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -208,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         def say(*words: Any) -> None:
             print(f"{time.monotonic() - start:7.1f}", time.strftime("%H:%M:%S"), *words, file=log)
 
-        rig = scout.IsolatedSoberRig(place_id=args.place_id, slug="live-visit", out_dir=out, fps=6, native=True)
+        rig = scout.IsolatedSoberRig(place_id=args.place_id, slug="live-visit", out_dir=out, fps=6, native=True,
+                                     launch_data=args.launch_data)
         # A hangup or a kill must still stop the client, which runs in its own session. An ignored one (nohup) stays so.
         before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
         for sig, handler in before.items():
