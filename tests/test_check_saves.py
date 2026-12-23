@@ -49,6 +49,17 @@ class Saves(Case):
             with self.subTest(what=what):
                 self.catches(f"puts a {kind} in the save", requests=home.format(what=what))
         self.quiet(requests=home.format(what="{ x = spot.X, y = spot.Y, z = spot.Z }"))
+        # Indexing a world table by saved data must not be mistaken for writing into session.save.
+        self.quiet(before="""local plotRefs = {}
+local function paint(session, info)
+    plotRefs[session.save.plots[1]].soil.Color = Color3.new(1, 0, 0)
+    plotRefs[info].billboard.StudsOffset = Vector3.new(0, 3, 0)
+end""")
+        self.catches("puts a Color3 in the save",
+                     requests="""paint = { every = 1, run = function(session)
+            session.save.plots[1].color = Color3.new(1, 0, 0)
+            return true
+        end }""")
 
     def test_a_pass_kept_for_good(self):
         car = "car = {{ every = 1, run = function(session) {body} return true end }}"

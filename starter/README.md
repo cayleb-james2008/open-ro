@@ -129,6 +129,10 @@ All of it follows the player's settings for volume and less movement. Buttons, m
 
 `./ro check` runs every `tests/*.spec.luau`: the real server and the real screens, on a clock that only moves when you say so. `tests/World.luau` starts the game and lets players join, leave and save, on its own clock. What one player can see and press is in `tests/standins/Screen.luau` (`press`, `tap`, `words`, `await`, `problems`), and `tests/standins/Device.luau` adds `key`, `ask`, `view` and `resize`.
 
+Assertions in `tests/check.luau`: `check.that(ok, why)`, `check.same(got, wanted, why)`, `check.quiet(world, why)`, `check.warned(world, words, why)`, `check.reads(person, words, why)`, and `check.screen(person, why)`.
+
+Roblox globals like `Vector3` and `Color3` are injected into game scripts, not into `.spec.luau` files. If a spec needs one, load it directly: `local Vector3 = require("@lune/roblox").Vector3`.
+
 ```lua
 local World = require("./World")
 local check = require("./check")("hats")

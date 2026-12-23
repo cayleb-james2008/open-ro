@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .. import store
-from . import keep, link, play, screens, scripts, session, things
+from . import keep, link, play, screens, scripts, session, things, where
 
 SIDES = {"edit": session.EDIT, "server": session.SERVER, "client": session.CLIENT}
 PLAYING = ("start", "screen", "walk", "click", "press", "video")  # these need a running game, so they press Play when it is not
@@ -18,7 +18,8 @@ PLAYING = ("start", "screen", "walk", "click", "press", "video")  # these need a
 def add_args(parser) -> None:
     parser.add_argument("--game", help="which game; leave out for the one you worked on last")
     verbs = parser.add_subparsers(dest="verb", required=True)
-    verbs.add_parser("open", help="build the game and open it in Studio")
+    open_cmd = verbs.add_parser("open", help="build the game and open it in Studio")
+    open_cmd.add_argument("game_name", nargs="?", help="which game; leave out for the one you worked on last")
     verbs.add_parser("start", help="press Play; it goes on until ./ro studio stop")
     verbs.add_parser("stop", help="stop playing")
     verbs.add_parser("log", help="errors and warnings of the running game")
@@ -94,6 +95,8 @@ def _numbers(words: list[str], many: int) -> list[float] | None:
 
 
 def _tools() -> int:
+    if where.running() is False:
+        raise store.Stop("Studio is not open. Open it first: ./ro studio open")
     with link.open_link() as connection:
         for tool in connection.tools():
             print(f"{tool['name']:<28} {tool.get('description', '').splitlines()[0][:150]}")
@@ -191,7 +194,7 @@ def _in_studio(args, slug: str, game: dict) -> int:
 def run(args) -> int:
     if args.verb == "tools":
         return _tools()
-    slug, game = store.pick(args.game)
+    slug, game = store.pick(args.game or getattr(args, "game_name", None))
     if args.verb == "open":
         play.open_fresh(slug, game).link.close()
         print(f"{slug} is open in Studio.")

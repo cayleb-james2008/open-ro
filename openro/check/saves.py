@@ -142,6 +142,20 @@ def thrown_away(place) -> list:
 
 # ---------------------------------------------------------------- what is put into a save, whoever does it
 
+def _strip_keys(path: str) -> str:
+    """Drop bracketed index expressions so indexing a world table by saved data is not mistaken for writing the save."""
+    out: list[str] = []
+    depth = 0
+    for ch in path:
+        if ch == "[":
+            depth += 1
+        elif ch == "]" and depth:
+            depth -= 1
+        elif not depth:
+            out.append(ch)
+    return "".join(out)
+
+
 def cannot_save(value: Value, deep: int = 0) -> str:
     """What kind of thing in it Roblox cannot save, or nothing."""
     if value.sort:
@@ -165,7 +179,7 @@ class Watch:
 
     def change(self, flow, path, by, op, value, early) -> None:
         file, line = flow.where()
-        if op in ("=", "insert") and IN_SAVE.search(path) and "@" not in path:  # an attribute may hold a Vector3
+        if op in ("=", "insert") and IN_SAVE.search(_strip_keys(path)) and "@" not in path:  # an attribute may hold a Vector3
             sort = cannot_save(value)
             if sort:
                 self.out[file.path, line, "sort"] = problem(
