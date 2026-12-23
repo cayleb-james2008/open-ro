@@ -32,29 +32,29 @@ def _camera_pose(cam_spec, target: Vector, t: float, total: float, side_deg: flo
         moves = cam_spec.get("moves", "in")
 
     dist_map = {
-        "wide": 8.2,
-        "full": 5.2,
-        "half": 3.5,
-        "close": 2.65,
-        "window_low": 4.1,
+        "wide": 8.4,
+        "full": 5.3,
+        "half": 4.0,
+        "close": 3.35,
+        "window_low": 4.2,
         "low_hero": 4.1,
-        "over_shoulder": 3.1,
-        "shelf_low": 2.55,
+        "over_shoulder": 3.3,
+        "shelf_low": 2.65,
     }
     z_map = {
         "wide": 2.4,
-        "full": 1.65,
-        "half": 1.55,
-        "close": 1.68,
-        "window_low": 0.72,
-        "low_hero": 0.55,
-        "over_shoulder": 1.75,
-        "shelf_low": 2.35,
+        "full": 1.68,
+        "half": 1.62,
+        "close": target.z - 0.18,
+        "window_low": 0.82,
+        "low_hero": 0.62,
+        "over_shoulder": 1.80,
+        "shelf_low": 2.45,
     }
     dist = dist_map.get(shot_name, 5.4)
-    cam_z = z_map.get(shot_name, 1.65)
+    cam_z = z_map.get(shot_name, 1.68)
     if height == "low":
-        cam_z = min(cam_z, 0.75)
+        cam_z = min(cam_z, 0.82)
     elif height == "high":
         cam_z += 1.6
     elif height == "top":
@@ -64,9 +64,9 @@ def _camera_pose(cam_spec, target: Vector, t: float, total: float, side_deg: flo
     ease = u * u * (3.0 - 2.0 * u)
     ang = math.radians(side_deg)
     if moves == "in":
-        dist *= (1.0 - 0.14 * ease)
+        dist *= (1.0 - 0.12 * ease)
     elif moves == "out":
-        dist *= (0.90 + 0.16 * ease)
+        dist *= (0.90 + 0.14 * ease)
     elif moves == "around":
         ang += (ease - 0.5) * 0.52
     elif moves == "slide":
@@ -77,8 +77,10 @@ def _camera_pose(cam_spec, target: Vector, t: float, total: float, side_deg: flo
     if moves == "shake":
         shake = Vector((math.sin(t * 41.0) * 0.06, 0.0, math.cos(t * 37.0) * 0.05))
 
+    # For close-ups, shift aim slightly lower so the face sits above lower-third captions.
+    look_offset = Vector((0.0, 0.0, -0.34)) if shot_name == "close" else Vector((0.0, 0.0, 0.0))
     pos = target + Vector((math.sin(ang) * dist, -math.cos(ang) * dist, cam_z - target.z)) + shake
-    look_at = target + shake * 0.5
+    look_at = target + look_offset + shake * 0.5
     return pos, look_at
 
 
@@ -155,21 +157,23 @@ def _render_job(job: dict) -> None:
                 rig.apply_pose(a["rig"], a["does"], t)
 
             # Determine camera focus target
-            target = Vector((0.0, 0.0, 1.35))
+            shot_name = cam_spec.get("shot", "full") if isinstance(cam_spec, dict) else (cam_spec or "full")
+            aim_h = 1.80 if shot_name == "close" else 1.38
+            target = Vector((0.0, 0.0, aim_h))
             on = cam_spec.get("on") if isinstance(cam_spec, dict) else None
             if isinstance(on, list) and on:
                 pts = []
                 for nm in on:
                     for a in actors:
                         if a["id"] == nm:
-                            pts.append(a["rig"]["root"].location + Vector((0.0, 0.0, 1.35 * a["rig"]["scale"])))
+                            pts.append(a["rig"]["root"].location + Vector((0.0, 0.0, aim_h * a["rig"]["scale"])))
                     if nm in props:
                         pts.append(props[nm][0].location + Vector((0.0, 0.0, 0.45)))
                 if pts:
                     target = sum(pts, Vector((0, 0, 0))) / len(pts)
             elif actors:
                 a0 = actors[0]
-                target = a0["rig"]["root"].location + Vector((0.0, 0.0, 1.35 * a0["rig"]["scale"]))
+                target = a0["rig"]["root"].location + Vector((0.0, 0.0, aim_h * a0["rig"]["scale"]))
             elif props:
                 p0 = next(iter(props.values()))[0]
                 target = p0.location + Vector((0.0, 0.0, 0.65))
