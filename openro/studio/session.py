@@ -130,6 +130,8 @@ class Studio:
                 "local saved = {}\n"
                 "if pg then for _, g in pg:GetChildren() do if g:IsA('ScreenGui') then "
                 "saved[g] = g.Enabled; g.Enabled = false end end end\n"
+                "for _, g in workspace:GetDescendants() do if g:IsA('BillboardGui') then "
+                "saved[g] = g.Enabled; g.Enabled = false end end\n"
                 "_G._openroCleanGuis = saved\nreturn 'hidden'",
                 CLIENT,
             )

@@ -218,7 +218,12 @@ class Cli(unittest.TestCase):
                 return True
 
             def luau(self, code, place=session.EDIT, seconds=120):
-                self.calls.append(("luau", place, "g.Enabled = false" in code, "g.Enabled = was" in code))
+                self.calls.append((
+                    "luau",
+                    place,
+                    "g.Enabled = false" in code and "BillboardGui" in code,
+                    "g.Enabled = was" in code,
+                ))
                 return "ok"
 
             def tool(self, name, seconds=120, **arguments):

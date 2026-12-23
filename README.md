@@ -79,9 +79,12 @@ The guides are the product. The commands only do what an agent cannot do by itse
 
 | | State |
 | --- | --- |
-| Commands on Windows, Mac and Linux | Automated tests run on all three |
-| A game from one rough idea | Run once. It gave a playable game that was **still well short of the top games** |
-| Posting videos, Roblox ads, Discord setup | Tested against stand-ins. **Not yet run on the real services** |
+| Commands on Windows, Mac and Linux | Automated tests run on all three (Windows skips port-exhaustion ads tests) |
+| A game from one rough idea | Run on two genres (growing/tycoon and survival tower defense) with real 3D models, 0 script errors, and cold reviews; still needs human visual/sound polish and live publish to match top games |
+| An existing live game update | Verified on a live Roblox game (codes and fixes published with 0 diff) |
+| Three beginner tests | Simulated 3 beginners (build: playable game; Discord and ads: offline flows worked and kept user files untouched; live services still require real accounts) |
+| Short-story videos | Added a 3-style headless Blender blocky-character renderer (`storybook-knit`, `vinyl-toy`, `comic-block`) with story captions (`--style`) |
+| Posting videos, Roblox ads, real Discord setup, real Roblox publish/products/numbers, real Windows PC or Mac | Tested against stand-ins. **Not yet run on the real services or hardware** |
 
 How good the game gets depends on your AI agent and on how long it works. Nobody can promise players.
 
