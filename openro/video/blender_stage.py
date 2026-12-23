@@ -15,7 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import store, toolbox
+from .. import store
 from . import ffmpeg
 
 RENDER_DIR = Path(__file__).with_name("blender_render")
