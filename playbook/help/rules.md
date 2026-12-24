@@ -19,7 +19,7 @@ A copy of a game that Roblox has banned can cost the whole account (reported).
 
 - The same idea as a known game, built by you. A maker of a top game wrote that a similar one only went because it used their files. Nearly the same name and pictures get you [shown less](https://create.roblox.com/docs/discovery).
 - Fighting, scary things, a little blood. 124 of the 300 are rated [Mild or Moderate](https://create.roblox.com/docs/production/promotion/content-ratings) and have about as many players as the rest. Children under 9 do not see Moderate. Answer the questions truthfully.
-- A weapon or something scary on the page's pictures, if the game is like that. Only [heavy blood, a gun pointed at somebody](https://create.roblox.com/docs/production/publishing/experience-icons#content-guidelines) and the like are out.
+- A weapon or something scary on the page's pictures, if the game is like that. [Not allowed there](https://create.roblox.com/docs/production/publishing/experience-icons#content-guidelines): a hit, a gun pointed at somebody, a crosshair, heavy blood. Since December 11, 2026 Roblox [takes those pictures off](https://devforum.roblox.com/t/5027988), and a game left with the automatic one is not recommended.
 - A small picture sign in the name (half of the 300), or "Join our community server" in the description (14 of them).
 
 ## In between

@@ -61,7 +61,7 @@ What really gets games closed, or things in them removed, as of December 2026:
 - [ ] The person knows what in it belongs to somebody else. Many big games have famous characters and stay, until the company behind one complains. Or the company makes an offer: the game stays and pays it a share. [No answer within 14 days counts as yes](https://create.roblox.com/docs/ip-licensing/creators#review-a-license-offer).
 - [ ] The person knows about released songs: a machine takes most of them out, even when the artist said yes.
 - [ ] Players write only in Roblox's own chat, and what they type anywhere else goes through its filter. In autumn 2026 [games were closed](https://devforum.roblox.com/t/4923191) over this, some by mistake.
-- [ ] No blood, bare skin or anything sexual in a picture: a machine looks at every one. Weapons, fights and scary things are fine.
+- [ ] No blood, bare skin or anything sexual in a picture: a machine looks at every one. In the icon and the wide pictures also [no hit, no gun pointed at anybody and no crosshair](https://create.roblox.com/docs/production/publishing/thumbnails#content-guidelines). A weapon at rest and scary things are fine.
 - [ ] No betting, dating, hate or drugs. That can cost the whole account.
 - [ ] The answers about the content fit the game as it is today. If not, Roblox can take its rating away, and then [nobody can play it](https://create.roblox.com/docs/production/promotion/content-maturity).
 - [ ] What costs Robux says exactly what you get.
