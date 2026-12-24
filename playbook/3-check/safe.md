@@ -64,6 +64,7 @@ The list of chances on the screen and the roll on the server read the same table
 | What | What happens |
 | --- | --- |
 | Blood in a picture | A few red splashes were enough in December 2026: picture removed, no uploads for about a day |
+| A hit, a gun pointed at somebody or a crosshair in the icon or a wide picture | Since 11 December 2026 Roblox [puts another picture there](https://devforum.roblox.com/t/5027988). With only the automatic one left, the game is not recommended |
 | A figure that looks undressed, also a monster | The account was closed for three days in December 2026 |
 | Another website or a chat app in the game's text | The whole text can turn into `####`. The link has its own place: `./ro page set --discord LINK` |
 | A map or models out of another game | Its makers report it, and the game is gone |

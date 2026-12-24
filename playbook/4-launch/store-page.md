@@ -17,8 +17,10 @@ People see them on Roblox's start page and in the search. A game with only an au
 - **Small next to giant** is the idea used most: a small avatar in front of a huge egg, vegetable or monster.
 - **A plain Roblox avatar** that could be anybody, with a big feeling on its face. Or the player's own two hands on a tool or a steering wheel (9 of 80).
 - **The light says what kind of game it is.** Building and growing: bright blue sky, plain green ground, one colorful thing. Scary: dark, with one light.
-- **Words:** none (33 of 80), or one to three that say what happens (17 of 80), such as `GROWS OFFLINE`, `+$8,500` or `BEFORE / AFTER`. The name goes in a corner, and helps only once people know it.
-- **Scary things and weapons** are normal when the game is like that. Blood and bare skin are what gets pictures removed: in December 2026 a few red splashes were enough. Show a hit with sparks and dust.
+- **Words:** none (33 of 80), or one to three that say what happens (17 of 80), such as `GROWS OFFLINE`, `+$8,500` or `BEFORE / AFTER`. The name goes in a corner, and helps only once people know it. Letters under a tenth of the picture's height are lost on a phone.
+- **A plain background.** Shrunk to the size of a phone, 53 of 100 pictures with a plain one were understood at once, and 14 of 100 with a busy one (368 pictures, 23 December 2026).
+- **Scary things and weapons** are normal when the game is like that. Show the weapon big and from the side, or the moment after the shot: the monster holds your arrow between two fingers.
+- **Never a hit, a gun pointed at somebody or at the viewer, or a crosshair.** That is [Roblox's rule](https://create.roblox.com/docs/production/publishing/thumbnails#content-guidelines) for wide pictures and icons, and since 11 December 2026 it [takes such pictures off](https://devforum.roblox.com/t/5027988), also old ones that passed its check. The same goes for blood and bare skin: in December 2026 a few red splashes were enough.
 - **Only what is really in the game.** Whoever feels tricked leaves at once, and then Roblox shows the game to fewer people.
 
 Set up the scene in Studio with the game's own things, close by and a little from below:
