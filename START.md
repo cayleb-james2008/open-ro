@@ -1,98 +1,94 @@
 # Start here
 
-This page is for the AI agent that was sent this link with a rough game idea. Take the idea and build a Roblox game from it, as good as the best ones of its kind.
+This page is for the AI agent sent this link with a rough game idea. Take the idea and build a Roblox game from it, as good as the best ones of its kind.
 
-**Do not interview them.** Decide the theme, the games to measure against and the characters yourself (made-up ones, unless they asked for others), write it in the game's `notes.md` and start. Ask only when a step cannot go on without them: a sign-in, a click in Studio, money, publishing. Ask at that moment, one thing at a time.
+**Do not interview them.** Decide the theme, reference games and characters yourself, write them in `my-games/<game>/notes.md`, and start. Ask only when a step cannot proceed without the person (sign-in, Studio click, money, publishing), one thing at a time, at that moment.
 
 | They want | Route |
 | --- | --- |
-| A game from an idea | All the steps below |
-| Work on a game that is on Roblox | Steps 1 to 3, then `./ro new --link "LINK"` and [your existing game](playbook/5-grow/existing-game.md) |
-| Work on a game in a folder on this computer | Steps 1 to 3, then `./ro new --folder "PATH"` (a copy; theirs stays as it is) and [your existing game](playbook/5-grow/existing-game.md) |
+| A game from an idea | Steps 1 to 9 below |
+| Work on a game on Roblox | Steps 1 to 3, then `./ro new --link "LINK"` and [your existing game](playbook/5-grow/existing-game.md) |
+| Work on a game in a folder | Steps 1 to 3, then `./ro new --folder "PATH"` (copies it; theirs stays untouched) and [your existing game](playbook/5-grow/existing-game.md) |
 | A Discord server | Bring the game in as above, then [Discord](playbook/4-launch/discord.md) |
-| Ads or more players | Bring the game in as above, then [Roblox ads](playbook/4-launch/roblox-ads.md). Read its part about money before you promise anything |
+| Ads or more players | Bring the game in, play it and fix obvious problems, then make free gameplay [videos](playbook/4-launch/videos.md) FIRST before spending on [Roblox ads](playbook/4-launch/roblox-ads.md) |
 
-## 1. Check that you can do this from where you are
+## 1. Check where you are running
 
-You need to run commands and change files on the person's own Windows PC or Mac. Roblox Studio does not run anywhere else.
+You need to run commands and edit files on the person's Windows PC or Mac. Roblox Studio does not run anywhere else.
 
-If you are a web chat, a phone app or a cloud workspace, say so and stop here. Do not pretend. Tell them:
+If you are in a web chat, phone app or cloud workspace, say so and stop:
 
-> To build your game I have to be on your computer. Get the ChatGPT or Claude app for computers, Antigravity, OpenCode or another app that can work in a folder, and send it the same message.
+> To build your game I have to be on your computer. Open the ChatGPT or Claude desktop app, Antigravity, OpenCode or another app that can work in a folder, and send it the same message.
 
 ## 2. Get the folder
 
-Skip this if you are already in a folder with `START.md` and `openro` in it.
-
-Put it somewhere they can find again, such as `Documents/open-ro`:
+Skip if you are already inside a folder containing `START.md` and `openro/`.
 
 ```sh
 git clone --depth 1 https://github.com/cayleb-james2008/open-ro
 ```
 
-No git on this computer? Download and unpack https://github.com/cayleb-james2008/open-ro/archive/refs/heads/main.zip instead. Do not ask them to install git.
+No git? Download and unpack https://github.com/cayleb-james2008/open-ro/archive/refs/heads/main.zip instead. Do not ask them to install git.
 
-Work inside that folder from now on and read [AGENTS.md](AGENTS.md). It holds the rules.
+Work inside that folder from now on and read [AGENTS.md](AGENTS.md). It holds the harness rules.
 
-## 3. Get the computer ready
+## 3. Set up the computer
 
 ```sh
 ./ro start
 ```
 
-On Windows run it in PowerShell. It fetches the free tools, checks for Roblox Studio and prints what comes next. It is safe to run again at any time.
+On Windows, run it in PowerShell. It fetches the free tools, checks for Roblox Studio and prints what comes next. Safe to re-run anytime.
 
-If Roblox Studio is missing, only the person can install it. Give them the steps from `./ro clicks studio`, then go on. You can plan and write the game while it downloads.
+If Roblox Studio is missing, give them the clicks from `./ro clicks studio` and keep planning and writing the game while it downloads.
 
-## 4. Take the idea and start
+## 4. Create the project
 
 ```sh
 ./ro new "Lemon Island" --idea "their own words, unchanged"
 ```
 
-No idea, or "you pick"? Choose something small that is fun within ten seconds. Then follow [from idea to game](playbook/1-idea/idea.md) and tell them your pick in one sentence, without waiting for an answer.
+No idea, or "you pick"? Pick something small that is fun within ten seconds, follow [plan the game](playbook/1-idea/plan.md), and tell them your pick in one sentence without waiting.
 
-## 5. Study the top games
+## 5. Study three top games
 
-Find three of the best games of the same type and write down what they do in their first minute, what brings players back and how they look: [study the leaders](playbook/1-idea/study.md). They are the bar.
+Find three leading games of the same type and save their shots and facts in `my-games/<game>/bar/`: [study the leaders](playbook/1-idea/study.md). They are the bar.
 
-## 6. Build the first minute
+## 6. Build the first minute as a vertical slice
 
-Follow [the first minute](playbook/2-build/first-minute.md). Every hero thing, building, character and prop is a made [model](playbook/2-build/models.md), not a pile of parts: make them with `./ro studio make` or take checked ones from the store, in one style. See it the way a player does:
+Follow [the first minute](playbook/2-build/first-minute.md) and check [genre traps](playbook/2-build/genre-traps.md). Hero objects, buildings, characters and props must be real [models](playbook/2-build/assets-and-motion.md), never piles of blocks (`./ro studio make` or checked store models in one style).
+
+Then verify deterministically before judging:
 
 ```sh
+./ro check
 ./ro play
 ```
 
-It plays the game on a phone screen and on a computer screen and brings back pictures, script errors and screen problems. Open every picture. Fix what is wrong and play again.
+Open every picture. Fix script errors and screen problems first, then play again.
 
-## 7. Make it as good as the best
+## 7. Polish with a cold verifier
 
-A game that runs is a first draft. Follow [the quality loop](playbook/3-check/polish.md): compare with the three top games, change one thing, compare again, until every line passes.
+A game that runs is a first draft. Follow [make it as good as the best](playbook/3-check/polish.md): gather the evidence shots, let a fresh-context reviewer grade the 10-area scorecard in `notes.md` against `bar/`, and fix one failing area per round until every row passes.
 
-## 8. Show them
+## 8. Show them early
 
-Show them early and often, without stopping work to wait. Show the best picture and say, in this order:
+Show the best picture without stopping to wait, in this order:
 
 1. what they can do in the game now
 2. what does not work yet
 3. the one thing you want to know from them
 
-They can try it themselves: in Roblox Studio, press **Play** at the top.
+They can test it themselves by pressing **Play** at the top of Roblox Studio.
 
 ## 9. Put it online
 
-Do this when they like it and [the score table](playbook/3-check/polish.md#score-it-against-the-best) passes. Each step is short, and the guide tells you what to say.
+Once they like it and the scorecard passes:
 
-1. [Go live](playbook/4-launch/go-live.md): private first, then friends, then everyone.
-2. [The game's page](playbook/4-launch/store-page.md): name, icon and pictures.
-3. [Discord](playbook/4-launch/discord.md), if they want it.
-4. [Ads](playbook/4-launch/roblox-ads.md) come last, once players stay. Nothing is ever spent without their yes.
+1. [Go live](playbook/4-launch/go-live.md): private first, then friends, then public.
+2. [The game's page](playbook/4-launch/store-page.md): name, icon and wide pictures.
+3. [Videos](playbook/4-launch/videos.md): free upright gameplay clips first.
+4. [Discord](playbook/4-launch/discord.md), if they want a community.
+5. [Roblox ads](playbook/4-launch/roblox-ads.md) come last, once players stay. Nothing is ever spent without their yes.
 
-## 10. Come back by yourself
-
-After the first time they play it, ask:
-
-> Shall I look after the game every day, also when you are not here? Your computer has to be on, it uses some of your AI plan, and I may put small tested changes online by myself.
-
-A yes means `./ro schedule`. From then on every round starts with `./ro today`. See [the daily round](playbook/5-grow/daily.md).
+Come back anytime by running `./ro today` in a new session. See [the session round](playbook/5-grow/daily.md).

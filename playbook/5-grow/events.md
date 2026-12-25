@@ -23,7 +23,7 @@ Begin with a show. It is a day of work, and it comes back every week by itself.
 | Two weeks | One sentence: what can players do then that they cannot do now? Needs more than three weeks of work? Make it smaller |
 | One week | The event on Roblox. The person opens [their games](https://create.roblox.com/dashboard/creations), the game, **Engagement**, **Events & Updates**, **Create Event or Update**. A picture of its own, start, end, and a short title with the new thing in it, such as `LEMON RAIN`. Players press **Notify Me**, and Roblox calls them when it begins |
 | Two days | Play all of it once, from the start to after the end, with its time set two minutes ahead |
-| One day | The version goes out with the event waiting in it, so that old servers are gone by then. One post in [Discord](../4-launch/discord.md). For something big, [the hourglass](updates.md#the-hourglass) |
+| One day | The version goes out with the event waiting in it, so that old servers are gone by then. One post in [Discord](../4-launch/discord.md). For something big, [the hourglass](updates-and-numbers.md#3-announce-what-shipped) |
 | Ten minutes | The game says it by itself. When it begins, one more post. No other reminders |
 
 ## While it is on
@@ -57,7 +57,7 @@ Every server reads the same clock: all begin in the same second, and whoever com
 - **On the screen:** what is doubled, how long it still lasts, and an arrow to where it happens.
 - **The prize is for being there.** Better something to wear or show than power: whoever was at school should not be weaker for ever.
 - **The clock is real.** It counts to one moment and never starts again.
-- **Luck in an event works on free things.** For what is [bought with luck](../2-build/selling.md#things-bought-with-luck), the chances on the list have to stay true.
+- **Luck in an event works on free things.** For what is [bought with luck](../2-build/economy-and-shop.md#4-paid-random-items-random--true-odds), the chances on the list have to stay true.
 - **Records from an event do not go on the list of all time.** They would stay up there for good.
 
 The maker can also start one by hand in all servers: a chat command that only listens to their `UserId`, passed on with `MessagingService`. Two of the biggest games of 2025 did that before every weekly update.

@@ -12,22 +12,41 @@ TEXT = {".luau", ".json", ".md", ".toml", ".txt"}
 
 NOTES = """# {name}
 
-## The idea, in their words
+## Their words
 
 {idea}
 
-## What the player does
+## Plan
 
-Write one line each before building: what they do in the first ten seconds, what they do over and over, what makes them
-come back tomorrow.
+10-line game spine (fill in before building):
+- First 10 seconds:
+- Core loop:
+- First win / reward:
+- What brings them back tomorrow:
 
-## Decided
+## Current slice & Next
 
 - {day}: started.
+- Next: build the first minute and play it (`./ro play {slug}`). See playbook/2-build/first-minute.md.
 
-## Next
+## Top-game scorecard
 
-- Make the first minute fun. See playbook/2-build/first-minute.md.
+| Area | Status |
+| --- | --- |
+| Main action | not yet |
+| First minute | not yet |
+| Coming back | not yet |
+| Together | not yet |
+| Look | not yet |
+| Sound | not yet |
+| Feel | not yet |
+| Phones | not yet |
+| Shop | not yet |
+| Icon and pictures | not yet |
+
+## Known issues & choices
+
+- {day}: started.
 """
 
 
@@ -77,7 +96,7 @@ def start(name: str, idea: str, source=None) -> str:
     elif not source:
         copy_starter(name, slug)
     if not (folder / "notes.md").exists():
-        store.write_text(folder / "notes.md", NOTES.format(name=name, idea=idea or "(ask them)", day=store.today()))
+        store.write_text(folder / "notes.md", NOTES.format(name=name, slug=slug, idea=idea or "(ask them)", day=store.today()))
     return slug
 
 
@@ -107,7 +126,7 @@ def run(args) -> int:
 
 NEXT
 1. Read {folder / 'README.md'}: how a game is put together. It is short.
-2. Fill in "What the player does" in {store.game_dir(slug) / 'notes.md'}.
-3. Read the page for its kind in playbook/2-build/recipes
+2. Fill in "## Plan" in {store.game_dir(slug) / 'notes.md'}.
+3. Read playbook/2-build/genre-traps.md for genre traps to avoid.
 4. Build the first minute, then see it: ./ro play {slug}""")
     return 0

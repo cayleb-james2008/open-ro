@@ -146,7 +146,7 @@ def _finish(server: Server, words: dict) -> int:
           + (f" This link lets friends in and never runs out: {invite}" if invite else ""))
     if invite:
         print(_way_in(slug, invite))
-    nobody = "Nobody" if reads is False else "Between my daily rounds nobody"
+    nobody = "Nobody" if reads is False else "Between checks nobody"
     print(f"TELL THE PERSON: only you can throw somebody out, I cannot. {nobody} reads what people write, only the "
           f"filters are awake.\nEVERY DAY: {ro(slug, 'run')}")
     if reads is None:

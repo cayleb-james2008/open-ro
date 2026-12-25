@@ -35,7 +35,7 @@ def _worth_it(slug: str) -> list[dict]:
         return [need("agent", "Find out if players like the game. Nobody knows yet, and one who leaves at once costs as much "
                      "as one who stays.", "./ro stats", stops=False)]
     return [] if fine else [need("agent", "Make players stay longer and come back first. Similar games are better at that, and "
-                                 "one who leaves at once costs as much as one who stays.", "playbook/5-grow/numbers.md",
+                                 "one who leaves at once costs as much as one who stays.", "playbook/5-grow/updates-and-numbers.md",
                                  stops=False)]
 
 

@@ -142,8 +142,8 @@ def reserve(kind: str, amount: float, what: str) -> None:
     """Call before any spend, with the most it could ever cost, so even a forgotten campaign stays inside."""
     if kind not in MONEY or not _number(amount) or amount <= 0:
         raise store.Stop("A spend needs a kind (usd or robux) and an amount above zero.")
-    if os.environ.get("OPENRO_ROUND") == "closed":  # this round cannot reach the limit or the record, see sandbox.py
-        raise store.Stop("Nothing can be spent inside this daily round. Leave it for the chat with the person.")
+    if os.environ.get("OPENRO_ROUND") == "closed":  # spending is disabled in a closed run
+        raise store.Stop("Nothing can be spent inside this run. Leave it for the chat with the person.")
     with store.only_one("spending"):
         _reserve(kind, _cents(amount, ROUND_CEILING), what)  # many tiny ones must not count as nothing
 

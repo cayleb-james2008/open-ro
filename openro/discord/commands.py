@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .. import rounds, store
+from .. import store
 from . import api, daily, digest, ledger, plan, post, start
 from .build import Build, carry_out
 from .ledger import ro
@@ -28,7 +28,6 @@ def pause(args) -> int:
 
 
 def resume(args) -> int:
-    rounds.refuse_in_round("ending a pause")
     slug, game = store.pick(args.game)
     print(f"{'GOING ON again' if ledger.resume(slug) else 'It was not paused'}: {game.get('name') or slug}.")
     return 0

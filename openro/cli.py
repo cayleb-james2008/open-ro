@@ -39,7 +39,6 @@ COMMANDS = {
     "ads": ("openro.ads", "Roblox ads, inside a limit the person set"),
     # every day
     "today": ("openro.today", "everything that needs doing now, most important first"),
-    "schedule": ("openro.schedule", "come back every day without being asked"),
 }
 
 

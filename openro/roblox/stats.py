@@ -6,7 +6,7 @@ from .. import store
 from . import numbers, state
 from .answers import part
 
-GUIDE, GO_LIVE = "playbook/5-grow/numbers.md", "playbook/4-launch/go-live.md"
+GUIDE, GO_LIVE = "playbook/5-grow/updates-and-numbers.md", "playbook/4-launch/go-live.md"
 NOTHING, FAILED = "Roblox has no number for this yet", "could not be read right now"
 WORDS = {"visits": "visits", "players": "players a day", "robux": "Robux earned", "nextDay": "came back the next day",
          "nextWeek": "came back after a week", "minutes": "minutes in one visit"}

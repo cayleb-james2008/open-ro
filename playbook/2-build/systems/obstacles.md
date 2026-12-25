@@ -52,7 +52,7 @@ What spins gets a `HingeConstraint` with a motor. A part that throws you up belo
 
 ## Numbers to start with
 
-Seconds to run somewhere: the distance divided by 24. A platform takes 3 seconds each way and rests for 1. A floor vanishes 1 second after a touch and is back after 3. How far a jump goes: [obby](../recipes/obby.md#numbers-to-start-with).
+Seconds to run somewhere: the distance divided by 24. A platform takes 3 seconds each way and rests for 1. A floor vanishes 1 second after a touch and is back after 3. How far a jump goes: [obby](../genre-traps.md).
 
 ## What goes wrong
 

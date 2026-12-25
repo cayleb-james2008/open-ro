@@ -1,6 +1,37 @@
 # What changed
 
-The newest version is on top. `./ro update` gets it, and your games are never touched. If you changed a file of Open-Ro itself, the lines KEPT and CHANGED HERE say where your version is.
+The newest version is on top. `./ro update` gets it, and your games in `my-games/` are never touched. If you edited an Open-Ro file directly, `KEPT` and `CHANGED HERE` show where your copy is.
+
+## 4.0.0
+
+### Highlights
+
+- **Modern LLM harness architecture.** Rewrote [AGENTS.md](AGENTS.md) and [START.md](START.md) around session-bounded vertical slices (`./ro today` -> build -> `./ro check` -> `./ro play` -> inspect shots -> `notes.md`), compaction-proof `notes.md` state, trust-ladder ordering, model-tier routing, and cold independent verification.
+- **Leaner playbook (62 -> 37 files, 27 core guides).** Replaced all 11 genre recipe docs with one dense [genre-traps.md](playbook/2-build/genre-traps.md), merged overlapping build/check/launch/grow guides, removed formula algebra from [polish.md](playbook/3-check/polish.md), and kept every non-obvious Roblox trap.
+- **2027 Roblox API checks.** `./ro check` now catches client `Character:Destroy()` (`RejectCharacterDeletions`), `GetProductInfoAsync(...).ProductId`, and non-`LocalPlayer` client `PlayerOwnsBundleAsync` calls.
+- **Multi-host agent packaging.** Added root [INSTALL.md](INSTALL.md), `.claude-plugin/plugin.json`, and sharpened `skills/open-ro/SKILL.md`.
+- **Clearer launch & existing-game flows.** Upright real gameplay videos come first before ads; `ad credit` and `spending limit` are defined upfront with the DIY ads link; existing games highlight switching off Studio API Services at the top for both link and folder paths.
+
+### Breaking Changes
+
+- Removed the background OS scheduler command and daemon code. Open-Ro is now strictly session-bounded — resume anytime with `./ro today`.
+- Consolidated playbook paths under `playbook/` (see [playbook/PLAYBOOK.md](playbook/PLAYBOOK.md) for current paths).
+
+### Install
+
+```sh
+git clone --depth 1 https://github.com/cayleb-james2008/open-ro ~/Documents/open-ro
+cd ~/Documents/open-ro && ./ro start
+```
+
+Or send your agent: `Install Open-Ro from https://github.com/cayleb-james2008/open-ro`. See [INSTALL.md](INSTALL.md).
+
+### Verification
+
+- Docs links, guide headers, CLI command references, and 2027 API deadline checks verified in CI via `python3 -B -m unittest discover -s tests -q`.
+- 2/2 public cold stranger runs passed (new-game vertical slice + 2027 API bug injection + `.rbxl` build; existing-game byte-identical import + bad-link/token handling + `$20 -> ~$7` warning + zero background scheduler).
+- `gh-hygiene audit .`: `90/100` (`PASS=26 WARN=0`, zero working-tree failures); `actionlint` and `zizmor` clean; 213/213 relative links valid; 248/248 code files `<= 300` lines.
+- Live external services (social posting, real Discord bot, real ad spend) and real Windows/Mac hardware remain tracked in README under *What is tested, and what is not*.
 
 ## 3.0.0
 

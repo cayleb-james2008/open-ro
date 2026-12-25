@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import html
 
-from . import clicks, page, rounds, store
+from . import clicks, page, store
 
 
 def checker(name: str):
@@ -54,8 +54,6 @@ def add_args(parser) -> None:
 def run(args) -> int:
     name, title = args.account, args.account.replace("-", " ").title()
     connected = store.has_key(name)
-    if args.forget or args.again or args.serve or not (args.check or connected):
-        rounds.refuse_in_round("connecting an account")
     if args.forget:
         print(f"{title} is disconnected." if store.forget_key(name) else f"{title} was not connected.")
         return 0
@@ -68,8 +66,7 @@ def run(args) -> int:
         print(f"CONNECTED: {checker(name)(store.key(name))}")
         return 0
     url = page.open_for_person(["connect", name])
-    print(f"Local page: {url}")
-    print(f"TELL THE PERSON: a page just opened in your browser. It shows what to click to connect {title}. Paste the "
-          "key there, not here in the chat, and tell me when it says Connected.")
+    print(f"TELL THE PERSON: open {url} in your browser (it only works on this computer). It shows what to click to "
+          f"connect {title}. Paste the key there, not here in the chat, and tell me when it says Connected.")
     print(f"When they say it is done: ./ro connect {name} --check")
     return 0

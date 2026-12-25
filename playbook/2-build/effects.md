@@ -68,7 +68,7 @@ These come from Roblox and its licensed partners, so any Roblox game may use the
 - Nothing covers the screen for longer than a second while somebody is playing.
 - A long show can be skipped, and plays only for something rare.
 - Never flash more than three times a second: it can make people ill. `core.effects` respects the reduced motion setting, and yours has to as well.
-- Phones: a few effects at once, not thirty. See [fast on phones](../3-check/phones.md).
+- Phones: a few effects at once, not thirty. See [fast on phones](../3-check/craft-and-feel.md#3-phone-performance-budgets).
 
 ## When you write your own
 
@@ -79,4 +79,4 @@ These come from Roblox and its licensed partners, so any Roblox game may use the
 
 ## Check it
 
-A still picture cannot show feel. Record the moment in the game with `./ro studio video --seconds 5` or take three pictures quickly after each other. Could a stranger tell what just happened? More in [does it feel good?](../3-check/feel.md)
+A still picture cannot show feel. Record the moment in the game with `./ro studio video --seconds 5` or take three pictures quickly after each other. Could a stranger tell what just happened? More in [does it feel good?](../3-check/craft-and-feel.md#2-feel-check-one-press-two-pictures)

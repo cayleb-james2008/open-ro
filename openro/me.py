@@ -31,8 +31,6 @@ def show() -> None:
     characters = data.get("characters")
     print(f"Characters: {characters or 'not asked yet'}" + (f". {CHARACTERS[characters]}" if characters in CHARACTERS else ""))
     print(f"Money: {limits.summary()}")
-    daily = data.get("daily")
-    print("Daily round: " + (f"{daily['at']}, by {daily['with']}" if daily else "not set up. See ./ro schedule"))
     for number, note in enumerate(data.get("notes", []), 1):
         print(f"Note {number}: {note}")
 

@@ -50,7 +50,7 @@ Make the area around the spawn completely finished: ground, light, plants, detai
 
 ## 5. Then the rest
 
-Trees, houses, people and props are made models, never stacks of parts: [models](models.md). Words, boards and prompts: [signs](signs.md). Land, hills and water: Roblox's own generator makes a whole piece of landscape from one sentence.
+Trees, houses, people and props are made models, never stacks of parts: [models](assets-and-motion.md). Words, boards and prompts: [signs](ui.md#4-signs-and-prompts-in-the-world). Land, hills and water: Roblox's own generator makes a whole piece of landscape from one sentence.
 
 ```sh
 ./ro studio make Bay "a sunny bay with low cliffs and a sandy beach, round friendly shapes, empty in the middle" --scene --at 0 0 -120 --size 200 60 160
@@ -75,8 +75,8 @@ Write five camera spots in `notes.md` and take the same five pictures after ever
 - **Every place, at the height of a player.** A model that looks good close up can be a gray lump from ten steps away. Nothing floats, nothing is stuck in something else, nothing flickers. Flickering means two surfaces in the same spot: move one up by a quarter of a stud.
 - **Every floor.** Let `./ro studio luau` drop a ray every 4 studs along each way and list where nothing is below.
 - **Every wall and gap.** You cannot get stuck or get out.
-- **A phone.** `./ro play` says how heavy the picture is. See [fast on phones](../3-check/phones.md).
+- **A phone.** `./ro play` says how heavy the picture is. See [fast on phones](../3-check/craft-and-feel.md#3-phone-performance-budgets).
 
-Then go on with [look and fix](../3-check/look.md).
+Then go on with [look and fix](../3-check/craft-and-feel.md).
 
 *The order of this page, gray first and one finished corner before the rest, comes from [YorusDevs](https://youtu.be/uwIY2SN4zoI) and the [Roblox Asset Toolkit](https://github.com/djafar1/Roblox-Asset-Toolkit) by djafar1. Both are worth a look.*

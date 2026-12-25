@@ -11,7 +11,7 @@ import gc
 from pathlib import Path
 
 from .. import build, store
-from . import amounts, asks, danger, leftovers, saves, selling, slips, story, tools
+from . import amounts, asks, danger, deadlines, leftovers, saves, selling, slips, story, tools
 from .flow import Flow
 from .place import Place
 from .trees import problem
@@ -34,7 +34,8 @@ def rules(folder: Path) -> tuple:
         flow.everything(place.on("server", "shared"), watch)
         told = story.stories(flow)
         out = [*amounts.check(told), *saves.check(place, watch), *selling.check(place, flow, told),
-               *asks.check(place, flow), *danger.check(place), *leftovers.check(place, folder), *slips.check(place)]
+               *asks.check(place, flow), *danger.check(place), *deadlines.check(place),
+               *leftovers.check(place, folder), *slips.check(place)]
         out += [problem(file, line, 7, "This is too long to follow, so nobody looked for ways to cheat in it.",
                         "split it into smaller functions.", must=False)
                 for file, line in flow.lost if file.side == "server"]

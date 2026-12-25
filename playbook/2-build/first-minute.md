@@ -24,7 +24,7 @@ Most people who try a new game leave almost at once. Roblox counts who leaves wi
 - **Do it, not read it.** A lesson is three or four steps that the player does, with a small "skip" for those who know such games.
 - **Nothing goes wrong yet.** No enemy, no clock and no bad luck before the first step is done.
 - **No interruptions.** No pop-up, no daily reward and no shop offer before the player has had some fun.
-- **Easy to buy.** The first thing costs what a player earns in half a minute. Everybody gets it. More in [prices and rewards](economy.md).
+- **Easy to buy.** The first thing costs what a player earns in half a minute. Everybody gets it. More in [prices and rewards](economy-and-shop.md).
 - **Once.** Somebody who comes back is not taught again. Write in their save which steps they did.
 
 ## Build it
@@ -68,4 +68,4 @@ A test that says "the fight screen is open" can pass while the fight never start
 - Three things blink at the same time.
 - It is explained in text and nobody reads it.
 
-**Next:** [the world](world.md) and [screens](screens.md). Then, always: [make it as good as the best](../3-check/polish.md) before anybody else plays it.
+**Next:** [the world](world.md) and [screens](ui.md). Then, always: [make it as good as the best](../3-check/polish.md) before anybody else plays it.
