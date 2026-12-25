@@ -71,13 +71,19 @@ def care(row: dict) -> None:
 
 def judge(row: dict, live: Live, seen: results.Seen, now: dt.datetime) -> None:
     started, cuts = book.when(row.get("started") or row["sent"]), row.setdefault("cuts", {})
-    counts = f"{seen.count('views'):,} views, {seen.count('clicks'):,} clicks."
+    clicks, plays = seen.count("clicks"), seen.count("plays")
+    ratio = rules.click_to_play(clicks, plays) if plays else None
+    play_note = f", {plays:,} plays ({ratio:.0%} click-to-play)" if ratio is not None else ""
+    counts = f"{seen.count('views'):,} views, {clicks:,} clicks{play_note}."
     if seen.empty and not row["seen"]:
         said = f"Roblox has not said yet what it cost. So far {counts}" if seen.count("views") else (
             "There are no numbers yet. They can come a day or two late.")
     else:
         said = f"{money.say(row['seen'])} of {money.say(row['total'])} used, {counts}"
     print(f"Day {(now - started).days + 1} of {row['days']}. {said}")
+    if plays and rules.is_click_bait(clicks, plays):
+        print(f"WARNING: click-to-play is {ratio:.0%} (under 25%). High-CTR thumbnails may be promising something the store page "
+              "or first minute does not deliver. Check playbook/4-launch/store-page.md.")
     ads = [{**ad, "days": seen.days.get(ad["id"], {})} for ad in live.ads]
     just_cut = any(now - book.when(moment) < rules.A_DAY for moment in cuts.values())
     step = rules.decide(row["total"], row["seen"], started, now, ads, just_cut, live.learning)

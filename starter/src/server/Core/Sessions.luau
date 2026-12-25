@@ -48,11 +48,18 @@ function Sessions.write(session, release)
 end
 
 -- A player is here before the game is on their screen. Timers and first steps wait until it is.
+-- Ready for the Feb 15, 2027 Player.Presence rollout with safe fallback when the enum or property is missing.
 local function onScreen(session)
 	local known, presence = pcall(function()
 		return session.player.Presence
 	end)
-	return not known or presence.Name ~= "Loading"
+	if not known or presence == nil then
+		return true
+	end
+	local ok, name = pcall(function()
+		return presence.Name
+	end)
+	return not ok or name ~= "Loading"
 end
 
 local function waitFor(session, seconds, done)

@@ -54,6 +54,7 @@ return {
 | `core.log(name, session, data)` | A step from `GameConfig.steps`, or anything else to count. Money in `GameConfig.currencies` counts by itself through `earned` and `spent` |
 | `core.on(name, fn)` / `core.fire(name, ...)` | Events. The core fires `joined`, `left` and `died` `(session)`, `bought(session, product)` and `pass(session, name, owned)`. Fire `earned` and `spent` yourself: `(session, what, amount, why)` |
 | `core.use(name, { requests, view, tick })` | A part with its own requests, its own corner of the view (`view[name]`) and its own clock. Good for everything that is bigger than one file |
+| `core.growth` | Optional retention/monetization helpers: `friendBoost(session, opts)`, `grantBuff(name, mult, seconds, giver)`, `buff(name)`, `buffMultiplier(name)`, `activeBuffs()`, and `experiment(session, key, default)` (`ConfigService` with safe fallback) |
 | `core.random` / `core.now()` / `core.time()` | Chance / seconds since the server started / real-world time |
 
 **The world** goes into one model called `Map` in Workspace, with a SpawnLocation in it. Build it in `start`, or in Studio and keep it with `./ro studio keep Workspace.Map`. The green field then stands aside. Nobody gets in before `start` is done, and it has 10 seconds: put loops in `task.spawn`. Players jump across 10 studs, or 8 when the other side is 6 higher.

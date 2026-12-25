@@ -20,6 +20,8 @@ WORSE = 1.5  # the best one's click rate has to be this many times higher
 SURE = 2.58  # and the gap this many times the noise: about one mistake in a hundred
 USUAL_DAYS = 7
 A_DAY = dt.timedelta(hours=20)  # a little less, so a daily round may start earlier than yesterday
+BAIT_MIN_PLAY_RATE = 0.25  # below 25% click-to-play flags likely high-CTR bait or a store-page mismatch
+BAIT_MIN_CLICKS = 20  # avoid flagging noisy early click counts
 
 
 class Step(NamedTuple):
@@ -108,6 +110,17 @@ def size(least: int, daily: int, left: int, room: int, budget: int | None = None
         length = min(length, left // least)
         total = least * length
     return total, length
+
+
+def click_to_play(clicks: int, plays: int) -> float | None:
+    """Share of clicks that turned into plays (0.0 to 1.0+), or None when there are no clicks."""
+    return plays / clicks if clicks > 0 else None
+
+
+def is_click_bait(clicks: int, plays: int) -> bool:
+    """True when enough clicks arrived and fewer than 25% converted into plays."""
+    ratio = click_to_play(clicks, plays)
+    return ratio is not None and clicks >= BAIT_MIN_CLICKS and ratio < BAIT_MIN_PLAY_RATE
 
 
 def liked(seen: dict) -> bool | None:

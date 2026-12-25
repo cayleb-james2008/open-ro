@@ -18,10 +18,11 @@ def need(who: str, do: str, how: str, stops: bool = True) -> dict:
     return {"who": who, "do": do, "how": how, "stops": stops}
 
 
-def look(slug: str, game: dict) -> dict:
+def look(slug: str, game: dict, goal: str = "PLAYS") -> dict:
     """Everything Roblox says about advertising this game."""
     found: dict = {"missing": _worth_it(slug), "credit": None, "account": "", "least": 0, "guess": False, "pictures": [],
-                   "room": roblox.LONGEST, "universe": str(game.get("universeId") or ""), "public": None}
+                   "video": None, "goal": goal, "room": roblox.LONGEST, "universe": str(game.get("universeId") or ""),
+                   "public": None}
     _look(game, found)
     if found["public"] is not None and book.is_closed(slug) is found["public"]:  # the last look at the game is out of date
         state.save(slug, game, page={"public": found["public"]})
@@ -52,7 +53,7 @@ def _look(game: dict, found: dict) -> None:
         if no.reason != "UNIVERSE_NOT_ADVERTISABLE":
             raise
         return missing.append(_not_theirs())
-    allowed, goal = options.get("eligibility") or {}, _named(options.get("objectiveOptions"), "objective", "PLAYS")
+    allowed, goal = options.get("eligibility") or {}, _named(options.get("objectiveOptions"), "objective", found["goal"])
     if "NO_PERMISSION" in (allowed.get("reasons") or []):
         return missing.append(_not_theirs())
     if not allowed.get("eligible") or not goal.get("available"):
@@ -111,6 +112,12 @@ def _pictures(account: dict, asked: dict, found: dict) -> None:
     every += [str(one.get("assetId")) for one in library]
     found["pictures"] = [one for one in dict.fromkeys(every) if one.isdigit() and one not in refused][
         :int(asked.get("maximumCount") or 1)]
+    videos = [str(one.get("assetId")) for one in library
+              if (one.get("creativeType") == "PREVIEW_VIDEO" or one.get("assetType") == "Video")
+              and one.get("moderationStatus") != "REJECTED" and not one.get("isArchived")
+              and str(one.get("assetId") or "").isdigit()]
+    if videos:
+        found["video"] = {"creativeType": "PREVIEW_VIDEO", "assetId": videos[0]}
     count, fewest = len(found["pictures"]), int(asked.get("minimumCount") or 1)
     if count < fewest:
         found["missing"].append(need("agent", f"Put at least {fewest} picture{'s' if fewest > 1 else ''} on the game's page. "

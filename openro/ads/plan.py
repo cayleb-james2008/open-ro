@@ -18,11 +18,12 @@ LATER = dt.timedelta(hours=2)  # a campaign starts and ends a little later than 
 WEEK = dt.timedelta(days=7)  # so long a plan counts after it was shown
 
 
-def make(slug: str, found: dict, budget: int | None = None, days: int | None = None) -> dict:
+def make(slug: str, found: dict, budget: int | None = None, days: int | None = None, goal: str = campaign.GOAL) -> dict:
     """The plan. {} when something is missing that has to come first."""
     if not (found["account"] and found["pictures"] and found["least"]):
         return {}
-    asks = {"objective": campaign.GOAL, "targetUniverseId": found["universe"]}
+    goal = campaign.goal_code(goal)
+    asks = {"objective": goal, "targetUniverseId": found["universe"]}
     advice = roblox.call("advice", body={"campaignContext": asks})
     options = sorted(money.from_micros(one) for one in advice.get("budgetOptionsMicros") or [])
     daily, room = max(found["least"], options[0] if options else 0), days_left(found["room"])
@@ -30,37 +31,40 @@ def make(slug: str, found: dict, budget: int | None = None, days: int | None = N
     if not total:
         raise store.Stop(too_small(slug, found["least"], room, budget, days))
     return {"universe": found["universe"], "account": found["account"], "pictures": found["pictures"], "total": total,
-            "days": length, "options": options, "asks": asks}
+            "days": length, "options": options, "asks": asks, "goal": goal,
+            **({"video": found["video"]} if found.get("video") else {})}
 
 
 # ---------------------------------------------------------------- from the plan to the campaign
 
-def agreed(slug: str, game: dict, budget: int | None, days: int | None) -> dict:
+def agreed(slug: str, game: dict, budget: int | None, days: int | None, goal: str | None = None) -> dict:
     """The last plan that was shown for this game. It has to be the one that is meant, and each one is for one ad."""
-    seen, asked = book.last_plan(slug), {"total": budget, "days": days}
+    seen, asked = book.last_plan(slug), {"total": budget, "days": days, "goal": goal}
     if not seen.get("total") or seen["universe"] != str(game.get("universeId") or ""):
         raise store.Stop(f"Not started. An ad only starts from a plan that the person saw, and there is none for "
                          f"{game.get('name') or slug}. Show them one first: {line('plan', slug, asked)}")
     if any(row.get("plan") == seen["mark"] for row in book.rows()):
         raise store.Stop("Not started. An ad was made from the last plan already, and each plan is for one ad. Show the person "
                          f"a new one first: {line('plan', slug, asked)}")
-    if budget not in (None, seen["total"]) or days not in (None, seen["days"]):
+    seen_goal = seen.get("goal", campaign.GOAL)
+    if budget not in (None, seen["total"]) or days not in (None, seen["days"]) or goal not in (None, seen_goal):
         raise store.Stop(f"Not started. The person saw a plan for {money.say(seen['total'])} in "
                          f"{book.many(seen['days'], 'day')}, and these are other numbers. Show them those first: "
                          f"{line('plan', slug, asked)}\nOr start what they saw: {line('start', slug, seen)}")
     return seen
 
 
-def row(slug: str, game: dict, budget: int | None, days: int | None) -> tuple[dict, str]:
+def row(slug: str, game: dict, budget: int | None, days: int | None, goal: str | None = None) -> tuple[dict, str]:
     """(the campaign, what the person should hear) for flow.start. It has the amount and the days that the person saw last,
     never what is allowed or what Roblox suggests by now. Everything is there, and Roblox says it would take it."""
-    seen = agreed(slug, game, budget, days)
-    found = ready.look(slug, game)
+    seen = agreed(slug, game, budget, days, goal)
+    seen_goal = seen.get("goal", campaign.GOAL)
+    found = ready.look(slug, game, seen_goal)
     if abs(book.age(seen["shown"])) > WEEK:  # Roblox has answered, so this is by its clock
         raise store.Stop(f"Not started. The plan is older than {WEEK.days} days, and prices change. Show it to the person "
                          f"again: {line('plan', slug, seen)}")
     ready.nothing_missing(found)
-    plan = make(slug, found, seen["total"], seen["days"])
+    plan = make(slug, found, seen["total"], seen["days"], seen_goal)
     if money.left() < plan["total"]:  # said before anything is written down. The lock itself is in limits.py
         raise store.Stop(f"Not started. It could cost {money.say(plan['total'])}, and only {money.say(money.left())} is left "
                          f"of what the person allowed. What to ask them: {line('plan', slug, plan)}")
@@ -152,22 +156,25 @@ def credit(found: dict, total: int) -> tuple[str, int]:
 
 # ---------------------------------------------------------------- showing it
 
-def show(slug: str, game: dict, budget: int | None, days: int | None) -> int:
-    found, name = ready.look(slug, game), game.get("name") or slug
-    plan = make(slug, found, budget, days)
+def show(slug: str, game: dict, budget: int | None, days: int | None, goal: str = campaign.GOAL) -> int:
+    goal = campaign.goal_code(goal)
+    label = campaign.GOAL_LABELS[goal]
+    found, name = ready.look(slug, game, goal), game.get("name") or slug
+    plan = make(slug, found, budget, days, goal)
     if not plan:
         ready.show(name, found)
         print(f"\nWHAT IT WOULD COST\n{_smallest(found['least'] or ready.GUIDE)} {_least(found)}")
         return 1
     (buying, robux), guess, total = credit(found, plan["total"]), plays(plan), money.say(plan["total"])
+    video_line = f"  video      PREVIEW_VIDEO asset {plan['video']['assetId']}\n" if plan.get("video") else ""
     print(f"A PLAN for {name}. Nothing was bought, made or changed.\n"
-          f"  goal       the most players for the money. Roblox calls it \"All plays\"\n"
+          f"  goal       the most players for the money. Roblox calls it \"{label}\"\n"
           f"  most cost  {total} for " + ("1 day\n" if plan["days"] == 1 else f"all {plan['days']} days together, about "
                                           f"{money.say(plan['total'] // plan['days'])} a day\n") +
           f"  paid with  ad credit, and nothing else. It never tops itself up\n"
           f"  ad credit  {buying}\n"
           f"  pictures   {len(plan['pictures'])}. Roblox shows them to different players, and the daily check switches off a "
-          "clearly bad one\n"
+          "clearly bad one\n" + video_line +
           f"  forecast   " + (f"{guess}. That is Roblox's own guess and no promise" if guess else
                               "Roblox gives none for this game right now"))
     print("\nWHY\n" + "\n".join(f"- {reason}" for reason in _why(found, plan, budget)))
@@ -185,7 +192,7 @@ def show(slug: str, game: dict, budget: int | None, days: int | None) -> int:
     if asks:
         state.save(slug, game, adsAsked=store.today())
         price = f". What still has to be bought costs {robux:,} Robux right now, Roblox says" if robux else ""
-        print(question(f"Roblox ads for {name}: more players (goal All plays), {book.many(plan['days'], 'day')}, paid with ad "
+        print(question(f"Roblox ads for {name}: more players (goal {label}), {book.many(plan['days'], 'day')}, paid with ad "
                        f"credit{price}", plan))
     if first or problems:
         print(f"\n{'THEN' if asks else 'FIRST'}\n" + "\n".join([f"- {one['do']} {one['how']}" for one in first] + problems))
@@ -200,7 +207,8 @@ def show(slug: str, game: dict, budget: int | None, days: int | None) -> int:
 def line(verb: str, slug: str, size: dict) -> str:
     """The command for exactly this size, or for as much of it as somebody said."""
     amount = ("--budget", f"{size['total'] / 100:.2f}") if size.get("total") else ()
-    return state.command("ads", verb, "--game", slug, *amount, *(("--days", size["days"]) if size.get("days") else ()))
+    goal = ("--goal", "long-plays") if size.get("goal") == "LONG_PLAYS" else ()
+    return state.command("ads", verb, "--game", slug, *amount, *(("--days", size["days"]) if size.get("days") else ()), *goal)
 
 
 def question(purpose: str, plan: dict) -> str:

@@ -12,6 +12,8 @@ from . import book, money, roblox, web
 SITE = "https://create.roblox.com/advertise"  # where a person can do the same by hand
 SOON = dt.timedelta(minutes=10)  # Roblox takes no start in the past, and a lost request may have to be sent again
 GOAL = "PLAYS"  # "All plays" on Roblox's own page
+GOALS = {"plays": "PLAYS", "long-plays": "LONG_PLAYS"}
+GOAL_LABELS = {"PLAYS": "All plays", "LONG_PLAYS": "Long plays"}
 ENDED = {"COMPLETED", "EXPIRED", "CANCELLED"}
 REFUSED = {
     "MODERATED": "Roblox refused it, because something in it breaks its rules.",
@@ -45,18 +47,29 @@ class Live:
 
 # ---------------------------------------------------------------- making it
 
+def goal_code(goal: str | None = None) -> str:
+    """Map CLI goal name ('plays'/'long-plays') or API objective to Roblox objective code."""
+    if not goal:
+        return GOAL
+    if goal in GOALS:
+        return GOALS[goal]
+    if goal in GOAL_LABELS:
+        return goal
+    raise store.Stop(f"Unknown ad goal: {goal}. Choose plays or long-plays.")
+
+
 def new_row(slug: str, game: dict, plan: dict) -> dict:
     """The campaign as it goes into our list, with the exact request that makes it."""
-    mark = money.new_mark()
+    mark, goal = money.new_mark(), goal_code(plan.get("goal"))
     row = {"mark": mark, "slug": slug, "game": game.get("name") or slug, "state": "asking", "why": "", "made": book.stamp(),
            "sent": None, "id": "", "name": book.name(slug, mark), "total": plan["total"], "days": plan["days"],
-           "universe": plan["universe"]}
+           "universe": plan["universe"], **({"goal": goal} if goal != GOAL else {})}
     row["body"] = {
-        "idempotencyKey": str(uuid.uuid4()), "name": row["name"], "objective": GOAL, "paymentType": "ADS_CREDIT",
+        "idempotencyKey": str(uuid.uuid4()), "name": row["name"], "objective": goal, "paymentType": "ADS_CREDIT",
         "billingAccountId": plan["account"], "targetUniverseId": plan["universe"], "creativeAssetIds": plan["pictures"],
         "budget": {"type": "LIFETIME", "amountMicros": money.to_micros(plan["total"])},
         "schedule": {"startTime": f"{book.now() + SOON:%Y-%m-%dT%H:%M:%SZ}", "durationInDays": plan["days"]},
-        "autoReloadAdCreditEnabled": False}
+        "autoReloadAdCreditEnabled": False, **({"video": plan["video"]} if plan.get("video") else {})}
     return row
 
 
