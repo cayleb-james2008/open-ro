@@ -60,3 +60,8 @@ If over budget, cut in order:
 8. **Load time:** keep distant islands/heavy assets in `ServerStorage`, not `ReplicatedStorage`.
 
 Studio runs on a strong computer. Note in `notes.md` that real old-phone FPS (`Performance Stats`, target >=30 FPS) still needs a human check on a phone.
+
+## 4. Pre-roll wait & mobile/tablet parity
+
+- **`Player.Presence` pre-roll wait:** Some devices show pre-join ads or stay on loading screens after `PlayerAdded`. `core` (`Sessions.luau`) waits until `Player.Presence.Name ~= "Loading"` with a safe fallback when the enum or property is absent (ready for the Feb 15, 2027 rollout). Never start countdowns, hazards, or tutorial popups before `joined` fires.
+- **Mobile vs. tablet parity:** Check both phone and tablet layouts (`./ro studio view phone`, `./ro play` tablet pass). Watch thumb reach, overlapping corner badges, and text scaling on narrower tablet aspect ratios — never assume a layout that passes on phone passes on tablet.

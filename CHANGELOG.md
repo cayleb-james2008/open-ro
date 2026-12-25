@@ -2,6 +2,15 @@
 
 The newest version is on top. `./ro update` gets it, and your games in `my-games/` are never touched. If you edited an Open-Ro file directly, `KEPT` and `CHANGED HERE` show where your copy is.
 
+## 4.1.0
+
+### Highlights
+
+- **Growth-focused Roblox ads (`./ro ads`).** Added `--goal plays|long-plays` (mapping `long-plays` -> `LONG_PLAYS`), conditional `PREVIEW_VIDEO` creative attachment when an approved preview video exists in the ads library, and click-to-play conversion reporting with a `<25%` high-CTR bait warning.
+- **Starter retention & monetization helpers (`starter/src/server/Core/Growth.luau`).** Added `core.growth` with `friendBoost`, server-wide gift buff timers (`grantBuff`, `buff`, `buffMultiplier`, `activeBuffs`), and safe `ConfigService:GetConfigForPlayerAsync` experiment lookups (`experiment`).
+- **`Player.Presence` pre-roll wait hardening.** Hardened `starter/src/server/Core/Sessions.luau` with a nil-safe fallback ahead of the February 15, 2027 `Player.Presence` rollout.
+- **Sharper build, check, launch, and grow guides.** Added concise patterns for Starter Packs (3+ items), Forever Packs, Server-Wide Gift Buffs, `ConfigService` experiments, `LONG_PLAYS`/`PREVIEW_VIDEO` ads, tablet-vs-phone drop-off, session logs, and comeback notification caps (max 3).
+
 ## 4.0.0
 
 ### Highlights

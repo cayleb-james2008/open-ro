@@ -23,6 +23,10 @@ Below ~100 players/week, stats are noisy — watch 3 real friends play instead. 
 
 Track onboarding steps in `GameConfig.steps` with `core.log("first sale", session)` (6 non-skippable steps max). Check Creator Hub **Analytics -> Funnel** for the biggest drop-off.
 
+- **Session logs:** Review raw join-to-leave duration and last completed step alongside aggregates so sudden drops trace to one exact action.
+- **Tablet vs. phone drop-off:** Split onboarding funnel and D1 retention by device (`phone` vs `tablet`). A gap between them almost always points to hitboxes, button sizing, or modal clipping rather than gameplay.
+- **Comeback notifications (max 3):** Cap automated comeback/re-engagement notifications at **3 per player** before backing off — more than 3 annoys churned players and drives mutes.
+
 **Discovery note:** Home recommendations prioritize click-to-play, 1m/3m survival, D1–D28 retention, and session time (up to 60m/day). A **reduced exposure** banner usually means your name/art looks too close to another game, promises Robux, or misleads. Never buy fake visits or votes.
 
 ## 2. Ship updates safely
@@ -55,4 +59,5 @@ Active servers keep old code until empty (`--restart` migrates within 10 minutes
 | Jan 12, 2027 | `RejectCharacterDeletions` enforced | No client `Character:Destroy()` (`./ro check` catches this) |
 | Jan 15, 2027 | `PlayerOwnsBundleAsync` privacy | Client checks `LocalPlayer` only (`./ro check` catches this) |
 | Jan 21, 2027 | `GetProductInfoAsync` returns `ProductId = 0` for assets/passes | Keep the ID you passed in (`./ro check` catches this) |
+| Feb 15, 2027 | `Player.Presence` pre-roll wait | Wait until `Player.Presence.Name ~= "Loading"` (`core` already does, with safe fallback) |
 | Feb 18, 2027 | `AnimationConstraint` replaces `Motor6D` on player rigs | Use `Animator` / `FindFirstChildWhichIsA("AnimationConstraint")` |

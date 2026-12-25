@@ -111,7 +111,8 @@ def open_row(slug: str) -> dict | None:
 
 def keep_plan(slug: str, mark: str, plan: dict) -> None:
     """Called when all of it was shown. A game has one, and the newest of all games is the last."""
-    kept = {"mark": mark, "slug": slug, "shown": stamp(), **{name: plan[name] for name in ("total", "days", "universe")}}
+    kept = {"mark": mark, "slug": slug, "shown": stamp(), **{name: plan[name] for name in ("total", "days", "universe")},
+            **({"goal": plan["goal"]} if plan.get("goal") and plan["goal"] != "PLAYS" else {})}
     with store.only_one("ads"):
         store.write_json(_file(), {**_read(), "plans": [*(one for one in _read()["plans"] if one["slug"] != slug), kept]})
 

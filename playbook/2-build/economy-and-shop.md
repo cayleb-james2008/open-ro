@@ -34,6 +34,12 @@ Cooldowns between rewards must match the fastest honest player (test max upgrade
 
 Typical starter shop: **3 fair items** (e.g., 49, 99, 199 Robux). Never paywall progression, never use fake countdowns, and **never show a purchase popup in the first minute**. Show contextual offers once (e.g., full bag -> bigger bag). Always display live Roblox prices via `ui.shop` (prices vary by region).
 
+High-performing repeatable offers (keep progression completable free):
+- **Starter Pack (min 3+ items):** One-time bundle combining at least 3 distinct rewards (e.g., currency, useful tool/pet, short boost) priced cleanly for a first buyer. Show once after the onboarding loop, never in minute 1.
+- **Forever Pack:** Alternating free + paid linear reward track where each free tier introduces the next paid tier. Save track index additively; never reset progress unexpectedly.
+- **Server-Wide Gift Buff:** Developer product that buffs everyone in the server for a timed window (use `core.growth.grantBuff(name, multiplier, seconds, buyerName)`). Extending an active timer rewards repeat gifters without stacking unbounded multipliers.
+- **Friend boost & experiments:** Use `core.growth.friendBoost(session)` for social retention bonuses, and `core.growth.experiment(session, key, default)` (`ConfigService:GetConfigForPlayerAsync`) to test prices or reward pacing with a safe fallback default.
+
 ```sh
 ./ro sell add pass --name "Fast Shoes" --price 99 --description "You walk 30% faster, forever." --icon shoes.png
 ./ro sell add product --name "500 Coins" --price 49 --description "500 coins, right away."

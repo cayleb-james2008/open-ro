@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .. import limits, store
 from ..roblox import state
-from . import book, daily, flow, money, plan, ready
+from . import book, campaign, daily, flow, money, plan, ready
 
 VERBS = {
     "ready": "what is still missing, who does it and how",
@@ -28,6 +28,7 @@ def add_args(parser) -> None:
             same = "; can be left out, and has to be the same as in the plan" if verb == "start" else ""
             one.add_argument("--budget", metavar="DOLLARS", help="the most it may cost in total, all days together" + same)
             one.add_argument("--days", type=int, metavar="N", help="how many days it runs" + same)
+            one.add_argument("--goal", choices=tuple(campaign.GOALS), help="plays (default) or long-plays" + same)
 
 
 def run(args) -> int:
@@ -43,9 +44,11 @@ def run(args) -> int:
     budget = None if args.budget is None else money.cents(args.budget.strip().lstrip("$"))
     if budget == 0:
         raise store.Stop("Give a budget above zero, or leave it out for a small first test.")
+    raw_goal = getattr(args, "goal", None)
+    goal = campaign.goal_code(raw_goal) if raw_goal else None
     if args.verb == "plan":
-        return plan.show(slug, game, budget, args.days)
-    return flow.start(slug, lambda: plan.row(slug, game, budget, args.days), budget, args.days)
+        return plan.show(slug, game, budget, args.days, goal or campaign.GOAL)
+    return flow.start(slug, lambda: plan.row(slug, game, budget, args.days, goal), budget, args.days)
 
 
 def _which(name: str) -> str:

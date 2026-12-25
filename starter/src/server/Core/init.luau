@@ -7,6 +7,7 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Look = require(ReplicatedStorage.Shared.Core.Look)
 
 local Ground = require(script.Ground)
+local Growth = require(script.Growth)
 local Requests = require(script.Requests)
 local Screens = require(script.Screens)
 local Selling = require(script.Selling)
@@ -29,6 +30,7 @@ local core = {
 	tellAll = Screens.tellAll,
 	log = Stats.log,
 	time = os.time,
+	growth = Growth,
 }
 
 function core.now()
@@ -117,6 +119,7 @@ local function start(rules)
 	Requests.start(rules)
 	Selling.start(core, rules)
 	Stats.listen(core)
+	Growth.start(core)
 	if GameConfig.look then
 		Look.set(GameConfig.look)
 	end

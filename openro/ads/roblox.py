@@ -49,6 +49,7 @@ NEEDED = {
 }
 SETTINGS = {"idempotencyKey", "name", "objective", "paymentType", "billingAccountId", "targetUniverseId",
             "creativeAssetIds", "budget", "schedule", "autoReloadAdCreditEnabled"}
+OPTIONAL_SETTINGS = {"video"}
 LONGEST = 90  # days one campaign may run
 SHAPES = {"game": r"[1-9][0-9]{0,19}", "job": r"[A-Za-z0-9_=~-]{1,300}"}
 KEY_SHAPE = re.compile(r"[\x21-\x7e]{20,3900}")
@@ -101,8 +102,11 @@ def _covered(name: str, body: dict, mark: str, total: int) -> None:
         rules = {"the whole budget has to be set aside before it goes on": 0 < total <= money.held(mark)}
     elif name == "make":
         budget, days = body.get("budget") or {}, (body.get("schedule") or {}).get("durationInDays")
+        keys = set(body)
+        video = body.get("video")
+        video_ok = video is None or (isinstance(video, dict) and video.get("creativeType") == "PREVIEW_VIDEO")
         rules = {
-            "it has other settings than a campaign needs": set(body) == SETTINGS,
+            "it has other settings than a campaign needs": SETTINGS <= keys <= (SETTINGS | OPTIONAL_SETTINGS) and video_ok,
             "ads are only paid with ad credit that was bought before": body.get("paymentType") == "ADS_CREDIT",
             "ad credit never tops itself up": body.get("autoReloadAdCreditEnabled") is False,
             "a campaign has one total for all its days": budget.get("type") == "LIFETIME",
