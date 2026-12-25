@@ -67,7 +67,7 @@ class Stats(Case):
             with self.subTest(words=words):
                 [self.assertIn(part, self.row(said, words)) for part in parts]
         self.assertIn("WEAKEST: came back the next day: 20.0% here, 25.0% in similar games. Work on that first: "
-                      "playbook/5-grow/numbers.md", said.splitlines()[-1])
+                      "playbook/5-grow/updates-and-numbers.md", said.splitlines()[-1])
         saved = json.loads(self.report(f"stats-{store.today()}.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["numbers"]["visits"]["now"], {"value": 700, "days": 7, "few": False})
         self.assertEqual((saved["from"], saved["to"]), (str(back(7)), str(back(1))))
