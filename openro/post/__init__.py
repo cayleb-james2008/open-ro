@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from .. import rounds, store
+from .. import store
 from . import browser
 from .sites import SITES
 
@@ -124,8 +124,6 @@ def where(asked: list[str] | None) -> list[str]:
 
 
 def run(args) -> int:
-    if args.yes:  # the person's yes cannot be given while nobody is there
-        rounds.refuse_in_round("posting")
     slug, _ = store.pick(args.game)
     if args.sign_in:
         return sign_in(where(args.on))

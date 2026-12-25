@@ -59,9 +59,9 @@ def weigh(studio: session.Studio) -> dict:
 def heavy(weight: dict) -> str:
     said = f"{weight['triangles']:,} triangles and {weight['calls']:,} draw calls"
     if any(weight[name] > MOST[name] for name in MOST):
-        return f"fix: too heavy for a phone: {said}. See playbook/3-check/phones.md"
+        return f"fix: too heavy for a phone: {said}. See playbook/3-check/craft-and-feel.md"
     if any(weight[name] > AIM[name] for name in AIM):
-        return f"weight: getting heavy for a phone: {said}. See playbook/3-check/phones.md"
+        return f"weight: getting heavy for a phone: {said}. See playbook/3-check/craft-and-feel.md"
     return f"weight: light enough for a phone: {said}"
 
 
@@ -77,7 +77,7 @@ def looks(art: dict | None) -> tuple[str, bool]:
         return f"art: {said}", False
     names = art.get("names") or []
     names = ", ".join(names.values() if isinstance(names, dict) else names)
-    return (f"fix: looks like blocks: {said}. Make these as real models: {names}. See playbook/2-build/models.md", True)
+    return (f"fix: looks like blocks: {said}. Make these as real models: {names}. See playbook/2-build/assets-and-motion.md", True)
 
 
 def _prepare(studio: session.Studio, text: str | None) -> None:

@@ -40,9 +40,6 @@ jobs:
         run: ./ro start
       - name: Run the tests
         run: python -m unittest discover -s tests
-        env:
-          # The real scheduler of the computer starts a daily round. The Linux machines here have none for a single user.
-          OPENRO_TEST_SCHEDULER: ${{ runner.os != 'Linux' && '1' || '' }}
 
   # Most people who use this have no Python. Then ./ro has to fetch its own.
   without-python:
@@ -70,11 +67,11 @@ jobs:
           if (-not (Test-Path "$env:USERPROFILE\.openro\python\python.exe")) { Write-Host "It used another Python."; exit 1 }
       - name: Make a game in the Command Prompt
         if: runner.os == 'Windows'
-        shell: cmd
+        shell: pwsh
         run: |
-          set "PATH=%SystemRoot%\System32"
-          call ro today
-          if errorlevel 1 exit /b 1
+          $env:PATH = "$env:SystemRoot\System32"
+          cmd /c "call ro today"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Write a note in Git Bash
         if: runner.os == 'Windows'
         shell: bash

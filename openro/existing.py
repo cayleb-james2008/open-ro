@@ -54,10 +54,12 @@ def ask(address: str, body: dict | None = None) -> dict:
                 return {}
             if error.code != 429 or wait is None:
                 more = " Wait a minute and try again." if error.code == 429 else ""
-                raise store.Stop(f"Roblox did not answer ({error.code}).{more}") from None
+                raise store.Stop(f"Roblox did not answer ({error.code}).{more} If you already have the game open in "
+                                 "Roblox Studio, you can link Studio instead: ./ro clicks studio-link") from None
             time.sleep(wait)
         except (urllib.error.URLError, OSError, ValueError) as error:
-            raise store.Stop(f"Roblox could not be reached ({error}). Check the internet connection.") from None
+            raise store.Stop(f"Roblox could not be reached ({error}). Check the internet connection. If you already "
+                             "have the game open in Roblox Studio, you can link Studio instead: ./ro clicks studio-link") from None
     return {}
 
 
@@ -88,7 +90,8 @@ def facts(universe: int) -> dict:
     row = next(iter(ask(f"https://games.roblox.com/v1/games?universeIds={universe}").get("data") or []), None)
     if not row or not row.get("rootPlaceId"):
         raise store.Stop("Roblox does not show that game to everybody, so it is private or gone. If it is theirs, connect "
-                         f"Roblox and link it: ./ro connect roblox, then ./ro publish --found {universe}")
+                         f"Roblox and link it: ./ro connect roblox, then ./ro publish --found {universe}. "
+                         "Or open it in Roblox Studio and link Studio: ./ro clicks studio-link")
     votes = next(iter(ask(f"https://games.roblox.com/v1/games/votes?universeIds={universe}").get("data") or []), {})
     shown = ask(f"https://games.roblox.com/v2/games/{universe}/media").get("data") or []
     return {"universe": universe, "place": int(row["rootPlaceId"]), "name": " ".join(str(row.get("name") or "").split()),

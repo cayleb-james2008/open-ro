@@ -124,14 +124,14 @@ class Start(Case):
     def test_what_nobody_does_is_said_at_the_end(self):
         self.world.add_server(community=True)
         said = self.do("start")
-        self.assertIn("TELL THE PERSON: only you can throw somebody out, I cannot. Between my daily rounds nobody "
+        self.assertIn("TELL THE PERSON: only you can throw somebody out, I cannot. Between checks nobody "
                       "reads what people write, only the filters are awake.\n", said)
         self.assertIn("ASK THE PERSON, once: may I read the open channels of your server", said)
         self.do("digest --reading no")
         said = self.do("start")
         self.assertNotIn("may I read", said)
         self.assertIn("I cannot. Nobody reads what people write, only the filters are awake.\n", said)
-        self.assertNotIn("daily rounds", said, "after a no it is not even read in those")
+        self.assertNotIn("Between checks", said, "after a no it is not even read then")
 
     def test_a_pause_is_said_and_ends_only_with_resume(self):
         self.link()

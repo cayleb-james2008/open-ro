@@ -74,7 +74,7 @@ class Page(Case):
 
     def test_the_real_page_opens_in_the_background(self):
         opened = self.patch(mock.patch.object(page.webbrowser, "open", return_value=True))
-        self.assertIn("a page just opened", self.ro("allow", "--usd", 35, "--for", "ads for my game"))
+        self.assertIn("TELL THE PERSON: open http://127.0.0.1:", self.ro("allow", "--usd", 35, "--for", "ads for my game"))
         host, port = re.fullmatch(r"http://(127\.0\.0\.1):(\d+)/.+", opened.call_args[0][0]).groups()
         self.host, self.path = f"{host}:{port}", "/" + opened.call_args[0][0].split("/", 3)[3]
         self.assertIn("ads for my game", self.ask()[1])

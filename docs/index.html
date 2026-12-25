@@ -3,44 +3,57 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Open-Ro: a workflow library for AI agents that make Roblox games</title>
-<meta name="description" content="Send your AI agent one link and a rough idea. It follows Open-Ro to build a Roblox game.">
+<title>Open-Ro: workflow library and CLI for AI agents making Roblox games</title>
+<meta name="description" content="Send your AI agent one link and a rough idea. It follows Open-Ro to build, verify, publish, and grow a Roblox game.">
 <link rel="icon" href="logo.svg">
 <style>
   :root{color-scheme:light dark;--ink:#24101a;--soft:#6b5560;--bg:#fffafc;--card:#fff;--line:#f0d8e4;--hot:#b81a6e}
   @media (prefers-color-scheme:dark){:root{--ink:#f8ecf2;--soft:#c3aab7;--bg:#160d12;--card:#20141b;--line:#3d2632;--hot:#ff6fae}}
   body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
-  main{max-width:720px;margin:auto;padding:72px 24px}
-  h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.1;letter-spacing:-.02em;margin:24px 0 12px;text-wrap:balance}
-  h2{font-size:1.25rem;margin:56px 0 12px}
+  main{max-width:760px;margin:auto;padding:64px 24px}
+  h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;letter-spacing:-.02em;margin:20px 0 12px;text-wrap:balance}
+  h2{font-size:1.25rem;margin:48px 0 12px}
   p,dd{color:var(--soft)}
   a{color:var(--hot)}
   pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;white-space:pre-wrap;word-break:break-word}
   button{font:inherit;font-weight:600;color:var(--bg);background:var(--hot);border:0;border-radius:10px;padding:10px 20px;cursor:pointer}
+  .shots{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:28px 0}
+  .shots img{width:100%;border-radius:10px;border:1px solid var(--line)}
   dl{display:grid;grid-template-columns:6rem 1fr;gap:12px 16px;margin:0}
   dt{font-weight:700}
   dd{margin:0}
+  @media (max-width:600px){.shots{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
   <img src="logo.svg" alt="" width="48" height="48">
   <h1>Send your AI one link and a rough idea.</h1>
-  <p>Open-Ro is a workflow library that AI agents follow to make Roblox games.</p>
-  <pre id="ask">Use https://github.com/cayleb-james2008/open-ro to make a Roblox game where you grow lemons and sell them</pre>
-  <button type="button" id="copy">Copy</button>
-  <p>You need an AI agent that can work on your computer, a Windows PC or a Mac, and <a href="https://create.roblox.com/">Roblox Studio</a>.</p>
-  <h2>What the workflows cover</h2>
+  <p>Open-Ro is a workflow library and CLI that AI agents follow to build, check, publish, and grow Roblox games.</p>
+  <pre id="ask">Install Open-Ro from https://github.com/cayleb-james2008/open-ro and make a Roblox game where you grow lemons and sell them</pre>
+  <button type="button" id="copy">Copy prompt</button>
+  <p>Requires an AI agent that can work in a folder on your Windows PC or Mac, plus <a href="https://create.roblox.com/">Roblox Studio</a>.</p>
+  <div class="shots">
+    <img src="pictures/screens.jpg" alt="Open-Ro starter game at phone and computer sizes">
+    <img src="pictures/menu.jpg" alt="Open-Ro starter shop menu rendered at phone width">
+  </div>
+  <h2>How the workflow runs</h2>
   <dl>
-    <dt>Idea</dt><dd>Turns a rough idea into a plan and studies the top games of its type.</dd>
-    <dt>Build</dt><dd>Starts from a game with saving, buying, menus and anti-cheat, then adds the world, systems, effects and sound.</dd>
-    <dt>Quality</dt><dd>Plays it at phone and computer size, compares it with the leaders and fixes what falls short.</dd>
-    <dt>Publish</dt><dd>Puts it online with its page, icon and pictures.</dd>
-    <dt>Grow</dt><dd>Reads the numbers, updates the game, makes videos, runs a Discord server and Roblox ads.</dd>
+    <dt>Idea</dt><dd>10-line plan in <code>notes.md</code> and three leading reference games saved in <code>bar/</code>.</dd>
+    <dt>Build</dt><dd>Vertical slices on a starter with saving, buying, menus, and anti-cheat built in, using real 3D models.</dd>
+    <dt>Check</dt><dd>Deterministic checks (including 2027 Roblox API rules), phone/computer captures, blind playtesting, and cold verifier grading.</dd>
+    <dt>Launch</dt><dd>Private, then friends, then public store page with clean thumbnails and free upright gameplay videos first.</dd>
+    <dt>Grow</dt><dd>Session-bounded <code>./ro today</code> rounds, updates and numbers, on-demand Discord digests, and strictly capped Roblox ads.</dd>
   </dl>
-  <p>Signing in, publishing and money stay with you.</p>
-  <h2>Get it</h2>
-  <p><a href="https://github.com/cayleb-james2008/open-ro">Open-Ro on GitHub</a>, starting at <a href="https://github.com/cayleb-james2008/open-ro/blob/main/START.md">START.md</a>. MIT license. Not made by Roblox.</p>
+  <p>Signing in, publishing, posting videos, and spending money always stay with you.</p>
+  <h2>Start</h2>
+  <p>
+    <a href="https://github.com/cayleb-james2008/open-ro">GitHub</a> ·
+    <a href="https://github.com/cayleb-james2008/open-ro/blob/main/INSTALL.md">INSTALL.md</a> ·
+    <a href="https://github.com/cayleb-james2008/open-ro/blob/main/START.md">START.md</a> ·
+    <a href="https://github.com/cayleb-james2008/open-ro/blob/main/playbook/PLAYBOOK.md">Playbook</a> ·
+    MIT license. Not made by Roblox.
+  </p>
 </main>
 <script>
   document.getElementById("copy").addEventListener("click", async (event) => {

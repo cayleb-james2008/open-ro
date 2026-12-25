@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import os
 
-from . import build, limits, rounds, store, update
+from . import build, limits, store, update
 
 PARTS = {"Roblox": "openro.roblox", "Discord": "openro.discord", "ads": "openro.ads"}
 SHOWN = 8
@@ -81,13 +81,6 @@ def gather(slug: str, game: dict) -> list[dict]:
         except Exception as problem:  # one broken part must never hide what the others need
             found.append(item("agent", f"Find out why {name} could not be checked", f"{type(problem).__name__}: {problem}",
                               "", 30))
-    if game.get("lastPlay") and not store.person().get("daily"):
-        found.append(item("person", "Ask if you may look after the game every day", "Then it gets better while they sleep.",
-                          "./ro schedule", 70))
-    failing = None if closed() else rounds.trouble()
-    if failing:
-        found.append(item("agent", f"Tell the person: {failing}", "They think the game is looked after every day.",
-                          "./ro schedule", 1))
     return sorted(found, key=lambda one: one["rank"])
 
 

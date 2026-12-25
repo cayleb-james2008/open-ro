@@ -1,33 +1,21 @@
 # Videos for TikTok, Shorts and Reels
 
-**Open this when** the game is fun and hardly anybody knows it.
-**Done when** three short videos are finished, and the first one is posted, with a link of its own.
+**Open this when** the game is fun and needs free players.
+**Done when** three short upright videos are finished and the first is posted with its own share link or code.
 
-A video costs nothing and shows what a picture cannot.
+**Real in-game gameplay clips come FIRST.** They are free, prove the game is real, and never trigger disappointment when players join. Add optional 3D blocky-story hooks (`./ro video story.json --style comic-block`) after you have real clips.
 
-## Before the first one
+## 1. Before posting
 
-- You make each video and prepare the post. **It only goes out after the person's yes.**
-- Nothing private in the picture: no face, no real name, no school, and hide the Roblox chat box before recording so no chat messages or other players' handles appear.
-- Only what is in the game, and only numbers the game really showed.
+- **Always get the person's yes before posting.**
+- **Privacy:** Hide the Roblox chat box before recording. No faces, real names, schools, or other players' handles.
+- **Honesty:** Show only what is really in the game. Write `"game money"` next to large in-game sums (TikTok has mistakenly flagged big numbers as scams).
 
-## One idea in one sentence
+## 2. Real gameplay clip (10–20 seconds, upright)
 
-"I planted a lemon tree at the top of the hill. Bad idea." If it does not fit in one sentence, it is two videos. Ten kinds, each with its first two seconds: [what to film](video-ideas.md). A told story with a voice: [short story videos](stories.md).
+Record 3–4 short clips with `./ro studio video --seconds 10`, Windows **Win+Alt+R**, or Roblox **Captures**. Put `.mp4` files in `my-games/<game>/media/`.
 
-## Make it
-
-**1. Record real play.** Three or four clips of ten seconds. Play well, or fail in a funny way.
-
-```sh
-./ro studio start
-./ro studio video --seconds 10
-```
-
-It can also be a screen recording by the person — on Windows, press **Win+Alt+R** to record a clip (it saves to **Videos/Captures**), or use Roblox's own recorder: the Roblox menu while playing, then **Captures**. Put the video files (`.mp4`, not screenshots) in `my-games/<game>/media/`.
-
-**2. Write the plan.** Save it next to the clips as `hill.json`:
-
+Write `hill.json`:
 ```json
 {
   "shots": [
@@ -38,48 +26,50 @@ It can also be a screen recording by the person — on Windows, press **Win+Alt+
 }
 ```
 
-- The best moment comes first, not last. People decide in the first two seconds. No name, no logo and no menu before it.
-- Every shot shows something new, for one to three seconds. Only the big moment may last longer. Cut out the walking.
-- Five words at a time. Most people watch without sound.
-- 10 to 20 seconds together.
-- A wide clip loses its left and right side. `"focus": 0` keeps the left, `1` the right, and `"fit": "whole"` shows all of it, smaller.
-- For the whole video, next to `"shots"`: `"sound"` is a song under it, `"game_sound": false` turns the clips silent. `"end"` with `"picture"` adds a last card with the game's name on its wide picture.
-
-**3. Put it together and look at it.**
+- **Best moment in the first 2 seconds.** No logo, no intro, no menu.
+- Cut walking. 1–3s per shot, <=5 words on screen at once (most watch muted).
+- Options: `"focus": 0` (left) / `1` (right), `"fit": "whole"`, `"sound": "song.mp3"`, `"game_sound": false`, `"end"` + `"picture"`.
 
 ```sh
 ./ro video hill.json
 ```
 
-Open the picture it makes, with a frame of every second. Can you read every word? Are the words clear of the edges, where TikTok puts its buttons? Then show it to a fresh agent and ask what you do in this game. If it cannot say, change the first shot.
+Inspect the generated frame strip: readable text, clear of TikTok side/bottom UI. Ask a fresh reviewer what the player does in the game — if it cannot tell, replace shot 1.
 
-## Post it
+## 3. Five repeatable video ideas
+
+| Idea | Opening 2 seconds |
+| --- | --- |
+| **Bad idea / funny fail** | `"I put all my lemons on the steep cliff."` |
+| **Before / after** | Minute 1 starter vs max upgraded base |
+| **Challenge** | `"Can I win using only the worst tool?"` |
+| **Secret / rare moment** | `"1 in 50 drop happened on camera."` |
+| **Player comment reply** | Answer a real question from comments |
+
+## 4. Optional: 3D blocky-story hook (Blender EEVEE)
+
+For a told story (30–60s) that ends with 8 seconds of real gameplay, add `"style"` to your JSON plan (`storybook-knit`, `vinyl-toy`, or `comic-block`) or override via:
+
+```sh
+./ro video story.json --look
+./ro video story.json --style comic-block
+```
+
+Setting a Blender `"style"` enables `"captions": "story"` (`*word*` lime green, `!word!` danger red, `?word?` warm gold — tags stripped before TTS). Always end the story with real `.mp4` gameplay clips matching what the story promised. Preview the storyboard with `--look` first.
+
+## 5. Posting & disclosures
 
 ```sh
 ./ro post hill.mp4 --text "I planted it on a hill. Lemon Hill on Roblox #roblox #lemonhill"
 ```
 
-It fills in everything on TikTok, YouTube and Instagram, and takes a picture of each. Show them. After a yes, the same command with `--yes`. The first time, `./ro post --sign-in` opens a window where the person signs in. Name sites with `--on` to post to only those. Made for children: `--kids`.
+First run `./ro post --sign-in` so the person signs in once. `--on` targets specific platforms; `--kids` marks child-directed content. Review preview screenshots, then re-run with `--yes` after approval.
 
-- The text: one sentence and the exact name of the game, because people search for it on Roblox. Two or three hashtags.
-- One link for each video shows later which one brought players: `./ro clicks share-links`. It goes in their profile. TikTok gives small accounts no place for it. Then use a [gift code](../2-build/systems/tasks.md) for each video, counted with `core.log("code", session, "HILL")`.
-- TikTok wants to know that it is advertising for their own game. `./ro post` turns that switch on, or says that it could not. Without it TikTok can stop recommending the video. The label itself costs no views, TikTok says.
-- Something an AI made that looks or sounds real needs the app's AI label. Clips from the game and Roblox characters do not look real. The rule does not say if the computer voice alone counts, so in doubt the person turns it on. `./ro post` cannot set TikTok's label. Before the yes, the person opens **Show more** in the browser window and switches on **AI-generated content**. The window stays as they leave it, and `--yes` posts it like that.
-- A song has to be free for advertising, like the ones in the app's own list for that.
-- Answer the first comments. A question there is the idea for the next video.
+- **Track which video brought players:** Create a share link per video (`./ro clicks share-links`) or a unique gift code (`core.log("code", session, "HILL")`).
+- **TikTok commercial-content disclosure:** Promoting your own game counts as advertising. `./ro post` enables **Disclose commercial content -> Your brand** (or tells you if it could not).
+- **AI disclosure:** Realistic AI voices/visuals need the platform's AI label. In doubt, have the person switch on **AI-generated content** under **Show more** in the browser before `--yes`.
+- **Music:** Use only platform-cleared commercial audio or CC0 tracks (e.g. `kenney.nl`, `opengameart.org`).
 
-TikTok has taken game money for real money: one maker lost several videos as "frauds and scams", then the account. Next to big sums, write "game money".
+## 6. Wide video for the Roblox game page itself
 
-## Then again
-
-Two or three a week, always with one thing changed. Write in `notes.md` what each one was about, how many watched it and how many came to play.
-
-When one takes off, stay with the game for two days. Play its first five minutes on a phone, and fix at once what stops people.
-
-## The wide video for Roblox itself
-
-Roblox plays one video of a game on its start page, and first on the game's own page. In Roblox's test in June 2026 two games got 30% and 41% more plays from the start page with one.
-
-- 10 to 30 seconds of real play out of `./ro studio video`, wide as it is. The best thing in the first three seconds, then what you do most.
-- No voice, no song with words, no advertising text, nothing prettier than the game.
-- The person uploads it: on [their games](https://create.roblox.com/dashboard/creations) the game, **Configurations**, **Places**, the place, **Videos**. Three tries a month, and a refused one counts. In December 2026 it had to be mp4 or mov, 6 to 60 seconds and under 30 MB.
+10–30s of unedited wide real gameplay (`.mp4`/`.mov`, 6–60s, <30 MB). No voiceover, no lyrics, no promo text. Upload via Creator Hub -> **Configurations -> Places -> Videos** (3 tries/month, rejections count).

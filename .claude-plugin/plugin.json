@@ -1,0 +1,9 @@
+{
+  "name": "open-ro",
+  "version": "4.0.0",
+  "description": "Workflow library and CLI that AI agents follow to build, check, publish, and grow Roblox games.",
+  "license": "MIT",
+  "repository": "https://github.com/cayleb-james2008/open-ro",
+  "homepage": "https://cayleb-james2008.github.io/open-ro/",
+  "skills": "./skills/"
+}

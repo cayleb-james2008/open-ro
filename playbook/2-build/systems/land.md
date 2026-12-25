@@ -41,7 +41,7 @@ When they leave, before an upgrade, and when a boost begins or ends: `thing.rest
 
 ## Numbers to start with
 
-One square is 4 studs. At most 200 things on a place. A machine holds ten minutes of work. Time away counts half, for eight hours at most. [Prices](../economy.md).
+One square is 4 studs. At most 200 things on a place. A machine holds ten minutes of work. Time away counts half, for eight hours at most. [Prices](../economy-and-shop.md).
 
 ## What goes wrong
 

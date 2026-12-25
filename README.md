@@ -1,106 +1,118 @@
 # <img src="docs/logo.svg" alt="" width="28" height="28" align="absmiddle" /> Open-Ro
 
-**A workflow library that AI agents follow to make, launch and grow Roblox games.**
+**A workflow library and CLI that AI agents follow to build, check, publish, and grow Roblox games.**
 
-[![Check](https://github.com/cayleb-james2008/open-ro/actions/workflows/check.yml/badge.svg)](https://github.com/cayleb-james2008/open-ro/actions/workflows/check.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-b81a6e)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/cayleb-james2008/open-ro?color=b81a6e)](https://github.com/cayleb-james2008/open-ro/releases/latest)
-
-[Website](https://cayleb-james2008.github.io/open-ro/) · [Playbook](playbook/PLAYBOOK.md) · [What changed](CHANGELOG.md) · [Questions](https://github.com/cayleb-james2008/open-ro/discussions)
+[Website](https://cayleb-james2008.github.io/open-ro/)&nbsp;·&nbsp;[Install](INSTALL.md)&nbsp;·&nbsp;[Playbook](playbook/PLAYBOOK.md)&nbsp;·&nbsp;[Changelog](CHANGELOG.md)&nbsp;·&nbsp;[Releases](https://github.com/cayleb-james2008/open-ro/releases/latest)&nbsp;·&nbsp;[MIT](LICENSE)
 
 > [!IMPORTANT]
-> **AI agents:** somebody sent you this link so that you do the work. Open [START.md](START.md) and follow it from the top.
+> **AI agents:** Somebody sent you this link to build or improve a Roblox game. Open [START.md](START.md) and follow it from the top.
 
-<img src="docs/banner.svg" alt="A rough idea, then study, build, quality and publish" width="100%">
+<p align="center">
+  <img src="docs/pictures/screens.jpg" alt="Open-Ro starter game screenshots at phone and computer sizes" width="49%">
+  <img src="docs/pictures/menu.jpg" alt="Open-Ro starter shop menu rendered at phone width" width="49%">
+</p>
 
-## Start
+## Install
 
-Send this to an AI agent that can work on your computer, with your own rough idea in it:
+Send this prompt to any AI agent that can run commands and edit files on your computer:
 
 ```text
-Use https://github.com/cayleb-james2008/open-ro to make a Roblox game where you grow lemons and sell them
+Install Open-Ro from https://github.com/cayleb-james2008/open-ro and make a Roblox game where you grow lemons and sell them
 ```
 
-Already have a game? Say that instead, and give the agent its Roblox link or the folder it is in. A folder is copied, so yours stays as it is.
+Already have a game on Roblox or in a local folder? Give the agent its link or folder path instead. Local folders are copied so your original stays untouched.
 
-### What you need
+| Host / Platform | Lands in | Invoke |
+| --- | --- | --- |
+| Claude Code | `CLAUDE.md` (`@AGENTS.md`) / `.claude-plugin/plugin.json` | Send prompt or load `skills/open-ro` |
+| Codex / OpenCode / Antigravity | `AGENTS.md` / `skills/open-ro/SKILL.md` | Send prompt in cloned folder |
+| Other folder agents (Cursor, Windsurf) | `START.md` & `AGENTS.md` | Point agent at `START.md` |
 
-| You need | Details |
-| --- | --- |
-| **An AI agent** that can run commands and edit files | For example the ChatGPT or Claude desktop apps, Antigravity or OpenCode. A web chat or a phone app cannot do this |
-| **A Windows PC or a Mac** | Roblox Studio does not run anywhere else |
-| **[Roblox Studio](https://create.roblox.com/)** | Free. The agent gives you the exact clicks to connect it |
+<details>
+<summary>Manual terminal install & prerequisites</summary>
 
-You do not install anything else by hand: `./ro start` fetches the free tools.
+You need a **Windows PC or Mac** (Roblox Studio does not run elsewhere) and **[Roblox Studio](https://create.roblox.com/)** (free). Everything else is fetched by `./ro start`:
+
+```sh
+git clone --depth 1 https://github.com/cayleb-james2008/open-ro ~/Documents/open-ro
+cd ~/Documents/open-ro
+./ro start
+```
+
+Full deterministic agent steps, updates, and uninstall (keeping `my-games/`): [INSTALL.md](INSTALL.md).
+
+</details>
+
+<details>
+<summary>Work on an existing game</summary>
+
+- **On Roblox (or Studio-only):** `./ro new --link "https://www.roblox.com/games/ID/Name"`
+- **Local folder (copied safely):** `./ro new --folder "path/to/game"`
+
+Before testing, switch off **Enable Studio Access to API Services** in Studio so playtests never touch real player saves. See [existing game](playbook/5-grow/existing-game.md).
+
+</details>
 
 ## How it works
 
-1. **The agent takes your idea** and decides the details itself. It does not interview you.
-2. **It studies three top games** of the same type. They are the bar.
-3. **It builds the first minute** from a [starter](starter/README.md) that already has saving, buying, menus, settings and protection against cheaters.
-4. **It plays the game** on a phone screen and a computer screen, and looks at the pictures, errors and screen problems.
-5. **It improves in rounds**, against a [score table](playbook/3-check/polish.md): main action, first minute, coming back, playing together, look, sound, feel, phones, shop, icon.
-6. **It puts the game online** when you say so, then keeps looking after it.
+1. **Session-bounded loop.** Every session starts with `./ro today` and stores plan, progress, defects, and scorecard in compaction-proof `my-games/<game>/notes.md`. Zero background timers or daemons.
+2. **Study the leaders.** Finds three top games of the genre and saves reference shots in `bar/`.
+3. **Build in vertical slices.** Starts from a [starter](starter/README.md) with saving, buying, menus, settings, and anti-cheat built in, using real 3D models (`./ro studio make` or script-stripped store models).
+4. **Trust ladder.** Runs deterministic checks (`./ro check`, including 2027 Roblox API deadline rules) and `./ro play` at phone and computer sizes before any visual judgement.
+5. **Cold independent verifier.** A fresh-context reviewer grades the 10-area scorecard against `bar/`, and blind subagents playtest from screenshots only.
+6. **Launch & grow.** Goes live privately, then friends, then public. Free upright gameplay videos come first; Discord AutoMod stays on 24/7; Roblox ads stay strictly capped inside your approved spending limit.
 
 ## The workflows
 
-Each guide is one job, and says when to open it and how to tell it is done.
+Every guide starts with **Open this when** and **Done when**. Full map: [playbook/PLAYBOOK.md](playbook/PLAYBOOK.md).
 
 | Stage | Guides |
 | --- | --- |
-| **Idea** | [From idea to game](playbook/1-idea/idea.md) · [What the player does](playbook/1-idea/core-loop.md) · [Study the leaders](playbook/1-idea/study.md) |
-| **Build** | [First minute](playbook/2-build/first-minute.md) · [World](playbook/2-build/world.md) · [Models](playbook/2-build/models.md) · [Characters](playbook/2-build/characters.md) · [Animation](playbook/2-build/animation.md) · [Screens](playbook/2-build/screens.md) · [Effects and sound](playbook/2-build/effects.md) · [Economy](playbook/2-build/economy.md) · [Selling](playbook/2-build/selling.md) |
-| **Systems** | [Rounds, enemies, fighting, pets, items, land, obstacles, towers, tasks, talking, top lists](playbook/2-build/systems/README.md) |
-| **Game types** | [Tycoon, obby, tower defense, survival, racing, roleplay, collecting and more](playbook/2-build/recipes/README.md) |
-| **Quality** | [Make it as good as the best](playbook/3-check/polish.md) · [Look](playbook/3-check/look.md) · [Feel](playbook/3-check/feel.md) · [Phones](playbook/3-check/phones.md) · [Play like a stranger](playbook/3-check/players.md) · [Safe and fair](playbook/3-check/safe.md) · [Ready?](playbook/3-check/ready.md) |
-| **Launch** | [Go live](playbook/4-launch/go-live.md) · [Game page](playbook/4-launch/store-page.md) · [Discord](playbook/4-launch/discord.md) · [Videos](playbook/4-launch/videos.md) · [Stories](playbook/4-launch/stories.md) · [Roblox ads](playbook/4-launch/roblox-ads.md) |
-| **Grow** | [Daily round](playbook/5-grow/daily.md) · [Numbers](playbook/5-grow/numbers.md) · [Updates](playbook/5-grow/updates.md) · [Events](playbook/5-grow/events.md) · [A game you have](playbook/5-grow/existing-game.md) · [Full audit](playbook/5-grow/audit.md) |
+| **Idea** | [Plan the game](playbook/1-idea/plan.md) · [Study the leaders](playbook/1-idea/study.md) |
+| **Build** | [First minute](playbook/2-build/first-minute.md) · [Genre traps](playbook/2-build/genre-traps.md) · [World](playbook/2-build/world.md) · [Assets & motion](playbook/2-build/assets-and-motion.md) · [UI & signs](playbook/2-build/ui.md) · [Effects & sound](playbook/2-build/effects.md) · [Economy & shop](playbook/2-build/economy-and-shop.md) · [Systems](playbook/2-build/systems/README.md) |
+| **Check** | [Craft, feel & phones](playbook/3-check/craft-and-feel.md) · [Polish scorecard](playbook/3-check/polish.md) · [Pretend players](playbook/3-check/players.md) · [Safe & fair](playbook/3-check/safe.md) · [Ready?](playbook/3-check/ready.md) |
+| **Launch** | [Go live](playbook/4-launch/go-live.md) · [Store page](playbook/4-launch/store-page.md) · [Videos](playbook/4-launch/videos.md) · [Discord](playbook/4-launch/discord.md) · [Roblox ads](playbook/4-launch/roblox-ads.md) |
+| **Grow** | [Session round](playbook/5-grow/daily.md) · [Updates & numbers](playbook/5-grow/updates-and-numbers.md) · [Events](playbook/5-grow/events.md) · [Existing game](playbook/5-grow/existing-game.md) · [Whole-game audit](playbook/5-grow/audit.md) |
 
 ## The tools
 
-The guides are the product. The commands only do what an agent cannot do by itself. The agent runs them, not you (`./ro --help`).
+The agent runs these (`./ro --help`), not you:
 
 | Job | Commands |
 | --- | --- |
 | Set up | `start` `connect` `clicks` `update` `me` |
 | Make | `new` `study` `find` `build` `check` |
 | See it | `play` `studio` |
-| Publish and sell | `publish` `page` `sell` `stats` |
+| Publish & sell | `publish` `page` `sell` `stats` |
 | Grow | `video` `post` `discord` `ads` |
-| Every day | `today` `schedule` `allow` |
+| Session | `today` `allow` |
 
 ## What stays with you
 
-- **Signing in** to Roblox, Discord and video sites. Keys are typed into a page on your own computer, never into the chat.
+- **Signing in** to Roblox, Discord, and video sites. Keys are pasted into a local page on your computer, never into chat.
 - **Publishing** your game and **posting** videos.
-- **Money.** Ads need your tick that you are 18 or older and a yes to an exact amount. Nothing is spent without it.
+- **Money.** Ads require your 18+ tick and explicit yes to an exact cap on `./ro allow`. Nothing is spent without it.
 
 ## What is tested, and what is not
 
-| | State |
+| Area | Status |
 | --- | --- |
-| Commands on Windows, Mac and Linux | Automated tests run on all three (Windows skips port-exhaustion ads tests) |
-| A game from one rough idea | Run on two genres (growing/tycoon and survival tower defense) with real 3D models, 0 script errors, and cold reviews; still needs human visual/sound polish and live publish to match top games |
-| An existing live game update | Verified on a live Roblox game (codes and fixes published with 0 diff) |
-| Three beginner tests | Simulated 3 beginners (build: playable game; Discord and ads: offline flows worked and kept user files untouched; live services still require real accounts) |
-| Short-story videos | Added a 3-style headless Blender blocky-character renderer (`storybook-knit`, `vinyl-toy`, `comic-block`) with story captions (`--style`) |
-| Posting videos, Roblox ads, real Discord setup, real Roblox publish/products/numbers, real Windows PC or Mac | Tested against stand-ins. **Not yet run on the real services or hardware** |
+| CLI & static checks on Windows, Mac, Linux | Automated unit and docs tests run across all three (includes 2027 Roblox API deadline checks) |
+| Building from a rough idea | Demonstrated on growing/tycoon and survival tower-defense games with real 3D models and 0 script errors |
+| Existing live game updates | Verified against a live Roblox game (fixes and codes published cleanly) |
+| v4.0.0 cold stranger runs | **2/2 public cold agent runs passed** (new-game vertical slice with 2027 API bug injection & `.rbxl` build; existing-game byte-identical import, bad-link/token handling, honest `$20 -> ~$7` warning, free videos first, zero background scheduler) |
+| Live social posting, Roblox ads, Discord setup, real Windows/Mac hardware | Tested against stand-ins; **not yet verified end-to-end on live external services or hardware** |
 
-How good the game gets depends on your AI agent and on how long it works. Nobody can promise players.
+Nobody can promise player counts or revenue.
 
-## In this repository
+## Verify & Develop
 
-| Path | What is in it |
-| --- | --- |
-| [`START.md`](START.md) | Where an agent begins |
-| [`AGENTS.md`](AGENTS.md) | The rules it follows |
-| [`playbook/`](playbook/PLAYBOOK.md) | The workflows. The folder also opens in Obsidian |
-| [`starter/`](starter/README.md) | What every new game is made from |
-| `openro/`, `ro`, `ro.cmd` | The commands |
-| `my-games/` | Created on your computer for your games. Never uploaded by Open-Ro's repository |
+```sh
+python3 -B -m unittest discover -s tests -q
+```
 
-## Help and contributing
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Questions go in [Discussions](https://github.com/cayleb-james2008/open-ro/discussions).
 
-Stuck? See [when you are stuck](playbook/help/stuck.md) or ask in [Discussions](https://github.com/cayleb-james2008/open-ro/discussions). To help with Open-Ro, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+## License
 
-[MIT](LICENSE). Not made or endorsed by Roblox, Discord or TikTok.
+MIT. Use it, fork it, ship it. Not made or endorsed by Roblox, Discord, or TikTok.

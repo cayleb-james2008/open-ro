@@ -9,7 +9,7 @@ import argparse
 import datetime as dt
 import html
 
-from . import limits, page, rounds, store
+from . import limits, page, store
 
 
 def last_day(until: str | None) -> dt.date:
@@ -64,7 +64,6 @@ def run(args) -> int:
     if total is None:
         print(limits.summary())
         return 0
-    rounds.refuse_in_round("setting a limit")
     if not 0 < total <= 1_000_000:
         raise store.Stop("Ask for an amount above zero.")
     if not args.purpose.strip():
@@ -74,8 +73,8 @@ def run(args) -> int:
     if args.serve:
         return page.serve(*make_server(kind, total, until, args.purpose))
     words = ["allow", f"--{kind}", str(total), "--until", until.isoformat(), "--for", args.purpose]
-    page.open_for_person(words)
-    print(f"TELL THE PERSON: a page just opened in your browser. It asks if I may spend up to {limits.money(kind, total)} "
-          f"on: {args.purpose}. Only you can answer it, and it needs someone who is 18 or older.")
+    url = page.open_for_person(words)
+    print(f"TELL THE PERSON: open {url} in your browser (it only works on this computer). It asks if I may spend up to "
+          f"{limits.money(kind, total)} on: {args.purpose}. Only you can answer it, and it needs someone who is 18 or older.")
     print("See the answer: ./ro allow")
     return 0

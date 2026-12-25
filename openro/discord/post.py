@@ -6,7 +6,7 @@ import datetime as dt
 import re
 from pathlib import Path
 
-from .. import rounds, store
+from .. import store
 from . import api, ledger
 from .cards import own_copy
 from .ledger import ro
@@ -27,8 +27,6 @@ def _read(path: str) -> bytes:
     file = Path(path).expanduser()
     if store.private_home().resolve() in file.resolve().parents:
         raise store.Stop("REFUSED: that folder holds the keys. Nothing from it is ever posted.")
-    if rounds.running_inside() and store.games_home().resolve() not in file.resolve().parents:
-        raise store.Stop("REFUSED: a daily round only posts files from the my-games folder. Put the words there.")
     try:
         return store.patiently(file.read_bytes)
     except OSError as problem:

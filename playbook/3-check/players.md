@@ -1,54 +1,47 @@
-# Pretend players
+# Pretend players (blind playtesting)
 
-**Open this when** the first version is ready, before every release, and when you cannot see your own mistakes any more.
-**Done when** each of them said what they felt, the three worst things are fixed, and the same players played the new version.
+**Open this when** the first playable slice works, before every release, or when you have gone blind to your own game's flaws.
+**Done when** blind subagents have played through without seeing code, the three worst real issues are fixed, and the same personas re-tested the fix.
 
-You built the game, so you know where to click. A player does not. Be somebody who has never seen it.
+You built the game, so you know where to click. Spawn a **fresh fast/cheap subagent** (when your host supports subagents) that can view images. Give it ONLY the prompt below, the game name, and **zero code or notes**.
 
-## How
+## Blind player prompt
 
-Build the version you want to give to people and play exactly that one. If your app can start a second agent, give the job to a fresh one that can open pictures. It gets only the text below and the game's name, never your explanation. If it cannot, do it yourself: use only what is in the pictures, never what you know from the code.
+> You are a player, not a developer. Do not read any code or notes. Use only the pictures and act as: **PASTE ONE PERSONA BELOW**.
+> Run `./ro studio view phone` and `./ro studio start`. Up to 30 times: take a picture (`./ro studio shot`), write one sentence saying what you think/feel/want to do next, and perform one player action (`./ro studio walk`, `click`, or `press`). Wait 1 second before the next shot.
+> Stop the moment this persona would quit (10 steps with nothing rewarding is a quit).
+> Finish with: what the game is about, the best moment, every point of confusion or boredom, why you stopped, and whether you would return tomorrow. Cite the picture for every point.
 
-> You are a player, not a developer. Do not read any code or notes. Only look at the pictures and act like this person: PASTE ONE PERSON FROM BELOW.
-> Start with `./ro studio view phone` and `./ro studio start`. Then up to 30 times: take a picture with `./ro studio shot`, say in one sentence what you think and feel and what you want to do next, and do one thing with `./ro studio walk`, `click` or `press`. Wait a second before the next picture, so you see what it did.
-> Stop at the moment this person would leave. Ten steps in a row without anything good is such a moment.
-> At the end say: what the game is about, the best moment, every moment you were confused or bored, why you stopped, and if you would come back tomorrow. Name the picture for each point.
+## Personas
 
-## Who
-
-| Player | Leaves when |
+| Player | Quits when |
 | --- | --- |
-| **Mia, 9**, first time on Roblox, plays on a phone. Reads three words at most and presses everything that shines | she does not know where to go |
-| **Leo, 12**, plays on the bus with one thumb, two minutes at a time | nothing fun happened in the first minute, or a menu does not close |
-| **Sam, 11**, has seen a hundred games like this one and wants something to happen now | it feels slow, silent or like all the others |
-| **Nora, 15**, played it yesterday and comes back | she has to learn it again, or nothing is new |
-| **Ali, 17**, sometimes buys something in games they like | it is not clear what they get, or it pushes them |
+| **Mia, 9** (phone, first time on Roblox, reads <=3 words, taps shiny things) | she does not know where to go |
+| **Leo, 12** (one thumb on the bus, 2-minute sessions) | nothing fun in minute 1, or a menu won't close |
+| **Sam, 11** (played 100 similar games) | feels slow, silent, or generic |
+| **Nora, 15** (returning player with yesterday's save) | forced through tutorial again, or nothing grew/changed |
+| **Ali, 17** (occasional spender) | unclear what a pass/product gives, or pushy popups |
 
-Take Mia and Leo every time. Add the others for a release. Nora needs a save from yesterday.
+Run **Mia** and **Leo** on every milestone. Add **Sam**, **Nora** (with a Studio-only `yesterday` save), and **Ali** before launch.
 
-## A save to test with
-
-Studio keeps no progress. To see the game of somebody who played yesterday, or who owns everything, let `newSave` hand it out, and only in Studio:
+## Studio-only test saves
 
 ```lua
 newSave = function()
 	if game:GetService("RunService"):IsStudio() then
-		return { coins = 5000, trees = 12, version = 1 } -- only to test with, take it out again
+		return { coins = 5000, trees = 12, version = 1 } -- Studio only; remove test overrides before shipping
 	end
 	return { coins = 0, trees = 1, version = 1 }
 end,
 ```
 
-Never leave out that `if`. Forget it once, and every new player starts rich.
+Never omit `RunService:IsStudio()`.
 
-## What to do with the answers
+## Acting on findings
 
-1. `./ro studio log` first, before you press stop. One script error can explain ten complaints.
-2. Did each player reach the main thing of the game? If nobody did, you learned nothing about the game itself. Fix the start and let them play again.
-3. Write down only what was in the pictures. "I did not see a button" counts, "there is a button in the code" does not. Sort it: stuck, then confused, then bored, then ugly.
-4. Check a complaint before you change the game. "The button does nothing" is often wrong: the picture came too early, or the click landed a few pixels below a small button. Press it yourself.
-5. Fix the three worst and let the same players play again. Did they get further?
+1. Check `./ro studio log` **before** stopping — one script error often explains ten complaints.
+2. Sort findings: **stuck -> confused -> bored -> ugly**.
+3. Reproduce complaints yourself before changing code (a missed click or early screenshot is not a game bug).
+4. Fix the top three and re-run the same personas.
 
-They cannot tell you if the game is too hard: an agent needs seconds for one step, so it loses every quick fight. They cannot tell you either if people will love it. Only real people can: invite up to ten friends before the release ([go live](../4-launch/go-live.md)), watch where they stop, and say nothing.
-
-**Next:** [does it feel good?](feel.md) looks at each press. [Make it as good as the best](polish.md) scores and sorts everything you found.
+Note: blind agents cannot judge real-time reaction difficulty (each step takes seconds) or true fun. Invite up to 10 friends once ready ([go live](../4-launch/go-live.md)) and watch silently.

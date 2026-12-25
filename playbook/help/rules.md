@@ -1,54 +1,34 @@
 # What is really allowed
 
-**Open this when** the person asks "may I do this?", or you are about to say no because of a rule.
-**Done when** they know the rule, know what really happens, and have decided.
+**Open this when** the person asks "may I do this?" or you are about to refuse something over a Roblox rule.
+**Done when** they know both the written rule and real enforcement practice, and have decided.
 
-Rules and real life differ. This page shows both, as of December 22, 2026, from the 300 most played games, Roblox's own reports and what makers say in public. "Seen" means anybody could see it that day, "reported" that several makers say so, "written" that we only found the rule. None of it is legal advice.
+*Status snapshot: December 2026 (not legal advice).*
 
-## What really takes a game down
+## What actually removes games
 
-1. Copied files, or a character whose maker says no. Roblox [removes first](https://create.roblox.com/docs/production/publishing/ip-guidelines) and listens later. A game with 35 million visits went over two models that looked like a Nintendo character, and stayed locked after they were fixed.
-2. Anything that [looks sexual](https://about.roblox.com/community-standards#romantic-and-sexual-content): bare skin, a bedroom in a hangout game, also inside a free model or a shape an AI made. It was 38% of everything Roblox acted on in the EU in 2025, chat and pictures included.
-3. Your own chat, or player text [without Roblox's filter](https://create.roblox.com/docs/ui/text-filtering). Many games went down for it in fall 2026, some wrongly, their makers say.
-4. [Sending players away](https://about.roblox.com/community-standards#directing-users-off-platform) with links or invites. A game with almost 200 million visits went down after it rewarded players for joining its server. Its maker thinks that was why.
-5. A free model with something bad inside. In one maker's test an empty game was gone two minutes after loading one.
+1. **Copied files or unpermitted IP takedowns:** Roblox removes first and listens later.
+2. **Sexual/undressed content** (including inside free models or AI-generated creatures): strict automated enforcement.
+3. **Custom chat or unfiltered player text** (must use Roblox chat + `TextService:FilterStringAsync`).
+4. **Off-platform links or incentives:** never reward players for joining Discord or following externally.
+5. **Malicious free models:** always strip scripts with `./ro studio keep`.
 
-A copy of a game that Roblox has banned can cost the whole account (reported).
+## What is fine (common false alarms)
 
-## Worries that are fine
+- **Genre inspiration** built with your own code/assets (just avoid copycat names/thumbnails that trigger reduced exposure).
+- **Fighting/mild scary themes** when content maturity answers are truthful.
+- **Weapons/scary creatures in thumbnails** (as long as there is **no hit/punch, no gun pointed at someone/viewer, no crosshair, no blood** — Dec 11, 2026 rule).
+- One emoji/tag in the title, and `"Join our community server"` in the description (link placed in the dedicated field via `./ro page set --discord LINK`).
 
-- The same idea as a known game, built by you. A maker of a top game wrote that a similar one only went because it used their files. Nearly the same name and pictures get you [shown less](https://create.roblox.com/docs/discovery).
-- Fighting, scary things, a little blood. 124 of the 300 are rated [Mild or Moderate](https://create.roblox.com/docs/production/promotion/content-ratings) and have about as many players as the rest. Children under 9 do not see Moderate. Answer the questions truthfully.
-- A weapon or something scary on the page's pictures, if the game is like that. [Not allowed there](https://create.roblox.com/docs/production/publishing/experience-icons#content-guidelines): a hit, a gun pointed at somebody, a crosshair, heavy blood. Since December 11, 2026 Roblox [takes those pictures off](https://devforum.roblox.com/t/5027988), and a game left with the automatic one is not recommended.
-- A small picture sign in the name (half of the 300), or "Join our community server" in the description (14 of them).
+## Gray areas (inform once, let the person decide)
 
-## In between
+- **Famous characters / brands:** Enforcement depends on the rights holder. State the risk once (can stay up or be removed overnight), note [Roblox's official license catalog](https://create.roblox.com/explore/licenses) (18+ owner accepts, revenue share), then follow the person's choice.
+- **`"Roblox"` in game title:** Avoid it — old games have been taken down for it.
+- **Paid random items (Robux eggs/wheels):** Show exact odds summing to 100% before purchase and hide where `session.noLuck` is true ([economy and shop](../2-build/economy-and-shop.md)).
+- **Short videos:** On TikTok, enable **Disclose commercial content -> Your brand** for your own game; label realistic AI audio/visuals when in doubt; use commercial-cleared or CC0 audio.
 
-| What | The rule says | What really happens | So |
-| --- | --- | --- | --- |
-| Famous characters, own drawings | [Only with permission](https://create.roblox.com/docs/production/publishing/ip-guidelines) | Eight such games in the top 300 are three to seven years old. Others were gone overnight, for weeks or for good. The company decides. Seen | Say it once, then do what they choose |
-| Meme characters | The same | Mostly left alone. A US judge threw out one claim on December 7, another is open. Seen | Fine, if you can swap it quickly |
-| Real brands, cars, logos | The same | Often nothing until the company complains. Reported | Make one up |
-| "Roblox" in the name | [Not allowed](https://en.help.roblox.com/hc/en-us/articles/115001708126-Roblox-Name-and-Logo-Community-Usage-Guidelines) | Old games went down for it in December 2026. Reported | Leave it out |
-| Luck for Robux | [Show every chance before paying](https://create.roblox.com/docs/production/monetization/paid-random-items), off in some countries | We found no game removed only for this. It still hurts: many players are children | [Show the chances](../2-build/selling.md) |
-| A server invite | [Only in the link field, from 16](https://create.roblox.com/docs/production/promotion/social-media-links) | None of the 300 links away from Roblox in its text. Seen | [Set it up](../4-launch/discord.md) |
-| Copying a small maker | [Not allowed](https://about.roblox.com/community-standards#repetitive-and-misleading-content) | Often stays up (reported). It hurts somebody like you | Do not |
+## If something is taken down
 
-## A license for a famous character
-
-Anybody can look at [Roblox's catalog](https://create.roblox.com/explore/licenses). On December 22, 2026 it had 38 names, such as Squid Game, Blue Lock and Pingu, but no Pokemon, One Piece, Naruto or Mario. [Somebody of 18 or older](https://create.roblox.com/docs/ip-licensing/creators) has to accept the license. The company takes a share of the earnings, usually 10 to 25%. We found no fee up front. The game must be public first, and the answer can be no.
-
-## Short videos of your game
-
-- TikTok counts your own game as [advertising](https://www.tiktok.com/community-guidelines/en/accounts-features). Turn on "Disclose commercial content" and "Your brand", or the video may not be recommended. TikTok says the label costs no views (written).
-- AI pictures and voices that look or sound real need a label on [TikTok](https://www.tiktok.com/community-guidelines/en/integrity-authenticity), [YouTube](https://support.google.com/youtube/answer/14328491) and Instagram. Clips from the game need none.
-- Use only songs the app offers for advertising.
-
-We found no video removed just for showing a Roblox game.
-
-## When something was taken down
-
-1. Read the message together. Is it a picture, the game or the account?
-2. Do not upload it again or make a second account. Repeating costs accounts.
-3. Fix what the message names, then [appeal](https://www.roblox.com/report-appeals) once, short and polite. In the EU in 2025 one in three appeals about content helped, one in nine about accounts.
-4. A wrong copyright claim needs a [counter notice](https://create.roblox.com/docs/production/publishing/ip-guidelines). By the rule the game is back within 14 business days, but some waited longer. The other side gets your name and address, so the person decides.
+1. Read the exact moderation notice together (image vs. game vs. account).
+2. Do **not** re-upload the same thing or make an alt account.
+3. Fix the flagged issue, then submit one short, polite appeal at [roblox.com/report-appeals](https://www.roblox.com/report-appeals).

@@ -1,12 +1,12 @@
 ---
 name: open-ro
-description: Make a Roblox game with somebody who cannot code, put it online, run its Discord server and its Roblox ads, and make short videos about it. Use when somebody wants to make, improve, publish or advertise a Roblox game, or set up a Discord server for one.
+description: Build, polish, publish, advertise, or run a Discord server for a Roblox game on the user's computer using Open-Ro. Trigger when the user sends a rough Roblox game idea, a Roblox game link, a local game folder, or asks to grow or fix a Roblox game.
 ---
 
 # Open-Ro
 
-The guides and tools are in a folder on the person's computer, not in this file.
+The guides and `./ro` CLI live in a folder on the person's computer, not in this file.
 
-1. Look for a folder that has both `START.md` and `openro` in it: here, then `Documents/open-ro`.
-2. It is there: read its `AGENTS.md`, run `./ro today` in it and do what it says.
-3. It is not there: follow https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/START.md from the top. It gets the folder first.
+1. Look for a folder containing both `START.md` and `openro/`: current directory first, then `~/Documents/open-ro`.
+2. If found: read its `AGENTS.md`, run `./ro today`, and follow what it lists from the top.
+3. If not found: follow https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/START.md from the top (or [INSTALL.md](../../INSTALL.md)).
